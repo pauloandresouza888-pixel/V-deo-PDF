@@ -1,23 +1,97 @@
 // Renderizador, luzes, céu (dia/noite) e câmera orbital.
 
 import * as THREE from 'three';
+import { RoomEnvironment } from '/vendor/three/examples/jsm/environments/RoomEnvironment.js';
 import { clamp, angleDiff } from '../util.js';
 import { W, H } from '/shared/world.js';
+import { icoGeo, mergeStatic } from './geo.js';
 
-// Tons do céu e da luz ao longo do dia
+// Tons do céu e da luz ao longo do dia (sky = horizonte, top = zênite, env = luz ambiente por reflexo)
 const KEYS = [
-  { h: 0, sky: 0x0d1b3a, sun: 0x6f8fd8, si: 0.4, hs: 0x6a80c8, hg: 0x2a3550, hi: 0.85, el: 55, az: 200 },
-  { h: 5, sky: 0x1b2a52, sun: 0x7f9be0, si: 0.4, hs: 0x7088c8, hg: 0x2c3850, hi: 0.85, el: 50, az: 200 },
-  { h: 6.5, sky: 0xffb37a, sun: 0xffc08a, si: 1.2, hs: 0xffd9b8, hg: 0x6a7a5a, hi: 1.0, el: 20, az: 100 },
-  { h: 8, sky: 0x8fd3ff, sun: 0xfff0d0, si: 2.0, hs: 0xffffff, hg: 0x7fae6a, hi: 1.35, el: 36, az: 120 },
-  { h: 12, sky: 0x7cc8ff, sun: 0xffffff, si: 2.3, hs: 0xffffff, hg: 0x86b86f, hi: 1.45, el: 62, az: 180 },
-  { h: 16.5, sky: 0x8fd0ff, sun: 0xfff0d0, si: 2.0, hs: 0xffffff, hg: 0x7fae6a, hi: 1.35, el: 38, az: 240 },
-  { h: 18.5, sky: 0xff9e6b, sun: 0xffb070, si: 1.3, hs: 0xffd0b0, hg: 0x6a6a5a, hi: 1.0, el: 18, az: 265 },
-  { h: 20, sky: 0x2b3566, sun: 0x8090d8, si: 0.5, hs: 0x7088c8, hg: 0x2c3850, hi: 0.9, el: 40, az: 270 },
-  { h: 22, sky: 0x101d3f, sun: 0x6f8fd8, si: 0.4, hs: 0x6a80c8, hg: 0x2a3550, hi: 0.85, el: 55, az: 280 },
-  { h: 24, sky: 0x0d1b3a, sun: 0x6f8fd8, si: 0.4, hs: 0x6a80c8, hg: 0x2a3550, hi: 0.85, el: 55, az: 290 },
+  { h: 0, sky: 0x16244a, top: 0x050a1c, sun: 0x8fa8e8, si: 0.55, hs: 0x7f95d6, hg: 0x39415c, hi: 0.8, env: 0.07, el: 55, az: 200 },
+  { h: 5, sky: 0x22305c, top: 0x0a1230, sun: 0x8fa8e8, si: 0.55, hs: 0x8499d6, hg: 0x3b435c, hi: 0.8, env: 0.07, el: 50, az: 200 },
+  { h: 6.5, sky: 0xffc08f, top: 0x6f9fe0, sun: 0xffc08a, si: 1.5, hs: 0xffe2c8, hg: 0x8a8478, hi: 0.9, env: 0.2, el: 20, az: 100 },
+  { h: 8, sky: 0xcfe6ff, top: 0x4a9be8, sun: 0xfff0d0, si: 2.5, hs: 0xeef6ff, hg: 0x9a9688, hi: 1.0, env: 0.32, el: 36, az: 120 },
+  { h: 12, sky: 0xd6ecff, top: 0x3f8fe0, sun: 0xffffff, si: 2.8, hs: 0xf2f8ff, hg: 0xa09c8c, hi: 1.05, env: 0.36, el: 62, az: 180 },
+  { h: 16.5, sky: 0xd2e8ff, top: 0x4a9be8, sun: 0xfff0d0, si: 2.5, hs: 0xeef6ff, hg: 0x9a9688, hi: 1.0, env: 0.32, el: 38, az: 240 },
+  { h: 18.5, sky: 0xffa878, top: 0x6a78c0, sun: 0xffb070, si: 1.6, hs: 0xffd8bc, hg: 0x8a8078, hi: 0.9, env: 0.2, el: 18, az: 265 },
+  { h: 20, sky: 0x34406e, top: 0x0d1433, sun: 0x8fa8e8, si: 0.6, hs: 0x8499d6, hg: 0x3b435c, hi: 0.8, env: 0.09, el: 40, az: 270 },
+  { h: 22, sky: 0x16244a, top: 0x050a1c, sun: 0x8fa8e8, si: 0.55, hs: 0x7f95d6, hg: 0x39415c, hi: 0.8, env: 0.07, el: 55, az: 280 },
+  { h: 24, sky: 0x16244a, top: 0x050a1c, sun: 0x8fa8e8, si: 0.55, hs: 0x7f95d6, hg: 0x39415c, hi: 0.8, env: 0.07, el: 55, az: 290 },
 ];
 
+function lcg(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+/** Cúpula do céu com gradiente, disco do sol/lua e estrelas. */
+function buildSky() {
+  const g = new THREE.Group();
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: {
+      top: { value: new THREE.Color(0x3f8fe0) }, horizon: { value: new THREE.Color(0xd6ecff) },
+      sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color(0xffffff) }, glow: { value: 1 },
+    },
+    vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 sunCol; uniform float glow;
+      varying vec3 vDir;
+      void main(){
+        vec3 d = normalize(vDir);
+        float h = clamp(d.y * 1.5 + 0.06, 0.0, 1.0);
+        vec3 col = mix(horizon, top, pow(h, 0.62));
+        float s = max(dot(d, sunDir), 0.0);
+        col += sunCol * (smoothstep(0.9993, 0.9996, s) * 1.6 + pow(s, 28.0) * 0.2) * glow;
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(430, 24, 14), mat);
+  dome.renderOrder = -10;
+  dome.frustumCulled = false;
+  g.add(dome);
+  const rnd = lcg(31337);
+  const pos = new Float32Array(520 * 3);
+  for (let i = 0; i < 520; i++) {
+    const a = rnd() * Math.PI * 2, y = 0.06 + rnd() * 0.94, r = Math.sqrt(1 - y * y);
+    pos[i * 3] = Math.cos(a) * r * 410; pos[i * 3 + 1] = y * 410; pos[i * 3 + 2] = Math.sin(a) * r * 410;
+  }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.7, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+  stars.renderOrder = -9;
+  stars.frustumCulled = false;
+  g.add(stars);
+  return { group: g, mat, stars };
+}
+
+/** Nuvens low-poly espalhadas ao redor do bairro. */
+function buildClouds() {
+  const rnd = lcg(99);
+  const group = new THREE.Group();
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true, fog: false });
+  m.userData.noClass = true;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + rnd() * 0.4, r = 125 + rnd() * 90;
+    const c = new THREE.Group();
+    const n = 4 + Math.floor(rnd() * 3);
+    for (let k = 0; k < n; k++) {
+      const b = new THREE.Mesh(icoGeo(1, 1), m);
+      const s = 5 + rnd() * 5;
+      b.position.set((k - n / 2) * 6 + rnd() * 3, rnd() * 2.5, rnd() * 5 - 2.5);
+      b.scale.set(s, s * 0.55, s * 0.8);
+      c.add(b);
+    }
+    c.position.set(Math.cos(a) * r, 40 + rnd() * 26, Math.sin(a) * r);
+    c.rotation.y = -a + Math.PI / 2;
+    group.add(c);
+  }
+  group.position.set(W / 2, 0, H / 2);
+  return mergeStatic(group);
+}
 const _c1 = new THREE.Color(), _c2 = new THREE.Color();
 function lerpColor(out, a, b, t) {
   _c1.setHex(a); _c2.setHex(b);
@@ -31,34 +105,100 @@ export class Stage {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1.0;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x8fd3ff);
-    this.scene.fog = new THREE.Fog(0x8fd3ff, 70, 170);
+    this.scene.background = new THREE.Color(0xd6ecff);
+    this.scene.fog = new THREE.Fog(0xd6ecff, 80, 190);
+
+    // Reflexos e luz ambiente suave (ambiente interno neutro)
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    this.envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = this.envTex;
+    this.scene.environmentIntensity = 0.36;
+    this.envBoost = 1;        // compensa a luz ambiente quando os reflexos são desligados
+    pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, 500);
 
-    this.hemi = new THREE.HemisphereLight(0xffffff, 0x7fae6a, 1.4);
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0xa09c8c, 1.05);
     this.scene.add(this.hemi);
 
-    this.sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
+    this.sun = new THREE.DirectionalLight(0xfff1d6, 2.6);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
     sc.left = -46; sc.right = 46; sc.top = 46; sc.bottom = -46; sc.near = 1; sc.far = 260;
-    this.sun.shadow.bias = -0.0005;
-    this.sun.shadow.normalBias = 0.05;
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.04;
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
+
+    const sky = buildSky();
+    this.skyMat = sky.mat; this.stars = sky.stars;
+    this.sky = sky.group;
+    this.scene.add(this.sky);
+    this.clouds = buildClouds();
+    this.scene.add(this.clouds);
 
     this.sunDir = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
     this.hour = 12;
     this.night = 0;           // 0 = dia, 1 = noite
-    this.skyColor = new THREE.Color(0x8fd3ff);
+    this.skyColor = new THREE.Color(0xd6ecff);
+    this.setHour(12);
 
     this.rig = new CameraRig(this);
+    // Qualidade adaptativa: se os quadros ficarem lentos, reduz reflexos, sombras e resolução.
+    // "?q=N" força um nível fixo (0 = completo … 5 = mínimo); "?adaptive=1" liga mesmo em testes.
+    const params = new URLSearchParams(location.search);
+    const forced = params.has('q') ? Math.max(0, Math.min(5, Number(params.get('q')) || 0)) : -1;
+    this.adaptive = forced < 0 && (params.has('adaptive') || !navigator.webdriver);
+    this.q = 0; this._last = 0; this._acc = 0; this._cnt = 0; this._warm = 12; this._long = 0;
+    for (let n = 1; this.q < forced && n <= 5; n++) this._setQuality(n);
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  /** Aplica um nível de qualidade. Devolve false se o nível não muda nada. */
+  _setQuality(n) {
+    if (n === 1) {
+      if (this.renderer.getPixelRatio() <= 1) return false;
+      this.renderer.setPixelRatio(1); this.resize();
+    } else if (n === 2) {
+      this.scene.environment = null; this.envBoost = 1.28; this.setHour(this.hour);
+    } else if (n === 3) {
+      this.sun.shadow.mapSize.set(1024, 1024);
+      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    } else if (n === 4) {
+      this.sun.castShadow = false;
+    } else if (n === 5) {
+      this.renderer.setPixelRatio(0.75); this.resize();
+    } else return false;
+    this.q = n;
+    return true;
+  }
+
+  _adapt() {
+    const now = performance.now();
+    const dt = now - this._last;
+    this._last = now;
+    if (dt <= 0) return;
+    if (this._warm > 0) { this._warm--; return; }                 // primeiros quadros: compilação de shaders
+    if (dt > 1000) {
+      // Pausa longa (troca de aba) ou máquina muito lenta: só conta se persistir
+      if (++this._long < 3) { this._acc = 0; this._cnt = 0; return; }
+    } else this._long = 0;
+    this._acc += dt; this._cnt++;
+    if (this._cnt < 3 || (this._cnt < 45 && this._acc < 1600)) return;
+    const avg = this._acc / this._cnt;
+    this._acc = 0; this._cnt = 0;
+    if (avg < 30) return;                                         // ~33 fps ou mais: mantém
+    let steps = avg > 90 ? 2 : 1;                                 // muito lento: desce dois níveis
+    for (let n = this.q + 1; steps > 0 && n <= 5; n++) {
+      if (this._setQuality(n)) { steps--; this._warm = 6; }
+    }
+    if (this.q >= 5) this.adaptive = false;
   }
 
   resize() {
@@ -82,15 +222,25 @@ export class Stage {
     lerpColor(this.skyColor, a.sky, b.sky, t);
     this.scene.background.copy(this.skyColor);
     this.scene.fog.color.copy(this.skyColor);
+    const u = this.skyMat.uniforms;
+    lerpColor(u.horizon.value, a.sky, b.sky, t);
+    lerpColor(u.top.value, a.top, b.top, t);
+    lerpColor(u.sunCol.value, a.sun, b.sun, t);
+    this.scene.environmentIntensity = a.env + (b.env - a.env) * t;
     lerpColor(this.sun.color, a.sun, b.sun, t);
     this.sun.intensity = a.si + (b.si - a.si) * t;
     lerpColor(this.hemi.color, a.hs, b.hs, t);
     lerpColor(this.hemi.groundColor, a.hg, b.hg, t);
-    this.hemi.intensity = a.hi + (b.hi - a.hi) * t;
+    this.hemi.intensity = (a.hi + (b.hi - a.hi) * t) * this.envBoost;
     const el = THREE.MathUtils.degToRad(a.el + (b.el - a.el) * t);
     const az = THREE.MathUtils.degToRad(a.az + (b.az - a.az) * t);
     this.sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize();
     this.night = this.hour < 5.5 || this.hour > 20.5 ? 1 : this.hour < 7 ? (7 - this.hour) / 1.5 : this.hour > 18.5 ? (this.hour - 18.5) / 2 : 0;
+    u.sunDir.value.copy(this.sunDir);
+    u.glow.value = 1 - this.night * 0.35;
+    this.stars.material.opacity = this.night * 0.9;
+    this.stars.visible = this.night > 0.02;
+    this.clouds.visible = this.night < 0.9;
   }
 
   update(dt) {
@@ -98,10 +248,13 @@ export class Stage {
     const t = this.rig.target;
     this.sun.target.position.set(t.x, 0, t.z);
     this.sun.position.set(t.x + this.sunDir.x * 110, this.sunDir.y * 110, t.z + this.sunDir.z * 110);
+    this.sky.position.copy(this.camera.position);
+    this.clouds.rotation.y += dt * 0.0035;
   }
 
   render() {
     this.renderer.render(this.scene, this.camera);
+    if (this.adaptive) this._adapt();
   }
 }
 

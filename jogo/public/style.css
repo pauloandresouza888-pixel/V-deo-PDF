@@ -230,7 +230,7 @@ button.chip:active { transform: scale(.96); }
 /* ───────── Painel lateral */
 #panel {
   position: fixed; z-index: 35; top: 66px; right: 10px; bottom: 10px; width: 372px; max-width: calc(100vw - 20px);
-  display: flex; flex-direction: column; background: var(--card); border-radius: var(--radius); box-shadow: 0 20px 60px rgba(20,40,60,.35);
+  display: flex; flex-direction: column; background: #fff; border-radius: var(--radius); box-shadow: 0 20px 60px rgba(20,40,60,.35);
   overflow: hidden; animation: panelIn .2s ease-out;
 }
 @keyframes panelIn { from { transform: translateX(30px); opacity: 0; } }

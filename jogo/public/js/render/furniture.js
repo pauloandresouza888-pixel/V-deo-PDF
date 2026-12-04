@@ -2,15 +2,14 @@
 // Cada modelo é centrado na origem da sua pegada (x ∈ [-w/2, w/2], z ∈ [-d/2, d/2]) e a frente aponta para +Z.
 
 import * as THREE from 'three';
+import {
+  mat, gloss, metal, fabric, wood, plaster, add, rbox, box, cyl, sph, cone, tor, lathe, ico,
+  planeGeo, mergeStatic,
+} from './geo.js';
 
-const mats = new Map();
-export function mat(color, opts) {
-  const key = color + (opts ? JSON.stringify(opts) : '');
-  let m = mats.get(key);
-  if (!m) { m = new THREE.MeshLambertMaterial({ color, ...opts }); mats.set(key, m); }
-  return m;
-}
+export { mat };
 
+// ───────────────────────── Luzes noturnas
 // Materiais que acendem à noite
 export const night = { mats: [], halos: [] };
 // Brilho suave (gradiente radial) usado em lâmpadas e postes à noite.
@@ -36,9 +35,10 @@ export const poolMat = new THREE.MeshBasicMaterial({
   color: 0xffdf9a, map: null, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
 });
 night.halos.push(haloMat, poolMat);
+const haloTex = () => { if (!_haloTex) { _haloTex = haloTexture(); haloMat.map = _haloTex; poolMat.map = _haloTex; } return _haloTex; };
 /** Brilho que sempre encara a câmera. */
 export function halo(size) {
-  if (!_haloTex) { _haloTex = haloTexture(); haloMat.map = _haloTex; poolMat.map = _haloTex; }
+  haloTex();
   const s = new THREE.Sprite(haloMat);
   s.scale.set(size, size, 1);
   s.renderOrder = 5;
@@ -46,14 +46,14 @@ export function halo(size) {
 }
 /** Mancha de luz no chão. */
 export function lightPool(radius) {
-  if (!_haloTex) { _haloTex = haloTexture(); haloMat.map = _haloTex; poolMat.map = _haloTex; }
+  haloTex();
   const m = new THREE.Mesh(new THREE.CircleGeometry(radius, 20), poolMat);
   m.rotation.x = -Math.PI / 2;
   m.renderOrder = 4;
   return m;
 }
 export function glowMat(color, day, nightI, opts = {}) {
-  const m = new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: day, ...opts });
+  const m = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: day, roughness: 0.4, ...opts });
   night.mats.push({ m, day, night: nightI });
   return m;
 }
@@ -63,159 +63,375 @@ export function applyNight(n) {
   poolMat.opacity = 0.34 * n;
 }
 
+// ───────────────────────── Ajudantes
 function lcg(seed) {
   let s = (seed * 2654435761) >>> 0 || 1;
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 }
-
-function add(g, geo, m, x, y, z, cast = true) {
-  const mesh = new THREE.Mesh(geo, m);
-  mesh.position.set(x, y, z);
-  mesh.castShadow = cast;
-  mesh.receiveShadow = true;
-  g.add(mesh);
-  return mesh;
-}
-const box = (g, w, h, d, c, x = 0, y = 0, z = 0, m) => add(g, new THREE.BoxGeometry(w, h, d), m || mat(c), x, y, z);
-const cyl = (g, rt, rb, h, c, x = 0, y = 0, z = 0, seg = 12, m) => add(g, new THREE.CylinderGeometry(rt, rb, h, seg), m || mat(c), x, y, z);
-const sph = (g, r, c, x = 0, y = 0, z = 0, m) => add(g, new THREE.SphereGeometry(r, 12, 9), m || mat(c), x, y, z);
-const ico = (g, r, c, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
-  const mesh = add(g, new THREE.IcosahedronGeometry(r, 0), mat(c, { flatShading: true }), x, y, z);
-  mesh.scale.set(sx, sy, sz);
-  return mesh;
+const WHITE = new THREE.Color(0xffffff);
+/** Clareia (k > 0) ou escurece (k < 0) uma cor. */
+const tint = (hex, k) => {
+  const c = new THREE.Color(hex);
+  if (k >= 0) c.lerp(WHITE, k); else c.multiplyScalar(1 + k);
+  return c.getHex();
+};
+/** Haste cilíndrica deitada (axis 'x' ou 'z'). */
+const rod = (g, r, len, m, x, y, z, axis = 'x', seg = 8) => {
+  const c = cyl(g, r, r, len, m, x, y, z, seg);
+  if (axis === 'x') c.rotation.z = Math.PI / 2; else if (axis === 'z') c.rotation.x = Math.PI / 2;
+  return c;
+};
+/** Anel deitado. */
+const ring = (g, R, r, m, x, y, z) => { const t = tor(g, R, r, m, x, y, z); t.rotation.x = Math.PI / 2; return t; };
+const canvasTexture = (w, h, draw) => {
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  draw(cv.getContext('2d'));
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
 };
 
 const BOOKS = [0xe63946, 0xf4a261, 0x2a9d8f, 0x457b9d, 0xe9c46a, 0x8b5cf6, 0xf78fb3, 0x6b705c, 0x264653];
 const PRODUCTS = [0xef476f, 0xffd166, 0x06d6a0, 0x118ab2, 0x9b5de5, 0xf15bb5, 0xf3722c, 0x4cc9f0];
 const FLOWERS = [0xff6b9d, 0xffd23f, 0xff4d4d, 0xffffff, 0xb388ff, 0xff9f1c];
+const ACCENTS = [0x5b8fb9, 0xd97b66, 0x6a994e, 0x8e7cc3, 0xe09f3e, 0x4a9d8f, 0xc96f7a, 0x7a7a7a];
+const RUGS = [[0x2a9d8f, 0xf1faee], [0xe76f51, 0xfef3c7], [0x457b9d, 0xe0fbfc], [0x8e7cc3, 0xf3e8ff], [0xe9c46a, 0x264653]];
 
-const WOOD = 0xb07d4f, WOOD_D = 0x8d6e63, WOOD_L = 0xd2a679, METAL = 0x9aa5ad, DARK = 0x2d3748, WHITE = 0xfafafa;
-const glass = () => mat(0xbfe9ff, { transparent: true, opacity: 0.35 });
-const water = () => mat(0x5cc8f5, { transparent: true, opacity: 0.85, emissive: 0x2a9fd6, emissiveIntensity: 0.25 });
+const WOOD = 0xb07d4f, WOOD_D = 0x8d6e63, WOOD_L = 0xd2a679, METAL = 0x9aa5ad, DARK = 0x2d3748, WHITE_C = 0xfafafa;
+const glass = () => mat(0xbfe9ff, { transparent: true, opacity: 0.32, roughness: 0.06, metalness: 0.1 });
+const water = () => mat(0x5cc8f5, { transparent: true, opacity: 0.85, emissive: 0x2a9fd6, emissiveIntensity: 0.25, roughness: 0.08 });
+const ceramic = () => gloss(0xffffff, { roughness: 0.14 });
+const chrome = () => metal(0xd9dee3, { roughness: 0.16 });
+const dark = () => mat(DARK, { roughness: 0.55 });
+const black = () => mat(0x1a202c, { roughness: 0.5 });
+const leaf = () => mat(0x3f9a58, { roughness: 0.9 });
+const leafy = (c) => mat(c, { roughness: 0.9, flatShading: true });
 
-function chair(g, x, z, yaw, color = WOOD, office = false) {
+// ───────────────────────── Texturas pintadas
+const _screens = {};
+function screenTexture(kind) {
+  if (_screens[kind]) return _screens[kind];
+  return (_screens[kind] = canvasTexture(128, 80, (c) => {
+    if (kind === 'tv') {
+      const g = c.createLinearGradient(0, 0, 0, 80);
+      g.addColorStop(0, '#4aa8ff'); g.addColorStop(1, '#bfe6ff');
+      c.fillStyle = g; c.fillRect(0, 0, 128, 80);
+      c.fillStyle = '#ffe066'; c.beginPath(); c.arc(98, 22, 11, 0, 7); c.fill();
+      c.fillStyle = '#5fbf5a'; c.beginPath(); c.ellipse(30, 80, 60, 34, 0, 0, 7); c.fill();
+      c.fillStyle = '#4aa64a'; c.beginPath(); c.ellipse(104, 84, 56, 30, 0, 0, 7); c.fill();
+      c.fillStyle = '#f4f1de'; c.fillRect(46, 46, 26, 20);
+      c.fillStyle = '#e63946'; c.beginPath(); c.moveTo(42, 47); c.lineTo(59, 32); c.lineTo(76, 47); c.fill();
+      c.fillStyle = '#8d6e63'; c.fillRect(55, 54, 8, 12);
+    } else if (kind === 'pc') {
+      c.fillStyle = '#1d3557'; c.fillRect(0, 0, 128, 80);
+      c.fillStyle = '#f1faee'; c.fillRect(14, 10, 78, 52);
+      c.fillStyle = '#457b9d'; c.fillRect(14, 10, 78, 8);
+      c.fillStyle = '#a8dadc';
+      for (let i = 0; i < 5; i++) c.fillRect(20, 24 + i * 7, 50 + ((i * 13) % 20), 3);
+      for (let i = 0; i < 4; i++) { c.fillStyle = ['#ef476f', '#ffd166', '#06d6a0', '#f78c6b'][i]; c.fillRect(102, 12 + i * 15, 10, 10); }
+      c.fillStyle = '#0f1e36'; c.fillRect(0, 70, 128, 10);
+      c.fillStyle = '#e63946'; c.fillRect(54, 72, 20, 6);
+    } else if (kind === 'tread') {
+      c.fillStyle = '#0b1320'; c.fillRect(0, 0, 128, 80);
+      c.strokeStyle = '#38bdf8'; c.lineWidth = 3; c.beginPath();
+      for (let i = 0; i <= 8; i++) { const x = 10 + i * 13.5, y = 56 - Math.sin(i * 0.9) * 14 - i * 2; if (i) c.lineTo(x, y); else c.moveTo(x, y); }
+      c.stroke();
+      c.fillStyle = '#f8fafc'; c.font = 'bold 16px sans-serif'; c.fillText('8.5', 88, 22);
+      c.font = '9px sans-serif'; c.fillText('km/h', 90, 32);
+      c.fillStyle = '#22c55e'; c.fillRect(10, 68, 70, 5);
+    } else {
+      // Caixa registradora: cupom com linhas e total (sem texto)
+      c.fillStyle = '#0f5132'; c.fillRect(0, 0, 128, 80);
+      c.fillStyle = '#ecfdf5'; c.fillRect(92, 10, 26, 20);
+      c.fillStyle = '#34d399'; c.fillRect(96, 15, 18, 4); c.fillRect(96, 22, 12, 3);
+      c.fillStyle = '#d1fae5';
+      for (let i = 0; i < 3; i++) c.fillRect(10, 14 + i * 10, 62 - i * 12, 5);
+      c.fillStyle = '#fde68a'; c.fillRect(10, 52, 74, 14);
+      c.fillStyle = '#0f5132'; c.fillRect(16, 57, 40, 4);
+    }
+  }));
+}
+/** Material de tela que brilha (com imagem). */
+function screenMat(kind, day, nightI) {
+  const t = screenTexture(kind);
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: day, roughness: 0.22, metalness: 0.05 });
+  m.userData.keepUV = true;
+  night.mats.push({ m, day, night: nightI });
+  return m;
+}
+const _rugs = {};
+function rugTexture(v) {
+  const k = ((v % RUGS.length) + RUGS.length) % RUGS.length;
+  if (_rugs[k]) return _rugs[k];
+  const A = '#' + new THREE.Color(RUGS[k][0]).getHexString(), B = '#' + new THREE.Color(RUGS[k][1]).getHexString();
+  const rnd = lcg(k + 77);
+  return (_rugs[k] = canvasTexture(256, 256, (c) => {
+    c.fillStyle = A; c.fillRect(0, 0, 256, 256);
+    c.strokeStyle = B; c.lineWidth = 10; c.strokeRect(14, 14, 228, 228);
+    c.lineWidth = 4; c.strokeRect(32, 32, 192, 192);
+    c.fillStyle = B;
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+      const x = 64 + i * 64, y = 64 + j * 64;
+      c.beginPath(); c.moveTo(x, y - 20); c.lineTo(x + 20, y); c.lineTo(x, y + 20); c.lineTo(x - 20, y); c.fill();
+    }
+    c.fillStyle = A;
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+      const x = 64 + i * 64, y = 64 + j * 64;
+      c.beginPath(); c.moveTo(x, y - 8); c.lineTo(x + 8, y); c.lineTo(x, y + 8); c.lineTo(x - 8, y); c.fill();
+    }
+    for (let i = 0; i < 3200; i++) {
+      c.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)';
+      c.fillRect(rnd() * 256, rnd() * 256, 2, 2);
+    }
+  }));
+}
+const _paint = {};
+function paintingTexture(v) {
+  const k = ((v % 4) + 4) % 4;
+  if (_paint[k]) return _paint[k];
+  const pal = [['#8ecae6', '#ffb703', '#219ebc'], ['#ffcdb2', '#e5989b', '#6d6875'], ['#bde0fe', '#ffc8dd', '#a2d2ff'], ['#fde68a', '#f97316', '#7c2d12']][k];
+  return (_paint[k] = canvasTexture(120, 144, (c) => {
+    const g = c.createLinearGradient(0, 0, 0, 144);
+    g.addColorStop(0, pal[0]); g.addColorStop(0.62, '#fff8e7'); g.addColorStop(1, pal[2]);
+    c.fillStyle = g; c.fillRect(0, 0, 120, 144);
+    c.fillStyle = pal[1]; c.beginPath(); c.arc(86, 38, 15, 0, 7); c.fill();
+    c.fillStyle = pal[2];
+    c.beginPath(); c.moveTo(0, 112); c.quadraticCurveTo(40, 62, 82, 106); c.quadraticCurveTo(102, 86, 120, 102); c.lineTo(120, 144); c.lineTo(0, 144); c.fill();
+    c.fillStyle = '#ffffff'; c.fillRect(38, 88, 26, 22);
+    c.fillStyle = pal[1]; c.beginPath(); c.moveTo(33, 89); c.lineTo(51, 72); c.lineTo(69, 89); c.fill();
+    c.fillStyle = pal[2]; c.fillRect(47, 97, 8, 13);
+    c.strokeStyle = '#ffffff'; c.lineWidth = 8; c.strokeRect(0, 0, 120, 144);
+  }));
+}
+
+// ───────────────────────── Cadeira
+function chair(g, x, z, yaw, color = WOOD_L, office = false) {
   const c = new THREE.Group();
   c.position.set(x, 0, z);
   c.rotation.y = yaw;
-  box(c, 0.42, 0.05, 0.42, color, 0, 0.45, 0);
-  box(c, 0.42, office ? 0.58 : 0.5, 0.05, color, 0, office ? 0.78 : 0.74, -0.2);
   if (office) {
-    cyl(c, 0.03, 0.03, 0.36, DARK, 0, 0.24, 0, 8);
-    cyl(c, 0.24, 0.24, 0.04, 0x1a202c, 0, 0.05, 0, 10);
+    const bk = black();
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const l = rbox(c, 0.3, 0.035, 0.05, bk, Math.cos(a) * 0.15, 0.06, Math.sin(a) * 0.15, 0.012);
+      l.rotation.y = -a;
+      sph(c, 0.03, bk, Math.cos(a) * 0.29, 0.03, Math.sin(a) * 0.29);
+    }
+    cyl(c, 0.03, 0.03, 0.34, chrome(), 0, 0.24, 0, 10);
+    const f = fabric(color);
+    rbox(c, 0.46, 0.09, 0.44, f, 0, 0.44, 0, 0.04);
+    const back = rbox(c, 0.42, 0.5, 0.07, f, 0, 0.8, -0.21, 0.035);
+    back.rotation.x = -0.08;
+    for (const sx of [-1, 1]) {
+      cyl(c, 0.015, 0.015, 0.2, bk, sx * 0.235, 0.55, -0.03, 8);
+      rbox(c, 0.05, 0.03, 0.26, bk, sx * 0.235, 0.655, 0, 0.012);
+    }
   } else {
-    for (const [lx, lz] of [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17]]) box(c, 0.04, 0.44, 0.04, WOOD_D, lx, 0.22, lz);
+    const w = wood(color), wd = wood(WOOD_D);
+    for (const [lx, lz] of [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17]]) box(c, 0.04, 0.44, 0.04, wd, lx, 0.22, lz);
+    rbox(c, 0.44, 0.05, 0.44, w, 0, 0.45, 0, 0.02);
+    rbox(c, 0.36, 0.035, 0.36, fabric(tint(color, 0.2)), 0, 0.487, 0.01, 0.015);
+    for (const sx of [-0.18, 0.18]) box(c, 0.04, 0.52, 0.04, w, sx, 0.73, -0.2);
+    rbox(c, 0.42, 0.1, 0.035, w, 0, 0.94, -0.2, 0.015);
+    box(c, 0.42, 0.055, 0.03, w, 0, 0.76, -0.2);
   }
   g.add(c);
 }
 
 const BUILDERS = {
   bed(g, v) {
-    const accent = [0x5b8fb9, 0xd97b66, 0x6a994e, 0x8e7cc3, 0xe09f3e, 0x4a9d8f, 0xc96f7a, 0x7a7a7a][v % 8];
-    box(g, 1.5, 0.3, 2.3, WOOD, 0, 0.15, 0);
-    box(g, 1.4, 0.2, 2.15, WHITE, 0, 0.4, 0.02);
-    box(g, 1.44, 0.1, 1.35, accent, 0, 0.53, 0.42);
-    box(g, 1.44, 0.06, 0.25, 0xffffff, 0, 0.56, -0.2);
-    box(g, 0.9, 0.14, 0.42, 0xffffff, 0, 0.57, -0.8);
-    box(g, 1.56, 0.95, 0.12, WOOD_D, 0, 0.47, -1.15);
+    const accent = ACCENTS[v % 8];
+    const w = wood(WOOD), wd = wood(WOOD_D);
+    for (const [lx, lz] of [[-0.8, -1.08], [0.8, -1.08], [-0.8, 1.08], [0.8, 1.08]]) rbox(g, 0.09, 0.12, 0.09, wd, lx, 0.06, lz, 0.02);
+    rbox(g, 1.72, 0.2, 2.3, w, 0, 0.22, 0, 0.04);
+    rbox(g, 1.84, 1.05, 0.1, wd, 0, 0.6, -1.2, 0.045);
+    rbox(g, 1.58, 0.6, 0.03, fabric(tint(accent, 0.12)), 0, 0.66, -1.14, 0.012);
+    rbox(g, 1.88, 0.07, 0.14, w, 0, 1.13, -1.2, 0.03);
+    rbox(g, 1.84, 0.46, 0.09, wd, 0, 0.33, 1.2, 0.04);
+    rbox(g, 1.62, 0.2, 2.2, fabric(0xfdfdfb), 0, 0.42, 0, 0.07);
+    rbox(g, 1.68, 0.09, 1.5, fabric(accent), 0, 0.545, 0.38, 0.045);
+    rbox(g, 1.68, 0.075, 0.32, fabric(0xffffff), 0, 0.565, -0.33, 0.035);
+    for (const sx of [-0.4, 0.4]) rbox(g, 0.62, 0.13, 0.4, fabric(0xffffff), sx, 0.585, -0.82, 0.06);
+    const cushion = rbox(g, 0.34, 0.3, 0.1, fabric(tint(accent, -0.22)), 0, 0.67, -0.6, 0.045);
+    cushion.rotation.x = -0.25;
   },
 
   fridge(g) {
-    box(g, 0.72, 1.75, 0.66, 0xf3f6f8, 0, 0.875, -0.05);
-    box(g, 0.73, 0.02, 0.67, 0xc9d1d6, 0, 1.2, -0.05);
-    box(g, 0.04, 0.3, 0.04, METAL, -0.27, 1.45, 0.3);
-    box(g, 0.04, 0.4, 0.04, METAL, -0.27, 0.9, 0.3);
-    box(g, 0.1, 0.1, 0.01, 0xef476f, 0.1, 1.5, 0.285);
-    box(g, 0.1, 0.14, 0.01, 0xffd166, 0.2, 0.8, 0.285);
-    box(g, 0.08, 0.08, 0.01, 0x06d6a0, -0.02, 1.38, 0.285);
+    const body = gloss(0xf3f6f8, { roughness: 0.28, metalness: 0.25 }), ch = chrome();
+    for (const [lx, lz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.2], [0.3, 0.2]]) cyl(g, 0.03, 0.03, 0.04, dark(), lx, 0.02, lz, 8);
+    rbox(g, 0.76, 1.78, 0.66, body, 0, 0.91, -0.06, 0.05);
+    rbox(g, 0.72, 0.52, 0.03, body, 0, 1.5, 0.265, 0.02);
+    rbox(g, 0.72, 1.16, 0.03, body, 0, 0.62, 0.265, 0.02);
+    for (const [y, h] of [[1.44, 0.3], [0.95, 0.5]]) {
+      cyl(g, 0.014, 0.014, h, ch, -0.28, y, 0.315, 8);
+      for (const e of [-1, 1]) rbox(g, 0.02, 0.02, 0.035, ch, -0.28, y + e * (h / 2 - 0.02), 0.295, 0.006);
+    }
+    rbox(g, 0.1, 0.1, 0.008, mat(0xef476f), 0.1, 1.56, 0.284, 0.003);
+    rbox(g, 0.1, 0.14, 0.008, mat(0xffd166), 0.22, 0.8, 0.284, 0.003);
+    rbox(g, 0.08, 0.08, 0.008, mat(0x06d6a0), -0.02, 1.42, 0.284, 0.003);
+    sph(g, 0.014, mat(0xe63946), 0.1, 1.6, 0.29, 1, 1, 1, true);
+    rbox(g, 0.18, 0.24, 0.08, mat(0xf78c6b), -0.18, 1.92, -0.1, 0.01);
+    cyl(g, 0.07, 0.05, 0.1, mat(0xc97b4a, { roughness: 0.9 }), 0.18, 1.85, -0.15, 10);
+    ico(g, 0.1, leafy(0x4fae5a), 0.18, 1.97, -0.15, 1, 1.1, 1);
   },
 
   stove(g) {
-    box(g, 0.76, 0.86, 0.66, 0xf7f7f7, 0, 0.43, -0.04);
-    box(g, 0.5, 0.34, 0.02, 0x33373d, 0, 0.38, 0.3);
-    box(g, 0.5, 0.03, 0.03, METAL, 0, 0.62, 0.31);
-    box(g, 0.76, 0.03, 0.66, 0x2d3136, 0, 0.875, -0.04);
-    for (const [bx, bz] of [[-0.19, -0.19], [0.19, -0.19], [-0.19, 0.11], [0.19, 0.11]]) cyl(g, 0.09, 0.09, 0.012, 0x555b63, bx, 0.895, bz, 12);
-    cyl(g, 0.13, 0.11, 0.14, 0xe63946, 0.19, 0.97, -0.19, 12);
-    box(g, 0.2, 0.025, 0.04, 0x2d3136, 0.36, 1.0, -0.19);
-    box(g, 0.76, 0.18, 0.05, 0xe8e8e8, 0, 0.96, -0.34);
+    const ch = chrome(), bk = mat(0x2d3136, { roughness: 0.4 });
+    rbox(g, 0.78, 0.86, 0.66, gloss(0xf7f7f7), 0, 0.45, -0.04, 0.03);
+    rbox(g, 0.8, 0.03, 0.68, gloss(0x2d3136, { roughness: 0.25 }), 0, 0.895, -0.04, 0.012);
+    rbox(g, 0.6, 0.42, 0.03, gloss(0x33373d), 0, 0.4, 0.295, 0.02);
+    rbox(g, 0.44, 0.24, 0.012, gloss(0x111417, { roughness: 0.1 }), 0, 0.37, 0.312, 0.01);
+    rod(g, 0.014, 0.52, ch, 0, 0.66, 0.335);
+    for (const sx of [-0.24, 0.24]) rbox(g, 0.02, 0.02, 0.04, ch, sx, 0.66, 0.317, 0.006);
+    rbox(g, 0.72, 0.1, 0.02, mat(0xe8e8e8), 0, 0.79, 0.295, 0.01);
+    for (let i = 0; i < 4; i++) rod(g, 0.025, 0.03, bk, -0.24 + i * 0.16, 0.79, 0.315, 'z', 10);
+    for (const [bx, bz] of [[-0.19, -0.2], [0.19, -0.2], [-0.19, 0.1], [0.19, 0.1]]) {
+      cyl(g, 0.095, 0.095, 0.012, mat(0x555b63), bx, 0.915, bz, 16);
+      cyl(g, 0.06, 0.06, 0.016, mat(0x1a1d21), bx, 0.918, bz, 12);
+    }
+    const pot = gloss(0xe63946, { roughness: 0.3, metalness: 0.3 });
+    cyl(g, 0.13, 0.115, 0.13, pot, 0.19, 0.99, -0.2, 16);
+    cyl(g, 0.135, 0.135, 0.02, pot, 0.19, 1.065, -0.2, 16);
+    sph(g, 0.022, bk, 0.19, 1.09, -0.2, 1, 1, 1, true);
+    for (const sx of [-1, 1]) rbox(g, 0.06, 0.02, 0.03, bk, 0.19 + sx * 0.155, 1.02, -0.2, 0.008);
+    cyl(g, 0.11, 0.09, 0.035, mat(0x2d3136, { metalness: 0.5, roughness: 0.4 }), -0.19, 0.94, 0.1, 16);
+    rbox(g, 0.18, 0.02, 0.03, bk, -0.19, 0.95, 0.26, 0.008);
+    sph(g, 0.05, mat(0xfff3c4), -0.19, 0.955, 0.1, 1, 0.3, 1);
+    sph(g, 0.022, mat(0xffb703), -0.19, 0.968, 0.1, 1, 0.5, 1);
+    rbox(g, 0.8, 0.2, 0.05, gloss(0xe8e8e8), 0, 0.99, -0.36, 0.015);
   },
 
   kitchenCounter(g) {
-    box(g, 1.9, 0.84, 0.6, 0xf0e6d2, 0, 0.42, -0.05);
-    box(g, 0.9, 0.6, 0.02, 0xe2d5bd, -0.47, 0.42, 0.26);
-    box(g, 0.9, 0.6, 0.02, 0xe2d5bd, 0.47, 0.42, 0.26);
-    box(g, 0.03, 0.1, 0.03, METAL, -0.08, 0.5, 0.28);
-    box(g, 0.03, 0.1, 0.03, METAL, 0.08, 0.5, 0.28);
-    box(g, 1.96, 0.06, 0.68, WOOD_D, 0, 0.87, -0.03);
-    cyl(g, 0.13, 0.13, 0.015, WHITE, -0.5, 0.91, 0);
-    cyl(g, 0.045, 0.035, 0.09, 0x4cc9f0, -0.15, 0.945, -0.1, 10);
-    cyl(g, 0.14, 0.08, 0.08, 0xf4a261, 0.55, 0.94, 0, 12);
-    sph(g, 0.06, 0xe63946, 0.5, 0.99, 0.02);
-    sph(g, 0.06, 0x9bc53d, 0.6, 0.99, -0.03);
+    const cab = mat(0xf0e6d2, { roughness: 0.6 }), door = mat(0xe2d5bd, { roughness: 0.55 }), ch = chrome();
+    rbox(g, 1.9, 0.1, 0.56, dark(), 0, 0.05, -0.06, 0.01);
+    rbox(g, 1.92, 0.74, 0.6, cab, 0, 0.47, -0.05, 0.02);
+    for (const sx of [-0.64, 0, 0.64]) {
+      rbox(g, 0.6, 0.5, 0.025, door, sx, 0.37, 0.255, 0.012);
+      rbox(g, 0.6, 0.16, 0.025, door, sx, 0.74, 0.255, 0.012);
+      rod(g, 0.012, 0.14, ch, sx, 0.74, 0.282);
+      sph(g, 0.016, ch, sx + 0.22, 0.5, 0.275);
+    }
+    rbox(g, 1.98, 0.06, 0.68, wood(WOOD_D), 0, 0.87, -0.03, 0.02);
+    cyl(g, 0.14, 0.1, 0.025, ceramic(), -0.55, 0.912, 0, 18);
+    sph(g, 0.07, mat(0xf4a261), -0.55, 0.95, 0, 1, 0.7, 1);
+    cyl(g, 0.045, 0.035, 0.1, gloss(0x4cc9f0), -0.15, 0.95, -0.12, 12);
+    rbox(g, 0.36, 0.025, 0.24, wood(WOOD_L), 0.3, 0.912, 0.02, 0.01);
+    sph(g, 0.055, mat(0xe63946), 0.22, 0.96, 0.02, 1, 0.9, 1);
+    sph(g, 0.045, mat(0x9bc53d), 0.34, 0.955, 0.07, 1.3, 0.8, 0.8);
+    rod(g, 0.028, 0.2, mat(0xf78c6b), 0.38, 0.95, -0.04);
+    lathe(g, [[0, 0], [0.07, 0], [0.14, 0.07], [0.15, 0.09], [0.13, 0.09], [0.06, 0.03]], gloss(0x7dd3fc, { side: THREE.DoubleSide }), 0.75, 0.9, -0.08, 16);
+    sph(g, 0.05, mat(0xf78c6b), 0.72, 0.97, -0.08);
+    sph(g, 0.05, mat(0xffd166), 0.8, 0.97, -0.05);
+    sph(g, 0.045, mat(0xe63946), 0.76, 0.99, -0.13);
   },
 
   diningTable(g, v) {
-    cyl(g, 0.46, 0.46, 0.05, WOOD, 0, 0.73, 0, 20);
-    cyl(g, 0.05, 0.05, 0.7, WOOD_D, 0, 0.36, 0, 8);
-    cyl(g, 0.24, 0.26, 0.04, WOOD_D, 0, 0.02, 0, 14);
-    cyl(g, 0.04, 0.05, 0.14, 0x7dd3fc, 0, 0.83, 0, 8);
-    sph(g, 0.07, FLOWERS[v % FLOWERS.length], 0, 0.94, 0);
-    cyl(g, 0.11, 0.11, 0.012, WHITE, -0.26, 0.765, 0, 12);
-    cyl(g, 0.11, 0.11, 0.012, WHITE, 0.26, 0.765, 0, 12);
+    const wd = wood(WOOD_D);
+    cyl(g, 0.52, 0.52, 0.02, wd, 0, 0.715, 0, 28);
+    cyl(g, 0.5, 0.5, 0.05, wood(WOOD), 0, 0.745, 0, 28);
+    cyl(g, 0.06, 0.075, 0.68, wd, 0, 0.37, 0, 12);
+    cyl(g, 0.26, 0.3, 0.04, wd, 0, 0.02, 0, 18);
+    lathe(g, [[0, 0], [0.045, 0], [0.06, 0.05], [0.035, 0.12], [0.045, 0.15]], gloss(0x7dd3fc, { side: THREE.DoubleSide }), 0, 0.77, 0, 14);
+    cyl(g, 0.008, 0.008, 0.16, leaf(), 0, 0.98, 0, 6);
+    sph(g, 0.05, mat(FLOWERS[v % FLOWERS.length]), 0, 1.08, 0, 1, 0.7, 1);
+    sph(g, 0.022, mat(0xffd23f), 0, 1.085, 0.03, 1, 1, 1, true);
+    for (const sx of [-1, 1]) {
+      cyl(g, 0.12, 0.09, 0.016, ceramic(), sx * 0.3, 0.78, 0, 18);
+      sph(g, 0.06, mat(0xf4a261), sx * 0.3, 0.8, 0, 1, 0.5, 1);
+      cyl(g, 0.035, 0.028, 0.1, mat(0xbfe9ff, { transparent: true, opacity: 0.6, roughness: 0.05 }), sx * 0.3, 0.82, 0.2, 10);
+    }
     chair(g, -0.72, 0, Math.PI / 2, WOOD_L);
     chair(g, 0.72, 0, -Math.PI / 2, WOOD_L);
   },
 
   toilet(g) {
-    box(g, 0.38, 0.38, 0.5, WHITE, 0, 0.19, 0.02);
-    cyl(g, 0.21, 0.16, 0.1, WHITE, 0, 0.4, 0.06, 14);
-    cyl(g, 0.22, 0.22, 0.03, 0xeeeeee, 0, 0.46, 0.06, 14);
-    box(g, 0.44, 0.42, 0.18, WHITE, 0, 0.62, -0.28);
-    box(g, 0.46, 0.03, 0.2, 0xe9e9e9, 0, 0.84, -0.28);
-    box(g, 0.06, 0.02, 0.03, METAL, 0, 0.86, -0.28);
+    const cer = ceramic(), ch = chrome();
+    lathe(g, [[0, 0], [0.15, 0], [0.17, 0.06], [0.13, 0.3], [0.2, 0.38], [0.215, 0.4]], cer, 0, 0, 0.06, 18);
+    cyl(g, 0.16, 0.16, 0.01, water(), 0, 0.37, 0.06, 16).castShadow = false;
+    ring(g, 0.175, 0.042, cer, 0, 0.42, 0.06);
+    rbox(g, 0.44, 0.42, 0.2, cer, 0, 0.6, -0.3, 0.04);
+    rbox(g, 0.46, 0.04, 0.22, cer, 0, 0.83, -0.3, 0.015);
+    cyl(g, 0.03, 0.03, 0.02, ch, 0, 0.855, -0.3, 10);
+    rod(g, 0.05, 0.1, mat(0xffffff, { roughness: 0.9 }), 0.34, 0.45, -0.1);
+    rbox(g, 0.03, 0.03, 0.14, ch, 0.34, 0.45, -0.17, 0.008);
   },
 
   shower(g) {
-    box(g, 0.92, 0.08, 0.92, 0xf2f6f8, 0, 0.04, 0);
-    box(g, 0.9, 1.9, 0.03, 0, 0, -0.44, glass()).castShadow = false;
-    box(g, 0.03, 1.9, 0.9, 0, -0.44, 1.0, 0, glass()).castShadow = false;
-    box(g, 0.03, 1.9, 0.9, 0, 0.44, 1.0, 0, glass()).castShadow = false;
-    cyl(g, 0.02, 0.02, 1.7, 0xb0b8bf, -0.3, 0.95, -0.38, 8);
-    box(g, 0.03, 0.03, 0.3, 0xb0b8bf, -0.3, 1.8, -0.24);
-    cyl(g, 0.1, 0.1, 0.03, 0xb0b8bf, -0.3, 1.77, -0.1, 12);
-    box(g, 0.92, 0.03, 0.03, 0xdfe6ea, 0, 1.96, -0.44);
+    const cer = ceramic(), gl = glass(), fr = chrome();
+    rbox(g, 0.94, 0.08, 0.94, cer, 0, 0.04, 0, 0.02);
+    rbox(g, 0.8, 0.02, 0.8, mat(0xe3e9ee, { roughness: 0.3 }), 0, 0.085, 0, 0.008);
+    cyl(g, 0.04, 0.04, 0.008, fr, 0, 0.097, 0, 10);
+    for (const [w, d, x, z] of [[0.9, 0.02, 0, -0.45], [0.02, 0.9, -0.45, 0], [0.02, 0.9, 0.45, 0]]) box(g, w, 1.96, d, gl, x, 1.06, z).castShadow = false;
+    for (const [x, z] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) rbox(g, 0.03, 2.0, 0.03, fr, x, 1.06, z, 0.008);
+    rbox(g, 0.93, 0.03, 0.03, fr, 0, 2.05, -0.45, 0.008);
+    for (const sx of [-1, 1]) rbox(g, 0.03, 0.03, 0.93, fr, sx * 0.45, 2.05, 0, 0.008);
+    cyl(g, 0.018, 0.018, 1.86, fr, -0.31, 1.01, -0.4, 8);
+    rbox(g, 0.03, 0.03, 0.34, fr, -0.31, 1.94, -0.24, 0.01);
+    cyl(g, 0.11, 0.09, 0.03, fr, -0.31, 1.91, -0.08, 16);
+    cyl(g, 0.1, 0.1, 0.006, mat(0x9aa5ad), -0.31, 1.892, -0.08, 16);
+    rbox(g, 0.14, 0.06, 0.04, fr, -0.31, 1.1, -0.42, 0.015);
+    rbox(g, 0.3, 0.02, 0.12, fr, 0.2, 1.2, -0.38, 0.008);
+    cyl(g, 0.03, 0.03, 0.13, mat(0xf78fb3), 0.12, 1.275, -0.38, 10);
+    cyl(g, 0.03, 0.03, 0.11, mat(0x4cc9f0), 0.2, 1.265, -0.38, 10);
+    cyl(g, 0.025, 0.025, 0.09, mat(0xffd166), 0.28, 1.255, -0.38, 10);
+    rod(g, 0.015, 0.5, fr, 0.45, 1.05, 0.12, 'z');
+    rbox(g, 0.04, 0.34, 0.3, fabric(0x7fb7be), 0.475, 0.9, 0.12, 0.015);
   },
 
   sink(g) {
-    box(g, 0.7, 0.78, 0.46, 0xe8eef2, 0, 0.39, -0.1);
-    box(g, 0.6, 0.5, 0.02, 0xd5dfe6, 0, 0.36, 0.14);
-    box(g, 0.5, 0.06, 0.32, 0xffffff, 0, 0.81, -0.08);
-    box(g, 0.04, 0.16, 0.04, 0xb0b8bf, 0, 0.9, -0.28);
-    box(g, 0.04, 0.04, 0.14, 0xb0b8bf, 0, 0.96, -0.22);
-    box(g, 0.5, 0.6, 0.03, 0xa8d8f0, 0, 1.4, -0.33);
-    cyl(g, 0.035, 0.03, 0.1, 0xf78fb3, 0.26, 0.89, -0.14, 8);
+    const ch = chrome();
+    rbox(g, 0.7, 0.04, 0.44, dark(), 0, 0.02, -0.12);
+    rbox(g, 0.72, 0.7, 0.46, mat(0xe8eef2, { roughness: 0.5 }), 0, 0.39, -0.12, 0.02);
+    for (const sx of [-0.175, 0.175]) {
+      rbox(g, 0.33, 0.56, 0.02, mat(0xd5dfe6, { roughness: 0.45 }), sx, 0.39, 0.115, 0.012);
+      sph(g, 0.015, ch, sx + (sx < 0 ? 0.12 : -0.12), 0.45, 0.135);
+    }
+    rbox(g, 0.76, 0.05, 0.5, ceramic(), 0, 0.765, -0.11, 0.02);
+    rbox(g, 0.48, 0.12, 0.32, ceramic(), 0, 0.83, -0.1, 0.05);
+    rbox(g, 0.4, 0.02, 0.24, mat(0xcfe3ee, { roughness: 0.1 }), 0, 0.885, -0.1, 0.01);
+    cyl(g, 0.02, 0.02, 0.2, ch, 0, 0.98, -0.3, 10);
+    rbox(g, 0.03, 0.03, 0.16, ch, 0, 1.07, -0.23, 0.012);
+    cyl(g, 0.014, 0.014, 0.05, ch, 0, 1.05, -0.1, 8);
+    rbox(g, 0.56, 0.66, 0.03, wood(WOOD_L), 0, 1.48, -0.35, 0.02);
+    rbox(g, 0.48, 0.58, 0.012, gloss(0xa8d8f0, { roughness: 0.05, metalness: 0.6 }), 0, 1.48, -0.332, 0.01);
+    cyl(g, 0.035, 0.03, 0.12, mat(0xf78fb3), 0.27, 0.85, -0.16, 10);
+    rbox(g, 0.1, 0.025, 0.06, mat(0xbfe9ff), -0.27, 0.802, -0.15, 0.012);
+    cyl(g, 0.035, 0.03, 0.09, mat(0xffffff), -0.28, 0.84, -0.26, 10);
+    cyl(g, 0.006, 0.006, 0.12, mat(0x4cc9f0), -0.29, 0.93, -0.26, 6);
+    cyl(g, 0.006, 0.006, 0.12, mat(0xef476f), -0.27, 0.93, -0.26, 6);
   },
 
   sofa(g, v) {
-    const color = [0x5b8fb9, 0xd97b66, 0x6a994e, 0x8e7cc3, 0xe09f3e, 0x4a9d8f, 0xc96f7a, 0x7a7a7a][v % 8];
-    const light = new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.25).getHex();
-    const dark = new THREE.Color(color).multiplyScalar(0.8).getHex();
-    box(g, 2.6, 0.36, 0.82, color, 0, 0.24, 0.02);
-    box(g, 2.6, 0.6, 0.2, color, 0, 0.6, -0.33);
-    box(g, 0.2, 0.52, 0.82, dark, -1.3, 0.42, 0.02);
-    box(g, 0.2, 0.52, 0.82, dark, 1.3, 0.42, 0.02);
-    for (const cx of [-0.8, 0, 0.8]) box(g, 0.72, 0.12, 0.56, light, cx, 0.47, 0.1);
-    for (const [lx, lz] of [[-1.2, -0.3], [1.2, -0.3], [-1.2, 0.35], [1.2, 0.35]]) box(g, 0.08, 0.08, 0.08, 0x4a3b2f, lx, 0.04, lz);
+    const color = ACCENTS[v % 8], f = fabric(color), fl = fabric(tint(color, 0.22)), fd = fabric(tint(color, -0.15));
+    for (const [lx, lz] of [[-1.25, -0.32], [1.25, -0.32], [-1.25, 0.36], [1.25, 0.36]]) rbox(g, 0.08, 0.1, 0.08, wood(0x4a3b2f), lx, 0.05, lz, 0.02);
+    rbox(g, 2.7, 0.26, 0.86, fd, 0, 0.23, 0, 0.06);
+    rbox(g, 2.7, 0.56, 0.22, f, 0, 0.6, -0.34, 0.1);
+    for (const cx of [-0.82, 0, 0.82]) {
+      rbox(g, 0.78, 0.14, 0.6, fl, cx, 0.42, 0.08, 0.06);
+      const bc = rbox(g, 0.76, 0.42, 0.16, f, cx, 0.72, -0.2, 0.07);
+      bc.rotation.x = -0.12;
+    }
+    for (const sx of [-1, 1]) rbox(g, 0.22, 0.5, 0.86, fd, sx * 1.36, 0.42, 0, 0.09);
+    const p1 = rbox(g, 0.34, 0.34, 0.12, fabric(tint(color, 0.5)), -1.0, 0.66, -0.02, 0.05);
+    p1.rotation.set(-0.3, 0.25, 0.1);
+    const p2 = rbox(g, 0.32, 0.32, 0.12, fabric(0xfff1d0), 1.02, 0.65, 0, 0.05);
+    p2.rotation.set(-0.3, -0.3, -0.08);
   },
 
   armchair(g, v) {
     const color = [0xe09f3e, 0x5b8fb9, 0xc96f7a, 0x6a994e][v % 4];
-    const light = new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.25).getHex();
-    box(g, 0.84, 0.36, 0.8, color, 0, 0.24, 0.02);
-    box(g, 0.84, 0.6, 0.2, color, 0, 0.6, -0.32);
-    box(g, 0.16, 0.5, 0.8, color, -0.4, 0.42, 0.02);
-    box(g, 0.16, 0.5, 0.8, color, 0.4, 0.42, 0.02);
-    box(g, 0.6, 0.12, 0.56, light, 0, 0.47, 0.1);
+    const f = fabric(color), fl = fabric(tint(color, 0.22)), fd = fabric(tint(color, -0.15)), w = wood(WOOD_D);
+    for (const [lx, lz] of [[-0.34, -0.3], [0.34, -0.3], [-0.34, 0.32], [0.34, 0.32]]) cyl(g, 0.03, 0.022, 0.12, w, lx, 0.06, lz, 8);
+    rbox(g, 0.84, 0.26, 0.8, fd, 0, 0.25, 0, 0.07);
+    rbox(g, 0.84, 0.62, 0.22, f, 0, 0.62, -0.3, 0.1);
+    rbox(g, 0.6, 0.14, 0.58, fl, 0, 0.42, 0.08, 0.06);
+    const bc = rbox(g, 0.56, 0.4, 0.15, f, 0, 0.72, -0.17, 0.07);
+    bc.rotation.x = -0.12;
+    for (const sx of [-1, 1]) rbox(g, 0.18, 0.48, 0.8, fd, sx * 0.38, 0.42, 0, 0.085);
+    const p = rbox(g, 0.3, 0.28, 0.1, fabric(tint(color, 0.45)), 0.05, 0.62, 0.02, 0.045);
+    p.rotation.set(-0.35, -0.2, 0.08);
   },
 
   chair(g, v) {
@@ -223,266 +439,421 @@ const BUILDERS = {
   },
 
   tv(g) {
-    box(g, 1.5, 0.42, 0.42, WOOD_D, 0, 0.21, -0.08);
-    box(g, 0.4, 0.04, 0.3, 0x33373d, 0, 0.44, -0.08);
-    box(g, 0.12, 0.14, 0.06, 0x33373d, 0, 0.5, -0.08);
-    box(g, 1.56, 0.9, 0.07, 0x1e2227, 0, 1.0, -0.08);
-    const screenMat = new THREE.MeshLambertMaterial({ color: 0x101418, emissive: 0x66b3ff, emissiveIntensity: 0 });
-    const screen = box(g, 1.46, 0.8, 0.02, 0, 0, 1.0, -0.04, screenMat);
+    const w = wood(WOOD), wd = wood(WOOD_D), bk = mat(0x33373d, { roughness: 0.5 }), ch = chrome();
+    for (const [lx, lz] of [[-0.7, -0.2], [0.7, -0.2], [-0.7, 0.1], [0.7, 0.1]]) rbox(g, 0.06, 0.12, 0.06, w, lx, 0.06, lz, 0.015);
+    rbox(g, 1.6, 0.36, 0.44, wd, 0, 0.3, -0.06, 0.03);
+    for (const sx of [-0.52, 0, 0.52]) {
+      rbox(g, 0.5, 0.28, 0.02, w, sx, 0.3, 0.165, 0.012);
+      sph(g, 0.014, ch, sx + 0.19, 0.3, 0.18);
+    }
+    rbox(g, 0.5, 0.03, 0.26, bk, 0, 0.495, -0.08, 0.01);
+    rbox(g, 0.1, 0.16, 0.06, bk, 0, 0.57, -0.1, 0.015);
+    rbox(g, 1.6, 0.94, 0.06, gloss(0x1e2227, { roughness: 0.35 }), 0, 1.1, -0.08, 0.025);
+    const screenMat = new THREE.MeshStandardMaterial({
+      color: 0x101418, roughness: 0.18, metalness: 0.1, emissive: 0x000000, emissiveIntensity: 0, map: screenTexture('tv'), emissiveMap: screenTexture('tv'),
+    });
+    screenMat.userData.keepUV = true;
+    screenMat.userData.noClass = true;   // liga/desliga em tempo de execução: precisa continuar sendo o mesmo material
+    const screen = rbox(g, 1.5, 0.84, 0.012, screenMat, 0, 1.1, -0.046, 0.004);
     screen.castShadow = false;
+    screen.userData.keep = true;
     g.userData.screen = screen;
     g.userData.screenMat = screenMat;
+    rbox(g, 0.34, 0.07, 0.22, gloss(0xf2f2f2), 0.55, 0.515, -0.05, 0.02);
+    sph(g, 0.012, mat(0x4ade80, { emissive: 0x4ade80, emissiveIntensity: 0.6 }), 0.45, 0.52, 0.062);
+    rbox(g, 0.05, 0.02, 0.16, mat(0x2d3136), -0.5, 0.49, 0.02, 0.008);
+    rbox(g, 0.16, 0.3, 0.16, mat(0x2d3136), -0.68, 0.63, -0.06, 0.02);
+    rod(g, 0.05, 0.01, mat(0x555b63), -0.68, 0.58, 0.022, 'z', 12);
+    rod(g, 0.025, 0.01, mat(0x555b63), -0.68, 0.7, 0.022, 'z', 12);
   },
 
   bookshelf(g, v) {
     const rnd = lcg(v + 11);
-    box(g, 1.7, 1.8, 0.04, WOOD_D, 0, 0.9, -0.27);
-    box(g, 0.06, 1.8, 0.36, WOOD, -0.82, 0.9, -0.1);
-    box(g, 0.06, 1.8, 0.36, WOOD, 0.82, 0.9, -0.1);
-    for (const y of [0.05, 0.48, 0.91, 1.34, 1.77]) box(g, 1.64, 0.05, 0.36, WOOD, 0, y, -0.1);
-    for (const y of [0.075, 0.505, 0.935, 1.365]) {
-      let x = -0.76;
-      while (x < 0.7) {
-        const w = 0.06 + rnd() * 0.06, h = 0.26 + rnd() * 0.1;
-        if (rnd() < 0.12) { x += 0.12; continue; }
-        box(g, w, h, 0.22, BOOKS[Math.floor(rnd() * BOOKS.length)], x + w / 2, y + h / 2, -0.06);
-        x += w + 0.008;
+    const w = wood(WOOD), wd = wood(WOOD_D);
+    rbox(g, 1.76, 1.86, 0.04, wd, 0, 0.93, -0.3, 0.01);
+    for (const sx of [-1, 1]) rbox(g, 0.07, 1.86, 0.4, w, sx * 0.86, 0.93, -0.12, 0.015);
+    rbox(g, 1.84, 0.06, 0.44, w, 0, 1.89, -0.12, 0.02);
+    rbox(g, 1.72, 0.1, 0.4, wd, 0, 0.05, -0.12, 0.01);
+    for (const y of [0.5, 0.94, 1.38]) rbox(g, 1.68, 0.045, 0.38, w, 0, y, -0.12, 0.01);
+    for (const y of [0.1, 0.525, 0.965, 1.405]) {
+      let x = -0.8;
+      while (x < 0.66) {
+        const r = rnd();
+        if (r < 0.1) { x += 0.08 + rnd() * 0.1; continue; }
+        if (r < 0.17 && y > 0.4) {
+          // Objeto decorativo
+          if (rnd() < 0.5) {
+            cyl(g, 0.05, 0.035, 0.09, mat(0xc97b4a, { roughness: 0.9 }), x + 0.1, y + 0.045, -0.1, 10);
+            ico(g, 0.085, leafy(0x4fae5a), x + 0.1, y + 0.17, -0.1, 1, 1.1, 1);
+          } else {
+            for (let k = 0; k < 3; k++) box(g, 0.2, 0.035, 0.15, mat(BOOKS[Math.floor(rnd() * BOOKS.length)]), x + 0.11, y + 0.018 + k * 0.036, -0.1);
+          }
+          x += 0.27;
+          continue;
+        }
+        const bw = 0.045 + rnd() * 0.045, bh = 0.26 + rnd() * 0.1;
+        const bk = box(g, bw, bh, 0.22, mat(BOOKS[Math.floor(rnd() * BOOKS.length)]), x + bw / 2, y + bh / 2, -0.1);
+        let extra = 0.006;
+        if (rnd() < 0.12) { bk.rotation.z = 0.2; bk.position.x += 0.03; extra = 0.045; }
+        x += bw + extra;
       }
     }
+    // Itens no topo
+    lathe(g, [[0, 0], [0.05, 0], [0.09, 0.1], [0.05, 0.22], [0.07, 0.26]], gloss(0x4cc9f0, { side: THREE.DoubleSide }), -0.6, 1.92, -0.12, 14);
+    rbox(g, 0.26, 0.2, 0.03, wood(WOOD_D), 0.1, 2.02, -0.14, 0.01);
+    rbox(g, 0.2, 0.14, 0.01, mat(0x8ecae6), 0.1, 2.02, -0.122, 0.004);
+    rbox(g, 0.3, 0.035, 0.2, mat(0x8b5cf6), 0.6, 1.94, -0.12, 0.006);
+    rbox(g, 0.26, 0.035, 0.18, mat(0xe9c46a), 0.6, 1.975, -0.12, 0.006);
   },
 
   desk(g, v) {
-    box(g, 1.8, 0.06, 0.8, WOOD_L, 0, 0.74, -0.55);
-    box(g, 0.06, 0.72, 0.74, WOOD_D, -0.86, 0.36, -0.55);
-    box(g, 0.06, 0.72, 0.74, WOOD_D, 0.86, 0.36, -0.55);
-    box(g, 1.7, 0.4, 0.04, WOOD_D, 0, 0.5, -0.9);
-    box(g, 0.62, 0.4, 0.05, 0x1e2227, -0.3, 1.08, -0.72);
-    box(g, 0.56, 0.34, 0.02, 0, -0.3, 1.08, -0.69, glowMat(0x7dd3fc, 0.35, 0.9)).castShadow = false;
-    box(g, 0.06, 0.14, 0.06, 0x33373d, -0.3, 0.83, -0.72);
-    box(g, 0.24, 0.02, 0.16, 0x33373d, -0.3, 0.78, -0.7);
-    box(g, 0.44, 0.02, 0.14, 0x2d3136, -0.3, 0.785, -0.42);
-    box(g, 0.07, 0.02, 0.1, 0x2d3136, 0.05, 0.785, -0.42);
-    cyl(g, 0.04, 0.035, 0.09, WHITE, 0.5, 0.82, -0.7, 10);
-    box(g, 0.16, 0.02, 0.22, 0xfef3c7, 0.55, 0.78, -0.4);
-    box(g, 0.5, 0.6, 0.55, WOOD_D, 0.55, 0.3, 0.5);
-    box(g, 0.42, 0.16, 0.02, WOOD, 0.55, 0.46, 0.78);
-    box(g, 0.42, 0.16, 0.02, WOOD, 0.55, 0.24, 0.78);
+    const wl = wood(WOOD_L), wd = wood(WOOD_D), w = wood(WOOD), ch = chrome(), bk = mat(0x33373d, { roughness: 0.5 });
+    rbox(g, 1.86, 0.055, 0.84, wl, 0, 0.755, -0.55, 0.02);
+    for (const sx of [-1, 1]) rbox(g, 0.06, 0.73, 0.76, wd, sx * 0.87, 0.365, -0.55, 0.015);
+    rbox(g, 1.7, 0.42, 0.04, wd, 0, 0.5, -0.9, 0.01);
+    rbox(g, 0.5, 0.62, 0.56, wd, 0.56, 0.31, 0.5, 0.02);
+    for (const y of [0.15, 0.35, 0.54]) {
+      rbox(g, 0.44, 0.17, 0.02, w, 0.56, y, 0.785, 0.01);
+      sph(g, 0.014, ch, 0.56, y, 0.8);
+    }
+    // Monitor
+    rbox(g, 0.66, 0.42, 0.04, gloss(0x1e2227, { roughness: 0.4 }), -0.3, 1.13, -0.74, 0.015);
+    rbox(g, 0.6, 0.36, 0.01, screenMat('pc', 0.45, 0.95), -0.3, 1.13, -0.716, 0.004).castShadow = false;
+    cyl(g, 0.025, 0.025, 0.2, bk, -0.3, 0.88, -0.76, 8);
+    rbox(g, 0.26, 0.02, 0.18, bk, -0.3, 0.79, -0.74, 0.008);
+    // Teclado e mouse
+    rbox(g, 0.44, 0.022, 0.15, mat(0x2d3136), -0.3, 0.795, -0.42, 0.008);
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 10; i++) box(g, 0.034, 0.01, 0.034, mat(0x4a5568), -0.48 + i * 0.04, 0.81, -0.465 + r * 0.045);
+    rbox(g, 0.065, 0.03, 0.1, mat(0x2d3136), 0.06, 0.795, -0.42, 0.014);
+    // Caneca, caderno e luminária
+    cyl(g, 0.04, 0.035, 0.09, ceramic(), 0.5, 0.83, -0.72, 12);
+    const handle = tor(g, 0.028, 0.008, ceramic(), 0.545, 0.83, -0.72, Math.PI);
+    handle.rotation.z = -Math.PI / 2;
+    rbox(g, 0.18, 0.012, 0.24, mat(0x457b9d), 0.5, 0.789, -0.38, 0.004);
+    rbox(g, 0.17, 0.02, 0.23, mat(0xfef3c7), 0.5, 0.8, -0.38, 0.006);
+    rod(g, 0.007, 0.14, mat(0xef476f), 0.62, 0.795, -0.4, 'z', 6);
+    cyl(g, 0.07, 0.08, 0.02, bk, -0.75, 0.795, -0.8, 12);
+    cyl(g, 0.012, 0.012, 0.34, bk, -0.75, 0.96, -0.8, 6);
+    const arm = rod(g, 0.012, 0.26, bk, -0.68, 1.17, -0.74, 'x', 6);
+    arm.rotation.z = 0.5;
+    cone(g, 0.08, 0.11, glowMat(0xffe2a8, 0.25, 1.2, { side: THREE.DoubleSide }), -0.58, 1.2, -0.72, 12).castShadow = false;
     chair(g, -0.5, 0.5, Math.PI, [0x3d6fb6, 0x2a9d8f, 0xe4572e, 0x8e7cc3][v % 4], true);
   },
 
   easel(g, v) {
-    const rnd = lcg(v + 5);
-    box(g, 0.04, 1.5, 0.04, WOOD, -0.25, 0.75, -0.05);
-    box(g, 0.04, 1.5, 0.04, WOOD, 0.25, 0.75, -0.05);
-    const leg = box(g, 0.04, 1.45, 0.04, WOOD, 0, 0.7, -0.28);
-    leg.rotation.x = 0.22;
-    box(g, 0.66, 0.04, 0.1, WOOD_D, 0, 0.68, 0.06);
-    box(g, 0.62, 0.72, 0.04, 0xffffff, 0, 1.06, 0.02);
-    for (let i = 0; i < 9; i++) {
-      box(g, 0.1 + rnd() * 0.14, 0.08 + rnd() * 0.14, 0.01, FLOWERS[Math.floor(rnd() * FLOWERS.length)], -0.2 + rnd() * 0.4, 0.8 + rnd() * 0.5, 0.045);
-    }
+    const w = wood(WOOD);
+    for (const sx of [-1, 1]) { const l = rbox(g, 0.045, 1.56, 0.045, w, sx * 0.27, 0.78, -0.04, 0.012); l.rotation.z = sx * 0.06; }
+    const back = rbox(g, 0.045, 1.5, 0.045, w, 0, 0.72, -0.3, 0.012);
+    back.rotation.x = 0.24;
+    rbox(g, 0.72, 0.045, 0.11, wood(WOOD_D), 0, 0.66, 0.07, 0.012);
+    rbox(g, 0.66, 0.78, 0.035, mat(0xffffff), 0, 1.08, 0.02, 0.008);
+    const pm = new THREE.MeshStandardMaterial({ map: paintingTexture(v), roughness: 0.9 });
+    pm.userData.keepUV = true;
+    add(g, planeGeo(0.6, 0.72), pm, 0, 1.08, 0.039, false);
+    cyl(g, 0.02, 0.014, 0.1, mat(0x4cc9f0), 0.28, 0.73, 0.09, 8);
+    cyl(g, 0.02, 0.014, 0.1, mat(0xef476f), 0.23, 0.73, 0.1, 8);
+    cyl(g, 0.035, 0.03, 0.07, mat(0xf8f9fa), -0.22, 0.72, 0.09, 10);
   },
 
   musicStool(g) {
-    cyl(g, 0.2, 0.2, 0.06, WOOD, 0, 0.45, 0, 14);
     for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
-      cyl(g, 0.025, 0.03, 0.42, WOOD_D, Math.cos(a) * 0.14, 0.21, Math.sin(a) * 0.14, 6);
+      const a = (i / 3) * Math.PI * 2 + 0.5;
+      cyl(g, 0.022, 0.03, 0.44, wood(WOOD_D), Math.cos(a) * 0.15, 0.21, Math.sin(a) * 0.15, 8);
     }
+    ring(g, 0.14, 0.012, metal(METAL), 0, 0.16, 0);
+    cyl(g, 0.2, 0.19, 0.04, wood(WOOD), 0, 0.43, 0, 18);
+    cyl(g, 0.19, 0.2, 0.05, fabric(0x8e7cc3), 0, 0.465, 0, 18);
   },
 
   dumbbells(g) {
-    box(g, 0.9, 0.02, 0.9, 0x4a5568, 0, 0.01, 0);
-    box(g, 0.6, 0.5, 0.3, 0x2d3748, 0, 0.25, -0.25);
-    for (const dx of [-0.14, 0.14]) {
-      const bar = cyl(g, 0.02, 0.02, 0.3, METAL, dx, 0.55, -0.25, 8);
-      bar.rotation.z = Math.PI / 2;
-      for (const e of [-0.13, 0.13]) {
-        const w = cyl(g, 0.07, 0.07, 0.05, 0x1a202c, dx + e, 0.55, -0.25, 10);
-        w.rotation.z = Math.PI / 2;
-      }
+    const dk = mat(0x2d3748, { roughness: 0.5 }), iron = mat(0x1a202c, { roughness: 0.5, metalness: 0.4 });
+    rbox(g, 0.92, 0.025, 0.92, mat(0x4a5568, { roughness: 0.95 }), 0, 0.0125, 0, 0.01);
+    for (const sx of [-0.3, 0.3]) rbox(g, 0.05, 0.5, 0.3, dk, sx, 0.25, -0.27, 0.015);
+    rbox(g, 0.7, 0.04, 0.3, dk, 0, 0.5, -0.27, 0.015);
+    rbox(g, 0.7, 0.03, 0.26, dk, 0, 0.22, -0.27, 0.012);
+    for (const [dx, y, r] of [[-0.15, 0.56, 0.07], [0.15, 0.56, 0.07], [-0.15, 0.28, 0.085], [0.15, 0.28, 0.085]]) {
+      rod(g, 0.018, 0.3, metal(METAL), dx, y, -0.27);
+      for (const e of [-0.13, 0.13]) rod(g, r, 0.05, iron, dx + e, y, -0.27, 'x', 10);
     }
-    cyl(g, 0.04, 0.04, 0.2, 0x38bdf8, 0.32, 0.12, 0.28, 8);
+    sph(g, 0.09, iron, 0.3, 0.11, 0.25, 1, 0.9, 1);
+    tor(g, 0.055, 0.014, iron, 0.3, 0.2, 0.25);
+    cyl(g, 0.04, 0.04, 0.2, mat(0x38bdf8), -0.32, 0.12, 0.28, 10);
+    cyl(g, 0.02, 0.02, 0.04, mat(0xffffff), -0.32, 0.24, 0.28, 8);
   },
 
   treadmill(g) {
-    box(g, 0.8, 0.14, 1.8, 0x2d3748, 0, 0.07, 0);
-    box(g, 0.6, 0.02, 1.5, 0x1a202c, 0, 0.15, -0.1);
-    box(g, 0.06, 1.1, 0.06, 0x718096, -0.34, 0.7, 0.75);
-    box(g, 0.06, 1.1, 0.06, 0x718096, 0.34, 0.7, 0.75);
-    box(g, 0.76, 0.3, 0.1, 0x1a202c, 0, 1.25, 0.78);
-    box(g, 0.4, 0.16, 0.02, 0, 0, 1.27, 0.72, glowMat(0x38bdf8, 0.5, 1.0)).castShadow = false;
-    box(g, 0.05, 0.05, 0.5, 0x718096, -0.34, 0.95, 0.5);
-    box(g, 0.05, 0.05, 0.5, 0x718096, 0.34, 0.95, 0.5);
+    const dk = mat(0x2d3748, { roughness: 0.5 }), st = metal(0x718096);
+    rbox(g, 0.84, 0.14, 1.86, dk, 0, 0.09, 0, 0.04);
+    rbox(g, 0.56, 0.02, 1.5, mat(0x1a202c, { roughness: 0.9 }), 0, 0.165, -0.12, 0.008);
+    for (const sx of [-1, 1]) rbox(g, 0.1, 0.03, 1.6, mat(0x4a5568), sx * 0.35, 0.17, -0.1, 0.01);
+    rbox(g, 0.84, 0.2, 0.3, dk, 0, 0.2, 0.78, 0.05);
+    for (const sx of [-1, 1]) {
+      const up = rbox(g, 0.06, 1.15, 0.07, st, sx * 0.36, 0.72, 0.76, 0.02);
+      up.rotation.x = -0.1;
+      rbox(g, 0.05, 0.05, 0.52, st, sx * 0.36, 0.98, 0.46, 0.02);
+      rod(g, 0.03, 0.1, mat(0xef476f), sx * 0.36, 0.98, 0.2, 'z');
+    }
+    rbox(g, 0.8, 0.34, 0.12, gloss(0x1a202c), 0, 1.28, 0.78, 0.03);
+    rbox(g, 0.42, 0.18, 0.012, screenMat('tread', 0.6, 1.0), 0, 1.3, 0.716, 0.004).castShadow = false;
+    for (let i = 0; i < 4; i++) rbox(g, 0.05, 0.03, 0.01, mat([0x22c55e, 0xef476f, 0x38bdf8, 0xffd166][i]), -0.27 + i * 0.18, 1.165, 0.716, 0.004);
   },
 
   bike(g) {
-    box(g, 0.5, 0.06, 1.5, 0x2d3748, 0, 0.03, 0);
-    const wheel = cyl(g, 0.26, 0.26, 0.08, 0x4a5568, 0, 0.36, 0.45, 16);
-    wheel.rotation.z = Math.PI / 2;
-    box(g, 0.05, 0.5, 0.05, 0x718096, 0, 0.32, -0.32);
-    box(g, 0.22, 0.06, 0.3, 0x1a202c, 0, 0.58, -0.32);
-    box(g, 0.05, 0.95, 0.05, 0x718096, 0, 0.55, 0.62);
-    box(g, 0.5, 0.04, 0.04, 0x1a202c, 0, 1.03, 0.62);
-    box(g, 0.05, 0.05, 0.9, 0xe4572e, 0, 0.2, 0.15);
-    box(g, 0.12, 0.03, 0.08, 0x1a202c, -0.14, 0.2, 0.1);
-    box(g, 0.12, 0.03, 0.08, 0x1a202c, 0.14, 0.2, 0.2);
+    const dk = mat(0x2d3748, { roughness: 0.5 }), st = metal(0x718096), red = gloss(0xe4572e, { roughness: 0.35, metalness: 0.2 });
+    rbox(g, 0.5, 0.06, 1.5, dk, 0, 0.03, 0, 0.02);
+    for (const sz of [-0.68, 0.68]) rbox(g, 0.56, 0.06, 0.08, dk, 0, 0.05, sz, 0.02);
+    rod(g, 0.27, 0.07, metal(0x9aa5ad), 0, 0.38, 0.5, 'x', 20);
+    rod(g, 0.08, 0.1, dk, 0, 0.38, 0.5, 'x', 12);
+    const seatPost = rbox(g, 0.05, 0.44, 0.05, st, 0, 0.27, -0.2, 0.015);
+    seatPost.rotation.x = -0.15;
+    rbox(g, 0.24, 0.07, 0.3, mat(0x1a202c, { roughness: 0.8 }), 0, 0.47, -0.16, 0.03);
+    const mast = rbox(g, 0.05, 0.9, 0.05, st, 0, 0.5, 0.6, 0.015);
+    mast.rotation.x = 0.1;
+    rbox(g, 0.52, 0.045, 0.05, mat(0x1a202c), 0, 0.95, 0.55, 0.02);
+    for (const sx of [-1, 1]) rod(g, 0.028, 0.12, mat(0x1a202c), sx * 0.24, 0.95, 0.55);
+    const down = rbox(g, 0.06, 0.06, 0.86, red, 0, 0.33, 0.16, 0.02);
+    down.rotation.x = -0.32;
+    const up = rbox(g, 0.06, 0.06, 0.5, red, 0, 0.36, -0.02, 0.02);
+    up.rotation.x = 0.5;
+    rod(g, 0.02, 0.34, st, 0, 0.2, 0.3);
+    for (const sx of [-1, 1]) rbox(g, 0.13, 0.03, 0.09, dk, sx * 0.19, 0.2 + sx * 0.1, 0.3 + sx * 0.04, 0.01);
+    rbox(g, 0.22, 0.16, 0.04, gloss(0x1a202c), 0, 1.07, 0.64, 0.015);
+    rbox(g, 0.16, 0.1, 0.01, screenMat('tread', 0.6, 1.0), 0, 1.07, 0.618, 0.003).castShadow = false;
   },
 
   chessTable(g) {
-    box(g, 0.8, 0.06, 0.8, 0x6b4f3a, 0, 0.72, 0);
-    for (const [lx, lz] of [[-0.34, -0.34], [0.34, -0.34], [-0.34, 0.34], [0.34, 0.34]]) box(g, 0.06, 0.7, 0.06, 0x5a4230, lx, 0.35, lz);
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = 64;
-    const c = cv.getContext('2d');
-    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
-      c.fillStyle = (i + j) % 2 ? 0x6b4f3a : 0xf0d9b5;
-      c.fillRect(i * 8, j * 8, 8, 8);
-    }
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
+    const w = wood(0x6b4f3a), wd = wood(0x5a4230);
+    for (const [lx, lz] of [[-0.36, -0.36], [0.36, -0.36], [-0.36, 0.36], [0.36, 0.36]]) rbox(g, 0.07, 0.7, 0.07, wd, lx, 0.35, lz, 0.015);
+    rbox(g, 0.74, 0.05, 0.74, wd, 0, 0.68, 0, 0.01);
+    rbox(g, 0.86, 0.06, 0.86, w, 0, 0.73, 0, 0.02);
+    rbox(g, 0.64, 0.02, 0.64, wood(0x3d2c20), 0, 0.765, 0, 0.008);
+    const tex = canvasTexture(64, 64, (c) => {
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { c.fillStyle = (i + j) % 2 ? '#6b4f3a' : '#f0d9b5'; c.fillRect(i * 8, j * 8, 8, 8); }
+    });
     tex.magFilter = THREE.NearestFilter;
-    const board = add(g, new THREE.PlaneGeometry(0.56, 0.56), new THREE.MeshLambertMaterial({ map: tex }), 0, 0.752, 0, false);
+    const bm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4 });
+    bm.userData.keepUV = true;
+    const board = add(g, planeGeo(0.58, 0.58), bm, 0, 0.777, 0, false);
     board.rotation.x = -Math.PI / 2;
     const pieces = [[-0.21, -0.21, 0xffffff], [-0.07, -0.14, 0xffffff], [0.07, -0.21, 0xffffff], [0.21, 0.21, 0x222222], [0.07, 0.14, 0x222222], [-0.07, 0.21, 0x222222], [0.21, -0.07, 0xffffff], [-0.21, 0.07, 0x222222]];
     for (const [px, pz, col] of pieces) {
-      cyl(g, 0.022, 0.03, 0.07, col, px, 0.79, pz, 8);
-      sph(g, 0.026, col, px, 0.835, pz);
+      const m = gloss(col, { roughness: 0.3 });
+      cyl(g, 0.024, 0.03, 0.02, m, px, 0.787, pz, 10);
+      cyl(g, 0.013, 0.022, 0.05, m, px, 0.822, pz, 8);
+      sph(g, 0.02, m, px, 0.86, pz, 1, 1, 1, true);
     }
     chair(g, -0.72, 0, Math.PI / 2, 0x5a4230);
     chair(g, 0.72, 0, -Math.PI / 2, 0x5a4230);
   },
 
   bench(g) {
-    box(g, 1.8, 0.05, 0.2, WOOD, 0, 0.45, -0.07);
-    box(g, 1.8, 0.05, 0.2, WOOD, 0, 0.45, 0.15);
-    box(g, 1.8, 0.16, 0.05, WOOD, 0, 0.66, -0.2);
-    box(g, 1.8, 0.16, 0.05, WOOD, 0, 0.86, -0.22);
-    box(g, 0.06, 0.45, 0.42, 0x4a5568, -0.75, 0.225, 0.03);
-    box(g, 0.06, 0.45, 0.42, 0x4a5568, 0.75, 0.225, 0.03);
-    box(g, 0.06, 0.55, 0.06, 0x4a5568, -0.75, 0.7, -0.22);
-    box(g, 0.06, 0.55, 0.06, 0x4a5568, 0.75, 0.7, -0.22);
+    const w = wood(WOOD), iron = mat(0x374151, { roughness: 0.6, metalness: 0.5 });
+    for (const sx of [-0.78, 0.78]) {
+      rbox(g, 0.06, 0.44, 0.5, iron, sx, 0.22, 0.02, 0.015);
+      const back = rbox(g, 0.06, 0.56, 0.06, iron, sx, 0.7, -0.22, 0.015);
+      back.rotation.x = -0.14;
+      rbox(g, 0.06, 0.05, 0.46, iron, sx, 0.6, 0.02, 0.015);
+    }
+    for (const z of [-0.1, 0.06, 0.22]) rbox(g, 1.84, 0.04, 0.14, w, 0, 0.46, z, 0.015);
+    for (const [y, z] of [[0.66, -0.215], [0.8, -0.235], [0.94, -0.255]]) { const s = rbox(g, 1.84, 0.11, 0.035, w, 0, y, z, 0.015); s.rotation.x = -0.14; }
   },
 
   fountain(g) {
-    const w = water();
-    cyl(g, 0.95, 0.9, 0.42, 0xcfd6dc, 0, 0.21, 0, 22);
-    cyl(g, 0.98, 0.98, 0.06, 0xe2e8ee, 0, 0.44, 0, 22);
-    cyl(g, 0.86, 0.86, 0.02, 0, 0, 0.475, 0, 22, w).castShadow = false;
-    cyl(g, 0.14, 0.18, 0.9, 0xcfd6dc, 0, 0.85, 0, 10);
-    cyl(g, 0.42, 0.2, 0.16, 0xe2e8ee, 0, 1.3, 0, 16);
-    cyl(g, 0.36, 0.36, 0.02, 0, 0, 1.385, 0, 16, w).castShadow = false;
-    sph(g, 0.09, 0x9fd8ff, 0, 1.5, 0);
+    const stone = plaster(0xcfd6dc, { side: THREE.DoubleSide }), stoneL = plaster(0xe2e8ee, { side: THREE.DoubleSide });
+    const w = water(), jet = mat(0xbfe9ff, { transparent: true, opacity: 0.42, roughness: 0.05 });
+    lathe(g, [[0, 0], [0.9, 0], [0.96, 0.08], [0.98, 0.36], [1.0, 0.42], [0.94, 0.46], [0.86, 0.44], [0.84, 0.3]], stone, 0, 0, 0, 28);
+    cyl(g, 0.85, 0.85, 0.02, w, 0, 0.4, 0, 28).castShadow = false;
+    lathe(g, [[0.16, 0], [0.13, 0.2], [0.1, 0.6], [0.12, 0.8], [0.2, 0.9]], stone, 0, 0.3, 0, 14);
+    lathe(g, [[0.0, 0], [0.2, 0.02], [0.42, 0.14], [0.44, 0.18], [0.38, 0.17], [0.18, 0.08]], stoneL, 0, 1.18, 0, 20);
+    cyl(g, 0.37, 0.37, 0.015, w, 0, 1.335, 0, 20).castShadow = false;
+    lathe(g, [[0.06, 0], [0.05, 0.14], [0.08, 0.2], [0.03, 0.26]], stone, 0, 1.33, 0, 10);
+    sph(g, 0.05, jet, 0, 1.61, 0).castShadow = false;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const j = cyl(g, 0.007, 0.016, 0.4, jet, Math.cos(a) * 0.29, 1.13, Math.sin(a) * 0.29, 5);
+      j.rotation.z = Math.cos(a) * 0.36; j.rotation.x = -Math.sin(a) * 0.36;
+      j.castShadow = false;
+    }
     g.userData.fountain = true;
   },
 
   plant(g, v) {
-    cyl(g, 0.22, 0.16, 0.34, 0xc97b4a, 0, 0.17, 0, 10);
-    cyl(g, 0.2, 0.2, 0.02, 0x5a3d28, 0, 0.345, 0, 10);
-    cyl(g, 0.03, 0.03, 0.5, 0x3f7d3a, 0, 0.6, 0, 6);
-    const greens = [0x4fae5a, 0x3f9a58, 0x5cbd66];
-    ico(g, 0.3, greens[v % 3], 0, 1.0, 0);
-    ico(g, 0.2, greens[(v + 1) % 3], 0.2, 0.72, 0.1);
-    ico(g, 0.2, greens[(v + 2) % 3], -0.18, 0.78, -0.1);
-    ico(g, 0.19, greens[v % 3], 0.05, 0.68, -0.2);
-    ico(g, 0.19, greens[(v + 1) % 3], -0.1, 0.72, 0.2);
+    const pot = mat(0xc97b4a, { roughness: 0.85 }), soil = mat(0x5a3d28, { roughness: 1 });
+    lathe(g, [[0, 0], [0.15, 0], [0.2, 0.3], [0.23, 0.34], [0.2, 0.34], [0.19, 0.3]], pot, 0, 0, 0, 16);
+    cyl(g, 0.19, 0.19, 0.02, soil, 0, 0.31, 0, 16);
+    if (v % 2 === 0) {
+      cyl(g, 0.025, 0.035, 0.7, leaf(), 0, 0.66, 0, 6);
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2 + 0.3, y = 0.62 + (i % 3) * 0.2;
+        const l = ico(g, 0.2, leafy([0x4fae5a, 0x3f9a58, 0x5cbd66][i % 3]), Math.cos(a) * 0.24, y, Math.sin(a) * 0.24, 1.3, 0.2, 0.7, 1);
+        l.rotation.z = 0.5; l.rotation.y = -a;
+      }
+      ico(g, 0.2, leafy(0x5cbd66), 0, 1.2, 0, 1, 0.9, 1, 1);
+      ico(g, 0.13, leafy(0x4fae5a), 0.1, 1.32, 0.05, 1, 0.9, 1, 1);
+    } else {
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2, h = 0.62 + (i % 3) * 0.16, r = i === 0 ? 0 : 0.08;
+        const l = cone(g, 0.075, h, leafy([0x3f9a58, 0x4fae5a, 0x2f7d4a][i % 3]), Math.cos(a) * r, 0.32 + h / 2, Math.sin(a) * r, 6);
+        l.scale.z = 0.38; l.rotation.z = -0.16; l.rotation.y = -a;
+      }
+    }
   },
 
   lamp(g) {
-    cyl(g, 0.18, 0.2, 0.04, 0x4a5568, 0, 0.02, 0, 12);
-    cyl(g, 0.025, 0.025, 1.3, 0x4a5568, 0, 0.67, 0, 8);
-    cyl(g, 0.16, 0.24, 0.3, 0, 0, 1.45, 0, 14, glowMat(0xffe2a8, 0.15, 1.3)).castShadow = false;
-    const h = halo(1.5); h.position.set(0, 1.45, 0); g.add(h);
+    const md = metal(0x4a5568, { roughness: 0.4 });
+    cyl(g, 0.17, 0.2, 0.035, md, 0, 0.018, 0, 16);
+    cyl(g, 0.02, 0.02, 1.32, md, 0, 0.68, 0, 8);
+    sph(g, 0.035, md, 0, 1.33, 0, 1, 1, 1, true);
+    const shade = lathe(g, [[0.14, 0], [0.24, 0.3]], glowMat(0xffe2a8, 0.15, 1.3, { side: THREE.DoubleSide, roughness: 0.9 }), 0, 1.34, 0, 18);
+    shade.castShadow = false;
+    sph(g, 0.05, glowMat(0xfff3d0, 0.6, 2.0), 0, 1.46, 0).castShadow = false;
+    const h = halo(1.5); h.position.set(0, 1.46, 0); g.add(h);
   },
 
   rug(g, v) {
-    const sets = [[0x2a9d8f, 0xf1faee], [0xe76f51, 0xfef3c7], [0x457b9d, 0xe0fbfc], [0x8e7cc3, 0xf3e8ff], [0xe9c46a, 0x264653]];
-    const [a, b] = sets[v % sets.length];
-    box(g, 1.8, 0.02, 1.8, a, 0, 0.04, 0).castShadow = false;
-    box(g, 1.44, 0.022, 1.44, b, 0, 0.041, 0).castShadow = false;
-    const d = box(g, 0.62, 0.024, 0.62, a, 0, 0.042, 0);
-    d.rotation.y = Math.PI / 4;
-    d.castShadow = false;
+    const [a] = RUGS[v % RUGS.length];
+    rbox(g, 1.86, 0.02, 1.86, fabric(tint(a, -0.12)), 0, 0.011, 0, 0.008).castShadow = false;
+    const m = new THREE.MeshStandardMaterial({ map: rugTexture(v), roughness: 1 });
+    m.userData.keepUV = true;
+    const top = add(g, planeGeo(1.8, 1.8), m, 0, 0.0225, 0, false);
+    top.rotation.x = -Math.PI / 2;
+    const fr = mat(0xf1e9d6, { roughness: 1 });
+    for (let i = 0; i < 12; i++) for (const sz of [-1, 1]) box(g, 0.06, 0.012, 0.07, fr, -0.82 + i * 0.15, 0.008, sz * 0.96).castShadow = false;
   },
 
   flowerbed(g, v) {
-    const rnd = lcg(v + 3);
-    box(g, 0.9, 0.16, 0.9, 0xa9825a, 0, 0.08, 0);
-    box(g, 0.8, 0.04, 0.8, 0x5a3d28, 0, 0.17, 0);
-    for (let i = 0; i < 9; i++) {
-      const fx = -0.3 + rnd() * 0.6, fz = -0.3 + rnd() * 0.6, h = 0.16 + rnd() * 0.14;
-      cyl(g, 0.012, 0.012, h, 0x3f9a58, fx, 0.19 + h / 2, fz, 5);
-      ico(g, 0.065, FLOWERS[Math.floor(rnd() * FLOWERS.length)], fx, 0.2 + h, fz);
+    const rnd = lcg(v + 3), lf = leaf();
+    rbox(g, 0.94, 0.2, 0.94, wood(0xa9825a), 0, 0.1, 0, 0.02);
+    for (const [x, z, ww, dd] of [[0, 0.47, 0.98, 0.04], [0, -0.47, 0.98, 0.04], [0.47, 0, 0.04, 0.98], [-0.47, 0, 0.04, 0.98]]) rbox(g, ww, 0.05, dd, wood(0x8d6e63), x, 0.215, z, 0.012);
+    rbox(g, 0.86, 0.04, 0.86, mat(0x5a3d28, { roughness: 1 }), 0, 0.2, 0, 0.01);
+    for (let i = 0; i < 11; i++) {
+      const fx = -0.34 + rnd() * 0.68, fz = -0.34 + rnd() * 0.68, h = 0.14 + rnd() * 0.16;
+      const col = mat(FLOWERS[Math.floor(rnd() * FLOWERS.length)]);
+      cyl(g, 0.01, 0.012, h, lf, fx, 0.22 + h / 2, fz, 5);
+      ico(g, 0.024, mat(0xffd23f), fx, 0.232 + h, fz);
+      for (let p = 0; p < 5; p++) { const a = (p / 5) * Math.PI * 2; ico(g, 0.034, col, fx + Math.cos(a) * 0.038, 0.224 + h, fz + Math.sin(a) * 0.038, 1, 0.42, 1); }
+      if (i % 2) ico(g, 0.055, leafy(0x4fae5a), fx + 0.05, 0.25, fz - 0.02, 1, 0.5, 1);
     }
   },
 
   tree(g, v) {
-    const greens = [0x4fae5a, 0x5cbd66, 0x46a053];
-    cyl(g, 0.14, 0.2, 1.3, 0x8a5a3c, 0, 0.65, 0, 7);
-    ico(g, 0.95, greens[v % 3], 0, 2.0, 0, 1, 0.9, 1);
-    ico(g, 0.6, greens[(v + 1) % 3], 0.5, 1.6, 0.2);
-    ico(g, 0.6, greens[(v + 2) % 3], -0.45, 1.7, -0.25);
-    ico(g, 0.55, greens[(v + 1) % 3], 0.05, 2.7, -0.05);
+    const greens = [0x4fae5a, 0x5cbd66, 0x46a053, 0x3f9a58];
+    const trunk = mat(0x8a5a3c, { roughness: 0.95, flatShading: true });
+    cyl(g, 0.16, 0.24, 0.16, trunk, 0, 0.08, 0, 7);
+    cyl(g, 0.13, 0.22, 1.5, trunk, 0, 0.75, 0, 7);
+    const br = cyl(g, 0.05, 0.08, 0.7, trunk, 0.22, 1.45, 0.05, 5);
+    br.rotation.z = -0.8;
+    const br2 = cyl(g, 0.05, 0.08, 0.6, trunk, -0.2, 1.5, -0.1, 5);
+    br2.rotation.z = 0.7;
+    const L = (i) => leafy(greens[(v + i) % greens.length]);
+    ico(g, 0.95, L(0), 0, 2.2, 0, 1, 0.88, 1, 1);
+    ico(g, 0.62, L(1), 0.6, 1.75, 0.2, 1, 0.9, 1, 1);
+    ico(g, 0.6, L(2), -0.55, 1.85, -0.25, 1, 0.9, 1, 1);
+    ico(g, 0.58, L(3), 0.05, 2.95, -0.05, 1, 0.9, 1, 1);
+    ico(g, 0.5, L(1), -0.1, 1.8, 0.55, 1, 0.85, 1, 1);
+    ico(g, 0.45, L(2), 0.15, 2.0, -0.65, 1, 0.85, 1, 1);
   },
 
   cafeCounter(g, v) {
-    box(g, 1.96, 0.98, 0.62, 0x9b6b43, 0, 0.49, -0.05);
-    box(g, 1.8, 0.7, 0.02, WOOD, 0, 0.5, 0.27);
-    box(g, 2.0, 0.06, 0.7, 0xf3e9dc, 0, 1.01, -0.03);
+    const w = wood(0x9b6b43), wd = wood(WOOD), top = gloss(0xf3e9dc, { roughness: 0.3 });
+    rbox(g, 1.94, 0.08, 0.56, dark(), 0, 0.04, -0.05, 0.01);
+    rbox(g, 1.96, 0.86, 0.62, w, 0, 0.51, -0.05, 0.025);
+    for (let i = 0; i < 4; i++) rbox(g, 0.42, 0.66, 0.02, wd, -0.72 + i * 0.48, 0.5, 0.265, 0.012);
+    rbox(g, 2.02, 0.06, 0.72, top, 0, 0.97, -0.03, 0.02);
     const side = v % 2 ? 1 : -1;
-    box(g, 0.3, 0.22, 0.26, DARK, -0.6 * side, 1.15, -0.05);
-    box(g, 0.24, 0.16, 0.02, 0, -0.6 * side, 1.3, 0.09, glowMat(0x4ade80, 0.4, 0.9)).castShadow = false;
-    cyl(g, 0.16, 0.16, 0.02, WHITE, 0.45 * side, 1.06, 0, 14);
-    cyl(g, 0.13, 0.13, 0.12, [0xf9a8d4, 0xfde68a, 0xbbf7d0][v % 3], 0.45 * side, 1.13, 0, 14);
-    sph(g, 0.03, 0xe63946, 0.45 * side, 1.21, 0);
-    cyl(g, 0.04, 0.03, 0.07, WHITE, 0, 1.075, -0.05, 8);
+    rbox(g, 0.32, 0.2, 0.28, dark(), -0.6 * side, 1.1, -0.05, 0.025);
+    const scr = rbox(g, 0.24, 0.15, 0.02, screenMat('pos', 0.5, 0.9), -0.6 * side, 1.3, 0.06, 0.006);
+    scr.rotation.x = -0.3; scr.castShadow = false;
+    cyl(g, 0.17, 0.17, 0.02, ceramic(), 0.45 * side, 1.01, 0, 18);
+    cyl(g, 0.05, 0.05, 0.08, ceramic(), 0.45 * side, 1.05, 0, 10);
+    cyl(g, 0.14, 0.14, 0.1, mat([0xf9a8d4, 0xfde68a, 0xbbf7d0][v % 3], { roughness: 0.7 }), 0.45 * side, 1.14, 0, 18);
+    cyl(g, 0.145, 0.145, 0.02, mat(0xffffff, { roughness: 0.5 }), 0.45 * side, 1.195, 0, 18);
+    sph(g, 0.03, mat(0xe63946), 0.45 * side, 1.225, 0, 1, 1, 1, true);
+    cyl(g, 0.07, 0.07, 0.012, ceramic(), 0, 1.006, -0.02, 14);
+    cyl(g, 0.045, 0.03, 0.06, ceramic(), 0, 1.04, -0.02, 12);
+    cyl(g, 0.04, 0.04, 0.004, mat(0x6f4e37), 0, 1.068, -0.02, 12);
+    lathe(g, [[0, 0], [0.05, 0], [0.075, 0.09], [0.05, 0.2], [0.06, 0.24]], gloss(0xffffff, { side: THREE.DoubleSide }), -0.2 * side, 1.0, -0.18, 12);
   },
 
   coffeeMachine(g) {
-    box(g, 0.96, 0.9, 0.6, 0x9b6b43, 0, 0.45, -0.1);
-    box(g, 1.0, 0.05, 0.66, 0xf3e9dc, 0, 0.925, -0.08);
-    box(g, 0.5, 0.5, 0.4, DARK, -0.1, 1.2, -0.15);
-    box(g, 0.06, 0.06, 0.02, 0, 0.05, 1.36, 0.06, glowMat(0x4ade80, 0.5, 1.0)).castShadow = false;
-    box(g, 0.08, 0.08, 0.08, METAL, -0.1, 1.02, 0.02);
-    for (let i = 0; i < 3; i++) cyl(g, 0.04, 0.03, 0.06, WHITE, 0.3, 0.98 + i * 0.05, 0.05, 8);
-    cyl(g, 0.07, 0.07, 0.16, 0x7c4a2d, 0.32, 1.03, -0.2, 10);
+    const w = wood(0x9b6b43), top = gloss(0xf3e9dc, { roughness: 0.3 });
+    rbox(g, 0.94, 0.08, 0.54, dark(), 0, 0.04, -0.1, 0.01);
+    rbox(g, 0.96, 0.8, 0.6, w, 0, 0.48, -0.1, 0.025);
+    for (const sx of [-0.24, 0.24]) {
+      rbox(g, 0.42, 0.62, 0.02, wood(WOOD), sx, 0.47, 0.205, 0.012);
+      sph(g, 0.015, chrome(), sx + (sx < 0 ? 0.15 : -0.15), 0.55, 0.225);
+    }
+    rbox(g, 1.0, 0.05, 0.66, top, 0, 0.905, -0.08, 0.02);
+    const body = gloss(0x2d3748, { roughness: 0.3, metalness: 0.4 });
+    rbox(g, 0.46, 0.46, 0.38, body, -0.12, 1.16, -0.18, 0.04);
+    rbox(g, 0.4, 0.1, 0.12, body, -0.12, 1.3, 0.03, 0.03);
+    cyl(g, 0.045, 0.04, 0.07, chrome(), -0.12, 1.215, 0.05, 12);
+    rbox(g, 0.3, 0.02, 0.2, metal(METAL), -0.12, 0.94, 0.05, 0.008);
+    cyl(g, 0.04, 0.03, 0.06, ceramic(), -0.12, 0.98, 0.05, 12);
+    rbox(g, 0.2, 0.06, 0.01, screenMat('pos', 0.5, 1.0), -0.12, 1.3, 0.094, 0.004).castShadow = false;
+    for (let i = 0; i < 3; i++) cyl(g, 0.04, 0.03, 0.06, ceramic(), 0.3, 0.96 + i * 0.035, 0.05, 12);
+    cyl(g, 0.07, 0.07, 0.17, gloss(0x7c4a2d, { roughness: 0.2 }), 0.3, 1.015, -0.22, 14);
+    cyl(g, 0.075, 0.075, 0.03, wood(WOOD_L), 0.3, 1.115, -0.22, 14);
   },
 
   vending(g) {
-    box(g, 0.84, 1.85, 0.7, 0xe63946, 0, 0.925, -0.1);
-    box(g, 0.7, 1.1, 0.02, 0xf8f9fa, -0.03, 1.15, 0.26);
-    for (let r = 0; r < 3; r++) for (let i = 0; i < 4; i++) {
-      cyl(g, 0.045, 0.045, 0.14, PRODUCTS[(r * 4 + i) % PRODUCTS.length], -0.26 + i * 0.155, 0.8 + r * 0.33, 0.28, 8);
+    const red = gloss(0xe63946, { roughness: 0.35, metalness: 0.2 });
+    rbox(g, 0.86, 0.04, 0.7, dark(), 0, 0.02, -0.1);
+    rbox(g, 0.86, 1.86, 0.72, red, 0, 0.95, -0.1, 0.04);
+    rbox(g, 0.62, 1.16, 0.03, mat(0xf8f9fa, { roughness: 0.4 }), -0.08, 1.18, 0.262, 0.012);
+    for (let r = 0; r < 3; r++) {
+      rbox(g, 0.58, 0.02, 0.06, mat(0xc9d1d6), -0.08, 0.72 + r * 0.34, 0.28, 0.006);
+      for (let i = 0; i < 4; i++) {
+        const x = -0.3 + i * 0.145, y = 0.81 + r * 0.34;
+        cyl(g, 0.042, 0.042, 0.14, gloss(PRODUCTS[(r * 4 + i) % PRODUCTS.length], { roughness: 0.3, metalness: 0.5 }), x, y, 0.285, 10);
+        cyl(g, 0.036, 0.036, 0.01, chrome(), x, y + 0.075, 0.285, 10);
+      }
     }
-    box(g, 0.6, 0.2, 0.03, 0x1e2227, 0, 0.3, 0.26);
-    box(g, 0.1, 0.5, 0.02, DARK, 0.36, 1.1, 0.26);
-    box(g, 0.05, 0.05, 0.02, 0, 0.36, 1.25, 0.275, glowMat(0xffd166, 0.5, 1.0)).castShadow = false;
-    box(g, 0.84, 0.2, 0.7, 0xffd166, 0, 1.95, -0.1);
+    box(g, 0.62, 1.16, 0.012, glass(), -0.08, 1.18, 0.3).castShadow = false;
+    rbox(g, 0.14, 0.56, 0.03, dark(), 0.33, 1.18, 0.262, 0.012);
+    rbox(g, 0.08, 0.05, 0.012, glowMat(0xffd166, 0.5, 1.0), 0.33, 1.36, 0.28, 0.004);
+    for (let i = 0; i < 9; i++) box(g, 0.025, 0.025, 0.008, mat(0x9aa5ad), 0.3 + (i % 3) * 0.03, 1.26 - Math.floor(i / 3) * 0.04, 0.28);
+    rbox(g, 0.03, 0.05, 0.01, mat(0x111417), 0.33, 1.0, 0.28, 0.004);
+    rbox(g, 0.56, 0.2, 0.04, mat(0x1e2227), -0.08, 0.32, 0.262, 0.015);
+    rbox(g, 0.5, 0.12, 0.02, gloss(0x111417), -0.08, 0.31, 0.285, 0.01);
+    rbox(g, 0.88, 0.2, 0.74, gloss(0xffd166, { roughness: 0.4 }), 0, 1.98, -0.1, 0.04);
+    rbox(g, 0.6, 0.08, 0.01, glowMat(0xffffff, 0.3, 1.2), 0, 1.98, 0.272, 0.004);
   },
 
   shelf(g, v) {
     const rnd = lcg(v + 29);
-    box(g, 1.8, 1.5, 0.05, 0xe9ecef, 0, 0.75, -0.22);
-    box(g, 0.05, 1.5, 0.5, 0xdee2e6, -0.88, 0.75, 0);
-    box(g, 0.05, 1.5, 0.5, 0xdee2e6, 0.88, 0.75, 0);
-    for (const y of [0.1, 0.55, 1.0, 1.45]) box(g, 1.76, 0.04, 0.48, 0xf8f9fa, 0, y, 0);
+    const body = mat(0xe9ecef, { roughness: 0.5 }), side = mat(0xdee2e6), white = mat(0xffffff, { roughness: 0.6 });
+    rbox(g, 1.84, 1.5, 0.05, body, 0, 0.75, -0.24, 0.01);
+    for (const sx of [-1, 1]) rbox(g, 0.05, 1.5, 0.5, side, sx * 0.9, 0.75, 0, 0.012);
+    for (const y of [0.1, 0.55, 1.0, 1.45]) rbox(g, 1.78, 0.04, 0.48, mat(0xf8f9fa), 0, y, 0, 0.01);
     for (const y of [0.12, 0.57, 1.02]) {
       for (let i = 0; i < 7; i++) {
-        const h = 0.2 + rnd() * 0.14;
-        box(g, 0.18, h, 0.2, PRODUCTS[Math.floor(rnd() * PRODUCTS.length)], -0.72 + i * 0.24, y + h / 2, 0.04);
+        const h = 0.18 + rnd() * 0.16, col = PRODUCTS[Math.floor(rnd() * PRODUCTS.length)], x = -0.72 + i * 0.24, kind = rnd();
+        if (kind < 0.5) {
+          rbox(g, 0.17, h, 0.16, mat(col, { roughness: 0.6 }), x, y + h / 2, 0.04, 0.012);
+          box(g, 0.12, 0.05, 0.006, white, x, y + h * 0.55, 0.123);
+        } else if (kind < 0.8) {
+          cyl(g, 0.055, 0.055, h, gloss(col, { roughness: 0.3 }), x, y + h / 2, 0.04, 12);
+          cyl(g, 0.03, 0.03, 0.03, white, x, y + h + 0.015, 0.04, 8);
+        } else {
+          cyl(g, 0.06, 0.06, h * 0.8, metal(METAL), x, y + h * 0.4, 0.04, 12);
+          box(g, 0.11, 0.05, 0.006, mat(col), x, y + h * 0.45, 0.103);
+        }
       }
     }
-    box(g, 1.8, 0.18, 0.5, 0x2a9d8f, 0, 1.6, 0);
+    rbox(g, 1.84, 0.2, 0.52, mat(0x2a9d8f, { roughness: 0.5 }), 0, 1.6, 0, 0.03);
   },
 
   streetLamp(g) {
-    cyl(g, 0.12, 0.16, 0.2, 0x374151, 0, 0.1, 0, 8);
-    cyl(g, 0.05, 0.06, 3.2, 0x374151, 0, 1.7, 0, 8);
-    box(g, 0.5, 0.05, 0.05, 0x374151, 0.2, 3.25, 0);
-    box(g, 0.3, 0.1, 0.18, 0x374151, 0.42, 3.2, 0);
-    sph(g, 0.11, 0, 0.42, 3.12, 0, glowMat(0xffe9a8, 0.2, 1.8)).castShadow = false;
-    const h = halo(2.6); h.position.set(0.42, 3.1, 0); g.add(h);
-    const pool = lightPool(2.6); pool.position.set(0.42, 0.035, 0); g.add(pool);
+    const iron = metal(0x374151, { roughness: 0.5 });
+    cyl(g, 0.13, 0.17, 0.22, iron, 0, 0.11, 0, 10);
+    cyl(g, 0.09, 0.1, 0.12, iron, 0, 0.28, 0, 10);
+    cyl(g, 0.045, 0.06, 3.1, iron, 0, 1.75, 0, 10);
+    tor(g, 0.25, 0.03, iron, 0.25, 3.3, 0, Math.PI);
+    rbox(g, 0.36, 0.09, 0.2, iron, 0.5, 3.3, 0, 0.03);
+    sph(g, 0.1, glowMat(0xffe9a8, 0.2, 1.8), 0.5, 3.23, 0, 1, 0.6, 1).castShadow = false;
+    const h = halo(2.6); h.position.set(0.5, 3.2, 0); g.add(h);
+    const pool = lightPool(2.6); pool.position.set(0.5, 0.035, 0); g.add(pool);
   },
 };
 
@@ -492,19 +863,23 @@ export function buildFurniture(type, variant = 0) {
   const fn = BUILDERS[type];
   if (fn) fn(g, variant);
   g.userData.type = type;
-  return g;
+  return mergeStatic(g);
 }
 
 /** Caixa-surpresa que aparece no parque. */
 export function buildLootBox() {
   const g = new THREE.Group();
-  box(g, 0.6, 0.45, 0.6, 0xffd166, 0, 0.225, 0);
-  box(g, 0.62, 0.12, 0.62, 0xef476f, 0, 0.5, 0);
-  box(g, 0.12, 0.47, 0.62, 0xef476f, 0, 0.225, 0);
-  box(g, 0.62, 0.47, 0.12, 0xef476f, 0, 0.225, 0);
-  sph(g, 0.09, 0xef476f, 0, 0.62, 0);
-  sph(g, 0.09, 0xef476f, 0.1, 0.62, 0);
-  return g;
+  const red = gloss(0xef476f, { roughness: 0.5 }), gold = gloss(0xffd166, { roughness: 0.5 });
+  rbox(g, 0.56, 0.42, 0.56, gold, 0, 0.21, 0, 0.03);
+  rbox(g, 0.6, 0.14, 0.6, red, 0, 0.47, 0, 0.03);
+  rbox(g, 0.1, 0.44, 0.58, red, 0, 0.22, 0, 0.01);
+  rbox(g, 0.58, 0.44, 0.1, red, 0, 0.22, 0, 0.01);
+  for (const sx of [-1, 1]) {
+    const b = tor(g, 0.07, 0.022, red, sx * 0.075, 0.6, 0);
+    b.rotation.z = sx * 0.6;
+  }
+  sph(g, 0.04, red, 0, 0.56, 0, 1, 1, 1, true);
+  return mergeStatic(g);
 }
 
 /** Caixa de contorno para destacar objetos. */

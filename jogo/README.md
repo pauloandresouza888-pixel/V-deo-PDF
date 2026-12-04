@@ -47,6 +47,12 @@ e decora a casa — tudo no mesmo bairro que os outros jogadores estão usando.
 | Perfil / Jogadores online | `P` / `M` |
 | Ajuda | `H` ou o botão `?` |
 
+## Desempenho
+
+O jogo ajusta a qualidade sozinho: se os quadros ficarem lentos, ele desliga primeiro os reflexos de
+ambiente, depois reduz a resolução das sombras e, por último, as sombras. Para fixar um nível manualmente,
+abra com `?q=N` na URL (`0` = qualidade completa … `5` = mínima), por exemplo `http://localhost:3000/?q=3`.
+
 ## Estrutura
 
 ```

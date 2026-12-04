@@ -6,6 +6,7 @@ import { buildGrid, publicFurniture, LOTS } from '/shared/world.js';
 import { PathFinder } from '/shared/path.js';
 import { uid } from './util.js';
 import { buildFurniture, buildOutline, buildLootBox } from './render/furniture.js';
+import { disposeGroup, mergeWorld } from './render/geo.js';
 import { buildGround } from './render/ground.js';
 import { Buildings } from './render/buildings.js';
 
@@ -67,6 +68,40 @@ export class WorldView {
     this.loot = null;
     this.lootBox = null;
     this.buildings = null;
+    this.lotMeshes = {};     // malhas fundidas por lote (os grupos de cada móvel ficam só como referência)
+  }
+
+  /**
+   * (Re)monta as malhas visíveis de um lote: os móveis do lote compartilham poucas malhas
+   * (uma por tipo de material), o que reduz bastante o número de draw calls.
+   */
+  refreshLot(lotId) {
+    const old = this.lotMeshes[lotId];
+    if (old) { this.group.remove(old); disposeGroup(old); }
+    const mg = new THREE.Group();
+    const meshes = [];
+    for (const inst of this.byLot[lotId] || []) {
+      if (inst.dead || !inst.group.visible) continue;
+      inst.group.updateMatrixWorld(true);
+      for (const o of inst.group.children) {
+        if (o.isMesh) {
+          const m = new THREE.Mesh(o.geometry, o.material);
+          m.matrixAutoUpdate = false;
+          m.matrixWorld.copy(o.matrixWorld);
+          m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.renderOrder = o.renderOrder;
+          meshes.push(m);
+        } else if (o.isSprite) {
+          const sp = new THREE.Sprite(o.material);
+          sp.position.setFromMatrixPosition(o.matrixWorld);
+          sp.scale.copy(o.scale);
+          sp.renderOrder = o.renderOrder;
+          mg.add(sp);
+        }
+      }
+    }
+    for (const m of mergeWorld(meshes)) mg.add(m);
+    this.lotMeshes[lotId] = mg;
+    this.group.add(mg);
   }
 
   build(lotFurniture) {
@@ -80,12 +115,14 @@ export class WorldView {
     for (const lot of LOTS) {
       if (lot.type === 'house' && lotFurniture[lot.id]) this.setLotFurniture(lot.id, lotFurniture[lot.id], false);
     }
+    for (const lot of LOTS) this.refreshLot(lot.id);
     this.rebuildGrid();
   }
 
   _add(item, lotId, lotIndex, isPublic) {
     const inst = new FurnitureInstance({ ...item }, lotId, lotIndex, isPublic);
     this.group.add(inst.group);
+    inst.group.traverse((o) => { if (o.isMesh || o.isSprite) o.visible = false; });   // quem desenha é a malha do lote
     inst.refreshBox();
     this.items.push(inst);
     (this.byLot[lotId] || (this.byLot[lotId] = [])).push(inst);
@@ -97,7 +134,7 @@ export class WorldView {
     for (const inst of list) {
       inst.dead = true;
       this.group.remove(inst.group);
-      inst.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+      disposeGroup(inst.group);
     }
     this.items = this.items.filter((i) => i.lot !== lotId);
     this.byLot[lotId] = [];
@@ -112,6 +149,7 @@ export class WorldView {
       if (!CATALOG[f.type]) continue;
       this._add(f, lotId, lotIndex, false);
     }
+    this.refreshLot(lotId);
     if (rebuild) this.rebuildGrid();
   }
 
@@ -192,9 +230,16 @@ export class WorldView {
     tv.tvOn = on;
     const m = tv.group.userData.screenMat;
     if (m) {
-      m.emissive.setHex(on ? 0x66b3ff : 0x000000);
-      m.emissiveIntensity = on ? 0.9 : 0;
-      m.color.setHex(on ? 0x2a4a6a : 0x101418);
+      if (m.emissiveMap) {
+        // Tela com imagem: acesa mostra o programa, apagada fica escura
+        m.emissive.setHex(on ? 0xffffff : 0x000000);
+        m.emissiveIntensity = on ? 1.0 : 0;
+        m.color.setHex(on ? 0xffffff : 0x101418);
+      } else {
+        m.emissive.setHex(on ? 0x66b3ff : 0x000000);
+        m.emissiveIntensity = on ? 0.9 : 0;
+        m.color.setHex(on ? 0x2a4a6a : 0x101418);
+      }
     }
     return on;
   }

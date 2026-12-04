@@ -69,20 +69,25 @@ export class BuildMode {
     this.select(null);
     this.placing = { type: inst.type, rot: inst.rot, moving: inst };
     inst.group.visible = false;
+    this.game.world.refreshLot(inst.lot);
     this._makeGhost();
   }
 
   _makeGhost() {
     if (this.ghost) this.game.stage.scene.remove(this.ghost);
     const g = buildFurniture(this.placing.type, 0);
-    g.traverse((o) => { if (o.isMesh) { o.material = this.okMat; o.castShadow = false; } });
+    g.traverse((o) => { if (o.isMesh) { o.material = this.okMat; o.castShadow = false; } else if (o.isSprite) o.visible = false; });
     this.ghost = g;
     this.game.stage.scene.add(g);
     if (this.pointer.has) this.pointerMove(this.pointer.x, this.pointer.y);
   }
 
   _cancelPlacing() {
-    if (this.placing && this.placing.moving) this.placing.moving.group.visible = true;
+    if (this.placing && this.placing.moving) {
+      const inst = this.placing.moving;
+      inst.group.visible = true;
+      if (!inst.dead) this.game.world.refreshLot(inst.lot);
+    }
     if (this.ghost) { this.game.stage.scene.remove(this.ghost); this.ghost = null; }
     this.placing = null;
   }
@@ -202,6 +207,7 @@ export class BuildMode {
     const it = list.find((f) => f.uid === inst.id);
     if (it) { it.x = x; it.z = z; it.rot = rot; }
     inst.place(x, z, rot);
+    this.game.world.refreshLot(inst.lot);
     this.game.world.rebuildGrid();
     this.push();
   }
