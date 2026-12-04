@@ -1,0 +1,228 @@
+// Visão do mundo no cliente: móveis, grade de navegação, seleção e destaque.
+
+import * as THREE from 'three';
+import { CATALOG, itemCenter, worldSlots, footprint } from '/shared/catalog.js';
+import { buildGrid, publicFurniture, LOTS } from '/shared/world.js';
+import { PathFinder } from '/shared/path.js';
+import { uid } from './util.js';
+import { buildFurniture, buildOutline, buildLootBox } from './render/furniture.js';
+import { buildGround } from './render/ground.js';
+import { Buildings } from './render/buildings.js';
+
+export class FurnitureInstance {
+  constructor(item, lot, lotIndex, isPublic) {
+    this.item = item;
+    this.type = item.type;
+    this.def = CATALOG[item.type];
+    this.lot = lot;
+    this.public = isPublic;
+    this.id = item.uid || (lot + '#' + uid());
+    this.x = item.x; this.z = item.z; this.rot = item.rot;
+    const c = itemCenter(item);
+    this.cx = c.x; this.cz = c.z;
+    this.group = buildFurniture(item.type, Math.abs(item.x + item.z * 3 + lotIndex) % 8);
+    this.group.position.set(c.x, 0, c.z);
+    this.group.rotation.y = item.rot * (Math.PI / 2);
+    this.slots = worldSlots(item);
+    this.box = new THREE.Box3();
+    this.dead = false;
+    this.tvOn = false;
+  }
+
+  /** Regrava posição/rotação (ao mover ou girar no modo construção). */
+  place(x, z, rot) {
+    this.x = x; this.z = z; this.rot = rot;
+    const c = itemCenter(this.item = { ...this.item, x, z, rot });
+    this.cx = c.x; this.cz = c.z;
+    this.group.position.set(c.x, 0, c.z);
+    this.group.rotation.y = rot * (Math.PI / 2);
+    this.slots = worldSlots(this.item);
+    this.refreshBox();
+  }
+
+  refreshBox() {
+    this.group.updateMatrixWorld(true);
+    this.box.setFromObject(this.group);
+  }
+
+  footprint() { return footprint(this.item); }
+}
+
+const _p = new THREE.Vector3();
+
+export class WorldView {
+  constructor(stage) {
+    this.stage = stage;
+    this.group = new THREE.Group();
+    stage.scene.add(this.group);
+    this.group.add(buildGround(stage));
+    this.lotFurniture = {};
+    this.items = [];
+    this.byLot = {};
+    this.grid = null;
+    this.pf = new PathFinder(null);
+    this.outline = buildOutline();
+    stage.scene.add(this.outline);
+    this.highlighted = null;
+    this.loot = null;
+    this.lootBox = null;
+    this.buildings = null;
+  }
+
+  build(lotFurniture) {
+    this.buildings = new Buildings(buildGrid(null));
+    this.group.add(this.buildings.group);
+    LOTS.forEach((lot, i) => {
+      for (const f of publicFurniture()) {
+        if (f.lot === lot.id) this._add(f, lot.id, i, true);
+      }
+    });
+    for (const lot of LOTS) {
+      if (lot.type === 'house' && lotFurniture[lot.id]) this.setLotFurniture(lot.id, lotFurniture[lot.id], false);
+    }
+    this.rebuildGrid();
+  }
+
+  _add(item, lotId, lotIndex, isPublic) {
+    const inst = new FurnitureInstance({ ...item }, lotId, lotIndex, isPublic);
+    this.group.add(inst.group);
+    inst.refreshBox();
+    this.items.push(inst);
+    (this.byLot[lotId] || (this.byLot[lotId] = [])).push(inst);
+    return inst;
+  }
+
+  _removeLot(lotId) {
+    const list = this.byLot[lotId] || [];
+    for (const inst of list) {
+      inst.dead = true;
+      this.group.remove(inst.group);
+      inst.group.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
+    }
+    this.items = this.items.filter((i) => i.lot !== lotId);
+    this.byLot[lotId] = [];
+  }
+
+  /** Troca os móveis de uma casa (lote). */
+  setLotFurniture(lotId, list, rebuild = true) {
+    const lotIndex = LOTS.findIndex((l) => l.id === lotId);
+    this._removeLot(lotId);
+    this.lotFurniture[lotId] = list.map((f) => ({ type: f.type, x: f.x, z: f.z, rot: f.rot, uid: f.uid || uid() }));
+    for (const f of this.lotFurniture[lotId]) {
+      if (!CATALOG[f.type]) continue;
+      this._add(f, lotId, lotIndex, false);
+    }
+    if (rebuild) this.rebuildGrid();
+  }
+
+  rebuildGrid() {
+    this.grid = buildGrid(this.lotFurniture);
+    this.pf.setGrid(this.grid);
+  }
+
+  inLot(lotId) { return this.byLot[lotId] || []; }
+
+  /** Primeiro item do tipo pedido no lote (ou em qualquer lugar). */
+  findType(type, lotId = null) {
+    const list = lotId ? this.inLot(lotId) : this.items;
+    return list.find((i) => i.type === type && !i.dead) || null;
+  }
+
+  nearestOfTypes(types, x, z, lotId = null, maxDist = Infinity) {
+    let best = null, bd = maxDist;
+    for (const inst of this.items) {
+      if (inst.dead || !types.includes(inst.type)) continue;
+      if (lotId && inst.lot !== lotId) continue;
+      const d = Math.hypot(inst.cx - x, inst.cz - z);
+      if (d < bd) { bd = d; best = inst; }
+    }
+    return best;
+  }
+
+  /** Móvel atingido pelo raio (o mais próximo da câmera). */
+  pick(ray) {
+    let best = null, bd = Infinity;
+    for (const inst of this.items) {
+      if (inst.dead) continue;
+      const hit = ray.intersectBox(inst.box, _p);
+      if (!hit) continue;
+      const d = hit.distanceTo(ray.origin);
+      if (d < bd) { bd = d; best = inst; }
+    }
+    if (this.lootBox && !best) {
+      const hit = ray.intersectBox(this.lootBox, _p);
+      if (hit) return { loot: true, dist: hit.distanceTo(ray.origin) };
+    }
+    return best ? { inst: best, dist: bd } : null;
+  }
+
+  highlight(inst) {
+    if (this.highlighted === inst) return;
+    this.highlighted = inst;
+    if (!inst) { this.outline.visible = false; return; }
+    const b = inst.box;
+    const sx = b.max.x - b.min.x, sy = b.max.y - b.min.y, sz = b.max.z - b.min.z;
+    this.outline.position.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
+    this.outline.scale.set(sx + 0.08, sy + 0.08, sz + 0.08);
+    this.outline.visible = true;
+  }
+
+  highlightBox(box, color = 0x2ec27e) {
+    this.highlighted = null;
+    const sx = box.max.x - box.min.x, sy = box.max.y - box.min.y, sz = box.max.z - box.min.z;
+    this.outline.position.set((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, (box.min.z + box.max.z) / 2);
+    this.outline.scale.set(sx, sy, sz);
+    this.outline.material.color.setHex(color);
+    this.outline.visible = true;
+  }
+
+  clearHighlight() {
+    this.highlighted = null;
+    this.outline.visible = false;
+    this.outline.material.color.setHex(0x2ec27e);
+  }
+
+  // ── TV
+  toggleTV(lotId) {
+    const tv = this.findType('tv', lotId);
+    if (!tv) return false;
+    return this.setTV(tv, !tv.tvOn);
+  }
+  setTV(tv, on) {
+    tv.tvOn = on;
+    const m = tv.group.userData.screenMat;
+    if (m) {
+      m.emissive.setHex(on ? 0x66b3ff : 0x000000);
+      m.emissiveIntensity = on ? 0.9 : 0;
+      m.color.setHex(on ? 0x2a4a6a : 0x101418);
+    }
+    return on;
+  }
+  anyTVOn(lotId) {
+    return this.inLot(lotId).some((i) => i.type === 'tv' && i.tvOn);
+  }
+
+  // ── Caixa-surpresa
+  setLoot(loot) {
+    this.clearLoot();
+    if (!loot) return;
+    this.loot = loot;
+    const g = buildLootBox();
+    g.position.set(loot.x, 0, loot.z);
+    this.group.add(g);
+    this.lootBox = new THREE.Box3(new THREE.Vector3(loot.x - 0.45, 0, loot.z - 0.45), new THREE.Vector3(loot.x + 0.45, 0.9, loot.z + 0.45));
+    this.lootMesh = g;
+  }
+  clearLoot() {
+    if (this.lootMesh) { this.group.remove(this.lootMesh); this.lootMesh = null; }
+    this.loot = null; this.lootBox = null;
+  }
+
+  update(dt, camYaw, time) {
+    if (this.buildings) this.buildings.update(camYaw, dt);
+    if (this.lootMesh) {
+      this.lootMesh.rotation.y = time * 1.5;
+      this.lootMesh.position.y = 0.12 + Math.sin(time * 3) * 0.08;
+    }
+  }
+}

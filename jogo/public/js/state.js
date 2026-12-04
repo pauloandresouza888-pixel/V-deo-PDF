@@ -1,0 +1,282 @@
+// Estado do jogador: necessidades, dinheiro, habilidades, carreira, relacionamentos, metas.
+
+import { clamp, Emitter } from './util.js';
+
+export const NEEDS = [
+  { id: 'hunger', name: 'Fome', icon: '🍔', color: '#f4a261', decay: 0.062 },
+  { id: 'energy', name: 'Energia', icon: '⚡', color: '#f2b705', decay: 0.046 },
+  { id: 'hygiene', name: 'Higiene', icon: '🧼', color: '#3fb6e8', decay: 0.055 },
+  { id: 'bladder', name: 'Banheiro', icon: '🚽', color: '#7bc47f', decay: 0.080 },
+  { id: 'fun', name: 'Diversão', icon: '🎮', color: '#f78fb3', decay: 0.062 },
+  { id: 'social', name: 'Social', icon: '💬', color: '#a78bfa', decay: 0.052 },
+];
+export const NEED_BY_ID = Object.fromEntries(NEEDS.map((n) => [n.id, n]));
+
+export const SKILLS = [
+  { id: 'cooking', name: 'Culinária', icon: '🍳', desc: 'Refeições melhores.' },
+  { id: 'charisma', name: 'Carisma', icon: '💬', desc: 'Relações sociais mais fortes.' },
+  { id: 'logic', name: 'Lógica', icon: '🧠', desc: 'Produtividade no trabalho.' },
+  { id: 'fitness', name: 'Fitness', icon: '💪', desc: 'Mais disposição.' },
+  { id: 'creativity', name: 'Criatividade', icon: '🎨', desc: 'Pinturas mais valiosas.' },
+];
+// XP necessário para atingir cada nível (0..10)
+export const SKILL_XP = [0, 15, 40, 80, 140, 220, 320, 450, 600, 800, 1000];
+
+export const CAREER = [
+  { title: 'Estagiário', wage: 12, xp: 0 },
+  { title: 'Assistente', wage: 18, xp: 120 },
+  { title: 'Analista', wage: 26, xp: 300 },
+  { title: 'Coordenador', wage: 36, xp: 600 },
+  { title: 'Gerente', wage: 50, xp: 1000 },
+  { title: 'Diretor', wage: 70, xp: 1600 },
+  { title: 'Presidente', wage: 100, xp: 2500 },
+];
+
+export const GIFTS = {
+  flowers: { name: 'Flores', icon: '💐', price: 20, friend: 8, romance: 6 },
+  chocolate: { name: 'Chocolate', icon: '🍫', price: 15, friend: 6, romance: 3 },
+  teddy: { name: 'Ursinho', icon: '🧸', price: 45, friend: 12, romance: 10 },
+  ring: { name: 'Anel', icon: '💍', price: 300, friend: 5, romance: 25 },
+};
+
+export const GOALS = [
+  { id: 'eat', icon: '🍔', text: 'Coma alguma coisa', reward: 20, test: (s) => s.stats.meals >= 1 },
+  { id: 'sleep', icon: '😴', text: 'Durma na sua cama', reward: 20, test: (s) => s.stats.sleeps >= 1 },
+  { id: 'shower', icon: '🚿', text: 'Tome um banho', reward: 20, test: (s) => s.stats.showers >= 1 },
+  { id: 'meet', icon: '👋', text: 'Conheça um vizinho: converse com alguém', reward: 30, test: (s) => s.stats.chats >= 1 },
+  { id: 'work', icon: '💼', text: 'Trabalhe no escritório (seg–sex, das 9h às 17h)', reward: 60, test: (s) => s.stats.workHours >= 1 },
+  { id: 'buy', icon: '🛋️', text: 'Compre um móvel e decore a sua casa', reward: 50, test: (s) => s.stats.furnitureBought >= 1 },
+  { id: 'paint', icon: '🎨', text: 'Pinte um quadro no cavalete', reward: 60, test: (s) => s.stats.paintings >= 1 },
+  { id: 'gym', icon: '🏋️', text: 'Malhe na academia', reward: 60, test: (s) => s.stats.workouts >= 1 },
+  { id: 'friend', icon: '🤝', text: 'Faça um amigo (amizade 20 ou mais)', reward: 80, test: (s) => Object.values(s.rels).some((r) => r.friend >= 20) },
+  { id: 'gift', icon: '🎁', text: 'Dê um presente a alguém', reward: 80, test: (s) => s.stats.gifts >= 1 },
+  { id: 'skill', icon: '⭐', text: 'Alcance o nível 2 em qualquer habilidade', reward: 80, test: (s) => Object.values(s.skills).some((xp) => skillLevelFromXp(xp) >= 2) },
+  { id: 'promo', icon: '📈', text: 'Consiga uma promoção no trabalho', reward: 150, test: (s) => s.job.level >= 1 },
+  { id: 'house', icon: '🏡', text: 'Tenha 15 móveis na sua casa', reward: 150, test: (s, ctx) => (ctx.furnitureCount || 0) >= 15 },
+  { id: 'love', icon: '💘', text: 'Comece a namorar', reward: 200, test: (s) => Object.values(s.rels).some((r) => r.status === 'dating' || r.status === 'married') },
+  { id: 'rich', icon: '💰', text: 'Tenha § 5.000', reward: 300, test: (s) => s.money >= 5000 },
+];
+
+export function skillLevelFromXp(xp) {
+  let lv = 0;
+  for (let i = 1; i < SKILL_XP.length; i++) if (xp >= SKILL_XP[i]) lv = i;
+  return lv;
+}
+
+const DEFAULT_STATS = { meals: 0, sleeps: 0, showers: 0, chats: 0, workHours: 0, workHoursToday: 0, workDay: 0, furnitureBought: 0, paintings: 0, workouts: 0, gifts: 0, kisses: 0 };
+
+export class PlayerState extends Emitter {
+  constructor() {
+    super();
+    this.reset();
+  }
+
+  reset() {
+    this.name = 'Morador';
+    this.look = { skin: 1, hair: 0, hairColor: 1, shirt: 0, pants: 0, glasses: false };
+    this.needs = { hunger: 78, energy: 86, hygiene: 84, bladder: 80, fun: 68, social: 60 };
+    this.money = 600;
+    this.job = { level: 0, xp: 0 };
+    this.skills = { cooking: 0, charisma: 0, logic: 0, fitness: 0, creativity: 0 };
+    this.rels = {};
+    this.items = { flowers: 0, chocolate: 0, teddy: 0, ring: 0 };
+    this.goals = {};
+    this.stats = { ...DEFAULT_STATS };
+    this.autonomy = 1;
+    this.lastBillDay = 1;
+    this.settings = { sound: true, music: false };
+    this.tutorial = {};
+  }
+
+  load(s) {
+    if (!s || typeof s !== 'object') return;
+    if (typeof s.name === 'string') this.name = s.name.slice(0, 16);
+    if (s.look && typeof s.look === 'object') this.look = { ...this.look, ...s.look };
+    if (s.needs && typeof s.needs === 'object') {
+      for (const n of NEEDS) if (Number.isFinite(s.needs[n.id])) this.needs[n.id] = clamp(s.needs[n.id], 0, 100);
+    }
+    if (Number.isFinite(s.money)) this.money = Math.round(s.money);
+    if (s.job && typeof s.job === 'object') {
+      if (Number.isInteger(s.job.level)) this.job.level = clamp(s.job.level, 0, CAREER.length - 1);
+      if (Number.isFinite(s.job.xp)) this.job.xp = Math.max(0, s.job.xp);
+    }
+    if (s.skills && typeof s.skills === 'object') {
+      for (const k of Object.keys(this.skills)) if (Number.isFinite(s.skills[k])) this.skills[k] = Math.max(0, s.skills[k]);
+    }
+    if (s.rels && typeof s.rels === 'object') {
+      this.rels = {};
+      for (const [id, r] of Object.entries(s.rels)) {
+        if (!r || typeof r !== 'object') continue;
+        this.rels[id] = {
+          name: String(r.name || 'Alguém').slice(0, 16),
+          friend: clamp(Number(r.friend) || 0, -100, 100),
+          romance: clamp(Number(r.romance) || 0, 0, 100),
+          status: r.status === 'dating' || r.status === 'married' ? r.status : '',
+          npc: !!r.npc,
+        };
+      }
+    }
+    if (s.items && typeof s.items === 'object') {
+      for (const k of Object.keys(this.items)) if (Number.isFinite(s.items[k])) this.items[k] = Math.max(0, Math.floor(s.items[k]));
+    }
+    if (s.goals && typeof s.goals === 'object') this.goals = { ...s.goals };
+    if (s.stats && typeof s.stats === 'object') {
+      for (const k of Object.keys(DEFAULT_STATS)) if (Number.isFinite(s.stats[k])) this.stats[k] = s.stats[k];
+    }
+    if ([0, 1, 2].includes(s.autonomy)) this.autonomy = s.autonomy;
+    if (Number.isFinite(s.lastBillDay)) this.lastBillDay = s.lastBillDay;
+    if (s.settings && typeof s.settings === 'object') this.settings = { ...this.settings, ...s.settings };
+    if (s.tutorial && typeof s.tutorial === 'object') this.tutorial = { ...s.tutorial };
+  }
+
+  toJSON() {
+    return {
+      name: this.name, look: this.look, needs: this.needs, money: this.money, job: this.job,
+      skills: this.skills, rels: this.rels, items: this.items, goals: this.goals, stats: this.stats,
+      autonomy: this.autonomy, lastBillDay: this.lastBillDay, settings: this.settings, tutorial: this.tutorial,
+    };
+  }
+
+  // ── Necessidades
+  need(id) { return this.needs[id]; }
+
+  addNeed(id, delta) {
+    const v = clamp(this.needs[id] + delta, 0, 100);
+    this.needs[id] = v;
+    return v;
+  }
+
+  /** Avança as necessidades. gameMin = minutos de jogo decorridos. */
+  tickNeeds(gameMin, asleep) {
+    for (const n of NEEDS) {
+      if (n.id === 'energy' && asleep) this.addNeed('energy', 0.42 * gameMin);
+      else this.addNeed(n.id, -n.decay * gameMin * (asleep ? 0.4 : 1));
+    }
+  }
+
+  get mood() {
+    const w = { hunger: 0.2, energy: 0.2, hygiene: 0.12, bladder: 0.12, fun: 0.18, social: 0.18 };
+    let s = 0;
+    for (const k in w) s += this.needs[k] * w[k];
+    let min = 100;
+    for (const k in w) min = Math.min(min, this.needs[k]);
+    if (min < 15) s -= (15 - min) * 1.6;
+    return clamp(s / 100, 0, 1);
+  }
+  get moodLabel() {
+    const m = this.mood;
+    if (m >= 0.85) return 'Radiante';
+    if (m >= 0.65) return 'Feliz';
+    if (m >= 0.45) return 'Tranquilo';
+    if (m >= 0.25) return 'Desconfortável';
+    return 'Infeliz';
+  }
+  get moodEmoji() {
+    const m = this.mood;
+    if (m >= 0.85) return '😄';
+    if (m >= 0.65) return '🙂';
+    if (m >= 0.45) return '😐';
+    if (m >= 0.25) return '😟';
+    return '😫';
+  }
+
+  // ── Dinheiro
+  addMoney(n) {
+    this.money = Math.round(this.money + n);
+    this.emit('money', n);
+    return this.money;
+  }
+  canAfford(n) { return this.money >= n; }
+  spend(n) {
+    if (this.money < n) return false;
+    this.addMoney(-n);
+    return true;
+  }
+
+  // ── Habilidades
+  skillLevel(id) { return skillLevelFromXp(this.skills[id]); }
+  skillProgress(id) {
+    const lv = this.skillLevel(id);
+    if (lv >= 10) return 1;
+    const a = SKILL_XP[lv], b = SKILL_XP[lv + 1];
+    return clamp((this.skills[id] - a) / (b - a), 0, 1);
+  }
+  addSkill(id, xp) {
+    const before = this.skillLevel(id);
+    this.skills[id] = Math.min(1100, this.skills[id] + xp);
+    const after = this.skillLevel(id);
+    if (after > before) { this.emit('skill', { id, level: after }); return true; }
+    return false;
+  }
+
+  // ── Carreira
+  get career() { return CAREER[this.job.level]; }
+  get wage() { return this.career.wage; }
+  jobProgress() {
+    const lv = this.job.level;
+    if (lv >= CAREER.length - 1) return 1;
+    const a = CAREER[lv].xp, b = CAREER[lv + 1].xp;
+    return clamp((this.job.xp - a) / (b - a), 0, 1);
+  }
+  addJobXp(xp) {
+    this.job.xp += xp;
+    let promoted = false;
+    while (this.job.level < CAREER.length - 1 && this.job.xp >= CAREER[this.job.level + 1].xp) {
+      this.job.level++;
+      promoted = true;
+    }
+    if (promoted) this.emit('promotion', this.career);
+    return promoted;
+  }
+
+  // ── Relacionamentos
+  rel(id, name, npc = false) {
+    let r = this.rels[id];
+    if (!r) {
+      r = this.rels[id] = { name: name || 'Alguém', friend: 0, romance: 0, status: '', npc };
+      this.emit('rel-new', r);
+    } else if (name && r.name !== name) r.name = name;
+    return r;
+  }
+  addRel(id, name, { friend = 0, romance = 0 }, npc = false) {
+    const r = this.rel(id, name, npc);
+    r.friend = clamp(r.friend + friend, -100, 100);
+    r.romance = clamp(r.romance + romance, 0, 100);
+    this.emit('rel', { id, r });
+    return r;
+  }
+  static friendLabel(v) {
+    if (v >= 80) return 'Melhor amigo';
+    if (v >= 50) return 'Bom amigo';
+    if (v >= 20) return 'Amigo';
+    if (v >= 0) return 'Conhecido';
+    if (v >= -30) return 'Antipático';
+    return 'Inimigo';
+  }
+  static statusLabel(r) {
+    if (r.status === 'married') return 'Cônjuge 💍';
+    if (r.status === 'dating') return 'Namorado(a) 💘';
+    if (r.romance >= 60) return 'Paquera 🔥';
+    if (r.romance >= 25) return 'Interesse 💕';
+    return '';
+  }
+
+  // ── Metas
+  /** Verifica metas e dá as recompensas. Retorna as metas newly concluídas. */
+  checkGoals(ctx = {}) {
+    const done = [];
+    for (const g of GOALS) {
+      if (this.goals[g.id]) continue;
+      let ok = false;
+      try { ok = !!g.test(this, ctx); } catch { ok = false; }
+      if (ok) {
+        this.goals[g.id] = true;
+        this.addMoney(g.reward);
+        done.push(g);
+      }
+    }
+    return done;
+  }
+
+  get completedGoals() { return GOALS.filter((g) => this.goals[g.id]).length; }
+}

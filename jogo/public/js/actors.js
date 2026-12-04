@@ -1,0 +1,250 @@
+// Personagens do jogo: o jogador local, os outros jogadores e os NPCs.
+
+import * as THREE from 'three';
+import { Avatar } from './render/character.js';
+import { angleLerp } from './util.js';
+
+const _box = new THREE.Box3();
+const _p = new THREE.Vector3();
+
+export class Actor {
+  constructor(game, look, name, { gem = true } = {}) {
+    this.game = game;
+    this.name = name;
+    this.look = look;
+    this.avatar = new Avatar(look, { gem });
+    this.root = this.avatar.root;
+    this.x = 0; this.z = 0; this.yaw = 0; this.targetYaw = 0;
+    this.pose = 'idle';
+    this.emote = null; this.emoteUntil = 0;
+    this.gone = false; this.visible = true;
+    this.isLocal = false; this.isNpc = false;
+    this.tag = null; this.bubble = null; this.tagY = 2.2;
+    game.stage.scene.add(this.root);
+  }
+
+  setPose(p) { this.pose = p; }
+
+  /** Pose temporária (acenar, dançar…). */
+  playEmote(pose, dur = 3) {
+    this.emote = pose;
+    this.emoteUntil = performance.now() + dur * 1000;
+  }
+
+  get currentPose() {
+    return (this.emote && performance.now() < this.emoteUntil) ? this.emote : this.pose;
+  }
+
+  syncVisual(dt) {
+    this.root.position.set(this.x, 0, this.z);
+    this.root.rotation.y = this.yaw;
+    this.avatar.update(dt, this.currentPose);
+  }
+
+  setLook(look) {
+    this.look = look;
+    this.avatar.setLook(look);
+  }
+
+  remove() {
+    this.gone = true;
+    this.game.stage.scene.remove(this.root);
+    this.avatar.dispose();
+  }
+}
+
+export class LocalPlayer extends Actor {
+  constructor(game, look, name) {
+    super(game, look, name);
+    this.isLocal = true;
+    this.path = [];
+    this.pi = 0;
+    this.speed = 3.4;
+    this.moving = false;
+    this.arrived = true;
+    this.goal = null;
+    this.stepT = 0;
+  }
+
+  /** Segue uma lista de pontos; ao chegar, assume a pose final. */
+  follow(points, goal) {
+    this.path = points;
+    this.pi = 0;
+    this.goal = goal || null;
+    this.arrived = false;
+    this.moving = true;
+    if (!points.length) this._arrive();
+  }
+
+  stop() {
+    this.path = [];
+    this.arrived = true;
+    this.moving = false;
+    this.goal = null;
+  }
+
+  _arrive() {
+    this.arrived = true;
+    this.moving = false;
+    this.path = [];
+    const g = this.goal;
+    if (g) {
+      if (g.yaw != null) this.targetYaw = g.yaw;
+      this.pose = g.pose || 'idle';
+    }
+    this.goal = null;
+  }
+
+  update(dt) {
+    if (this.path.length) {
+      let remaining = this.speed * dt;
+      while (remaining > 0 && this.path.length) {
+        const tgt = this.path[this.pi];
+        const dx = tgt.x - this.x, dz = tgt.z - this.z;
+        const d = Math.hypot(dx, dz);
+        if (d <= remaining) {
+          this.x = tgt.x; this.z = tgt.z;
+          remaining -= d;
+          this.pi++;
+          if (this.pi >= this.path.length) { this._arrive(); break; }
+        } else {
+          this.x += (dx / d) * remaining;
+          this.z += (dz / d) * remaining;
+          this.targetYaw = Math.atan2(dx, dz);
+          remaining = 0;
+        }
+      }
+      if (this.moving) {
+        this.pose = 'walk';
+        this.stepT += dt;
+        if (this.stepT > 0.34) { this.stepT = 0; this.game.audio.play('step'); }
+      }
+    }
+    this.yaw = angleLerp(this.yaw, this.targetYaw, 1 - Math.exp(-dt * 12));
+    this.syncVisual(dt);
+  }
+}
+
+export class RemoteActor extends Actor {
+  constructor(game, look, name, isNpc) {
+    super(game, look, name, { gem: !isNpc });
+    this.isNpc = isNpc;
+    this.tx = 0; this.tz = 0;
+  }
+
+  snap(x, z, yaw) {
+    this.x = this.tx = x; this.z = this.tz = z;
+    this.yaw = this.targetYaw = yaw || 0;
+    this.root.position.set(x, 0, z);
+    this.root.rotation.y = this.yaw;
+  }
+
+  net(x, z, yaw, pose, visible) {
+    if (Math.hypot(x - this.x, z - this.z) > 8) this.snap(x, z, yaw);
+    this.tx = x; this.tz = z;
+    if (Number.isFinite(yaw)) this.targetYaw = yaw;
+    if (pose) this.pose = pose;
+    if (visible !== undefined) this.visible = !!visible;
+  }
+
+  update(dt) {
+    const k = 1 - Math.exp(-dt * 11);
+    this.x += (this.tx - this.x) * k;
+    this.z += (this.tz - this.z) * k;
+    this.yaw = angleLerp(this.yaw, this.targetYaw, k);
+    this.root.visible = this.visible;
+    if (this.visible) this.syncVisual(dt);
+  }
+}
+
+export class Actors {
+  constructor(game) {
+    this.game = game;
+    this.players = new Map();
+    this.npcs = new Map();
+  }
+
+  addPlayer(uid, name, look, lot, x, z, yaw) {
+    this.removePlayer(uid);
+    const a = new RemoteActor(this.game, look || {}, name || 'Morador', false);
+    a.uid = uid; a.lot = lot;
+    a.snap(x, z, yaw);
+    this.players.set(uid, a);
+    this.game.overlay.attach(a, 'remote', '');
+    return a;
+  }
+
+  removePlayer(uid) {
+    const a = this.players.get(uid);
+    if (!a) return;
+    this.game.overlay.detach(a);
+    a.remove();
+    this.players.delete(uid);
+  }
+
+  getPlayer(uid) { return this.players.get(uid) || null; }
+
+  addNpc(def) {
+    if (this.npcs.has(def.id)) return this.npcs.get(def.id);
+    const a = new RemoteActor(this.game, def.look, def.name, true);
+    a.id = def.id; a.role = def.role; a.def = def;
+    a.snap(67.5, 38.5, 0);
+    a.visible = false;
+    this.npcs.set(def.id, a);
+    this.game.overlay.attach(a, 'npc', def.role);
+    return a;
+  }
+
+  setNpc(id, x, z, yaw, pose, visible) {
+    const a = this.npcs.get(id);
+    if (a) a.net(x, z, yaw, pose, visible);
+  }
+
+  *all() {
+    const p = this.game.player;
+    if (p && !p.gone) yield p;
+    for (const a of this.players.values()) yield a;
+    for (const a of this.npcs.values()) if (a.visible) yield a;
+  }
+
+  /** Há alguém (menos "except") a menos de r de (x,z)? */
+  near(x, z, r, except = null) {
+    for (const a of this.all()) {
+      if (a === except || a.gone || a.root.visible === false) continue;
+      if (Math.hypot(a.x - x, a.z - z) < r) return true;
+    }
+    return false;
+  }
+
+  /** Personagem mais próximo de (x,z) que passa no filtro. */
+  nearest(x, z, filter = null, maxDist = Infinity) {
+    let best = null, bd = maxDist;
+    for (const a of this.all()) {
+      if (a.isLocal || a.gone || a.root.visible === false) continue;
+      if (filter && !filter(a)) continue;
+      const d = Math.hypot(a.x - x, a.z - z);
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+
+  /** Personagem atingido pelo raio. */
+  pick(ray) {
+    let best = null, bd = Infinity;
+    for (const a of this.all()) {
+      if (a.gone || a.root.visible === false) continue;
+      _box.min.set(a.x - 0.42, 0, a.z - 0.42);
+      _box.max.set(a.x + 0.42, 2.05, a.z + 0.42);
+      const hit = ray.intersectBox(_box, _p);
+      if (!hit) continue;
+      const d = hit.distanceTo(ray.origin);
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best ? { actor: best, dist: bd } : null;
+  }
+
+  update(dt) {
+    for (const a of this.players.values()) a.update(dt);
+    for (const a of this.npcs.values()) a.update(dt);
+  }
+}

@@ -1,0 +1,762 @@
+// Bairro Vivo — orquestração do jogo (cliente).
+
+import * as THREE from 'three';
+import { Stage } from './render/stage.js';
+import { WorldView } from './world.js';
+import { Actors, LocalPlayer } from './actors.js';
+import { PlayerState, NEEDS, GIFTS } from './state.js';
+import { Net } from './net.js';
+import { Overlay } from './overlay.js';
+import { UI } from './ui.js';
+import { BuildMode } from './build.js';
+import { Input } from './input.js';
+import { Action, ActionRunner, ACTIONS, SOCIAL, applySocial, isWorkTime, actionBlock, relIdOf } from './actions.js';
+import { audio } from './audio.js';
+import { applyNight } from './render/furniture.js';
+import { Avatar } from './render/character.js';
+import { CATALOG } from '/shared/catalog.js';
+import { LOT_BY_ID, HOUSE_IDS, defaultHouseFurniture, W, H } from '/shared/world.js';
+import { NPCS } from '/shared/npcs.js';
+import { pick, store, clamp, WEEKDAYS } from './util.js';
+
+const TIME_RATE = 2; // minutos de jogo por segundo real
+const EMOTES = {
+  wave: ['wave', '👋'], dance: ['dance', '💃'], cheer: ['cheer', '🎉'],
+  love: ['love', '❤️'], sad: ['sad', '😢'], angry: ['angry', '😠'],
+};
+const INVITE_TEXT = {
+  hug: 'te dar um abraço', flirt: 'paquerar você', kiss: 'te beijar',
+  date: 'sair com você', askOut: 'namorar com você', propose: 'casar com você',
+};
+const _v = new THREE.Vector3();
+
+export class Game {
+  constructor(canvas) {
+    this.stage = new Stage(canvas);
+    this.state = new PlayerState();
+    this.audio = audio;
+    this.overlay = new Overlay(this);
+    this.fx = this.overlay;     // apelidos usados pelas ações e pelo modo de construção
+    this.labels = this.overlay;
+    this.actors = new Actors(this);
+    this.world = new WorldView(this.stage);
+    this.runner = new ActionRunner(this);
+    this.net = new Net();
+    this.ui = new UI(this);
+    this.build = new BuildMode(this);
+    this.input = new Input(this);
+    this.clock = { gameTime: 10.5 * 60, day: 1, weekday: 0, hour: 10, minute: 30 };
+    this.started = false;
+    this.uid = null; this.lotId = null; this.player = null; this.preview = null;
+    this.socialLock = null; this.faint = null; this.hungerZero = 0;
+    this.lastDay = 1; this.reminded = -1; this.shiftEnd = -1;
+    this.netT = 0; this.saveT = 0; this.goalT = 0; this.errT = 0;
+    this.last = performance.now();
+    this.onStarted = null;
+    this.THREE = THREE;
+
+    this.world.build(Object.fromEntries(HOUSE_IDS.map((id) => [id, defaultHouseFurniture(id)])));
+    for (const def of NPCS) this.actors.addNpc(def);
+    this._bindState();
+    this._bindNet();
+    window.addEventListener('pagehide', () => this._flush());
+    window.addEventListener('beforeunload', () => this._flush());
+    this._loop = this._loop.bind(this);
+    requestAnimationFrame(this._loop);
+  }
+
+  // ───────────────────────── Tela inicial
+  setPreview(look) {
+    if (!this.preview) {
+      this.preview = new Avatar(look);
+      this.stage.scene.add(this.preview.root);
+    } else this.preview.setLook(look);
+    const wide = window.innerWidth >= 760;
+    this.preview.root.position.set(12, 0, 27.6);
+    this.stage.rig.orbitDist = wide ? 6.6 : 9.5;
+    this.stage.rig.setOrbit(12, 27.6, wide ? { x: -1.25, z: 0 } : { x: 0, z: -1.6 });
+  }
+
+  /** Conecta ao servidor e entra no bairro. */
+  start({ name, look, token }) {
+    this.net.connect({ token: token || null, name, look });
+    setTimeout(() => {
+      if (!this.started) {
+        const l = document.getElementById('loading');
+        l.querySelector('span').textContent = 'Não foi possível conectar ao servidor. Verifique a conexão e recarregue a página.';
+        l.querySelector('.spinner').style.display = 'none';
+      }
+    }, 9000);
+  }
+
+  // ───────────────────────── Estado
+  _bindState() {
+    const st = this.state, ui = this.ui;
+    st.on('money', (n) => { if (this.started && Math.abs(n) >= 1) ui.toast(n > 0 ? `+§${Math.round(n)}` : `−§${Math.abs(Math.round(n))}`, n > 0 ? '💰' : '💸', n > 0 ? 'gold' : ''); });
+    st.on('skill', ({ id, level }) => {
+      const names = { cooking: 'Culinária', charisma: 'Carisma', logic: 'Lógica', fitness: 'Fitness', creativity: 'Criatividade' };
+      ui.toast(`${names[id]} subiu para o nível ${level}!`, '⭐', 'gold');
+      audio.play('levelup');
+      if (this.player) this.overlay.confetti(this.player.x, this.player.z);
+    });
+    st.on('promotion', (c) => {
+      ui.toast(`Promoção! Agora você é ${c.title} (§${c.wage}/h).`, '📈', 'gold');
+      audio.play('levelup');
+      st.addMoney(100 * st.job.level);
+      if (this.player) this.overlay.confetti(this.player.x, this.player.z);
+    });
+  }
+
+  // ───────────────────────── Rede
+  _bindNet() {
+    const n = this.net, ui = this.ui;
+    n.on('init', (m) => this._onInit(m));
+    n.on('join', (m) => {
+      if (!this.started) return;
+      const p = m.player;
+      this.actors.addPlayer(p.uid, p.name, p.look, p.lot, p.x, p.z, p.yaw);
+      ui.sys(`${p.name} entrou no bairro.`);
+      ui.toast(`${p.name} chegou ao bairro!`, '👋');
+      audio.play('notify');
+    });
+    n.on('leave', (m) => {
+      const a = this.actors.getPlayer(m.uid);
+      if (!a) return;
+      ui.sys(`${a.name} saiu.`);
+      this.actors.removePlayer(m.uid);
+    });
+    n.on('ps', (m) => {
+      if (!this.started) return;
+      for (const [uid, x, z, yaw, pose, mood] of m.l) {
+        const a = this.actors.getPlayer(uid);
+        if (a) { a.net(x, z, yaw, pose); a.avatar.setMood(mood); }
+      }
+    });
+    n.on('ns', (m) => {
+      if (!this.started) return;
+      for (const [id, x, z, yaw, pose, vis] of m.l) this.actors.setNpc(id, x, z, yaw, pose, vis);
+    });
+    n.on('time', (m) => {
+      const diff = m.time - this.clock.gameTime;
+      this.clock.gameTime += Math.abs(diff) > 30 ? diff : diff * 0.2;
+    });
+    n.on('chat', (m) => {
+      if (!this.started) return;
+      const mine = m.uid === this.uid;
+      ui.addChat(mine ? 'Você' : m.name, m.text, mine ? 'me' : '');
+      const a = mine ? this.player : this.actors.getPlayer(m.uid);
+      if (a) this.overlay.say(a, m.text);
+      if (!mine) audio.play('chat');
+    });
+    n.on('emote', (m) => {
+      if (!this.started) return;
+      const a = this.actors.getPlayer(m.uid);
+      if (!a) return;
+      const p = this.player;
+      if (m.kind === 'music') {
+        if (Math.hypot(a.x - p.x, a.z - p.z) < 14) { this.state.addNeed('fun', 8); this.overlay.emoji(a.x, a.z, '🎵'); }
+        return;
+      }
+      if (m.kind === 'react') {
+        this.overlay.say(a, pick(['Oi!', 'Olá!', '😄', 'Oi, tudo bem?', 'Que bom te ver!']));
+        this.state.addNeed('social', 5);
+        this.state.addRel('p:' + a.uid, a.name, { friend: 2 });
+        // se estiver parado, responde ao gesto (abraço, beijo, conversa…)
+        const def = SOCIAL[m.act];
+        if (def && m.to === this.uid && !this.runner.current && !this.runner.queue.length && !this.faint) {
+          p.targetYaw = Math.atan2(a.x - p.x, a.z - p.z);
+          p.playEmote(def.pose || 'wave', 2.6);
+        }
+        return;
+      }
+      const e = EMOTES[m.kind];
+      if (e) { a.playEmote(e[0], 3.2); this.overlay.emoji(a.x, a.z, e[1]); }
+    });
+    n.on('invite', (m) => this._onInvite(m));
+    n.on('invReply', (m) => {
+      const a = this.runner.current;
+      if (a && a.social) a.onReply(m.ok);
+    });
+    n.on('lot', (m) => {
+      if (!this.started) return;
+      if (m.lotId === this.lotId && this.build.active) ui.toast('Outro morador alterou os móveis da casa!', '🏗️');
+      this.world.setLotFurniture(m.lotId, m.furniture);
+      this.build.onLotChanged();
+    });
+    n.on('loot', (m) => {
+      this.world.setLoot(m.loot);
+      if (this.started) { ui.toast('Uma caixa-surpresa apareceu no Parque!', '🎁', 'gold'); audio.play('notify'); }
+    });
+    n.on('lootGone', () => this.world.clearLoot());
+    n.on('lootWon', (m) => this._onLootWon(m.prize));
+    n.on('profile', (m) => {
+      const a = this.actors.getPlayer(m.uid);
+      if (a) { a.name = m.name; a.setLook(m.look); this.overlay.setName(a, m.name); }
+    });
+    n.on('kick', (m) => { ui.toast(m.reason || 'Sessão encerrada.', '⚠️', 'bad'); n.manualClose = true; });
+    n.on('close', () => { if (this.started) ui.toast('Conexão perdida. Reconectando…', '📡', 'bad'); });
+    n.on('open', () => { if (this.started) ui.toast('Reconectado!', '✅', 'good'); });
+  }
+
+  _onInit(m) {
+    const first = !this.started;
+    const st = this.state;
+    this.uid = m.uid; this.lotId = m.lotId;
+    store.set('bv_token', m.token);
+    const hadSave = m.state && Object.keys(m.state).length > 0;
+    if (hadSave) st.load(m.state); else st.reset();
+    st.name = m.name; st.look = m.look;
+    st.lastBillDay = Math.max(st.lastBillDay || 1, this.clock.day);
+    if (st.stats.workDay !== this.clock.day) { st.stats.workDay = this.clock.day; st.stats.workHoursToday = 0; }
+    audio.setEnabled(st.settings.sound !== false);
+
+    for (const id of Object.keys(m.lots)) this.world.setLotFurniture(id, m.lots[id], false);
+    this.world.rebuildGrid();
+    for (const uid of [...this.actors.players.keys()]) this.actors.removePlayer(uid);
+    for (const p of m.players) this.actors.addPlayer(p.uid, p.name, p.look, p.lot, p.x, p.z, p.yaw);
+    for (const [id, x, z, yaw, pose, vis] of m.npcs) this.actors.setNpc(id, x, z, yaw, pose, vis);
+    this.world.setLoot(m.loot);
+    this.clock.gameTime = m.time;
+    this._syncClock();
+
+    if (first) {
+      const lot = LOT_BY_ID[m.lotId];
+      this.player = new LocalPlayer(this, st.look, st.name);
+      this.player.x = lot.door.x; this.player.z = lot.door.z;
+      this.player.yaw = this.player.targetYaw = lot.face === 'S' ? 0 : Math.PI;
+      this.overlay.attach(this.player, 'me', '');
+      if (this.preview) this.preview.root.visible = false;
+      this.stage.rig.setGame(this.player.x, this.player.z, { dist: 24, pitch: 0.92, yaw: 0 });
+      this.stage.rig.follow = this.player;
+      this.started = true;
+      this.lastDay = this.clock.day;
+      document.getElementById('start').classList.add('hidden');
+      document.getElementById('loading').classList.add('hidden');
+      this.ui.show();
+      this.ui.sys('Bem-vindo ao Bairro Vivo! Clique no chão para andar e nos objetos para interagir.');
+      if (st.settings.music) audio.setMusic(true);
+      if (!st.tutorial.help) {
+        st.tutorial.help = true;
+        setTimeout(() => this.ui.showHelp(), 900);
+      }
+      if (this.onStarted) this.onStarted();
+    } else {
+      this.player.setLook(st.look);
+    }
+  }
+
+  _flush() {
+    if (!this.started) return;
+    this.net.send({ t: 'save', state: this.state.toJSON() });
+    if (this.build.active) this.build._push();
+  }
+
+  // ───────────────────────── Laço principal
+  _loop(now) {
+    requestAnimationFrame(this._loop);
+    let dt = (now - this.last) / 1000;
+    this.last = now;
+    if (dt <= 0) return;
+    if (dt > 0.1) dt = 0.1;
+    try {
+      this.update(dt);
+      this.stage.render();
+    } catch (e) {
+      console.error(e);
+      this.errT -= dt;
+      if (this.errT <= 0) { this.errT = 8; if (this.started) this.ui.toast('Ocorreu um erro interno. Se o jogo travar, recarregue a página.', '⚠️', 'bad'); }
+    }
+  }
+
+  _syncClock() {
+    const c = this.clock;
+    c.day = Math.floor(c.gameTime / 1440) + 1;
+    c.weekday = (c.day - 1) % 7;
+    const m = ((c.gameTime % 1440) + 1440) % 1440;
+    c.hour = Math.floor(m / 60);
+    c.minute = Math.floor(m % 60);
+  }
+
+  update(dt) {
+    this.clock.gameTime += dt * TIME_RATE;
+    this._syncClock();
+    this.stage.setHour(this.clock.hour + this.clock.minute / 60);
+    applyNight(this.stage.night);
+
+    if (this.started) {
+      const st = this.state, p = this.player;
+      st.tickNeeds(dt * TIME_RATE, this.runner.asleep);
+      this._needs(dt);
+      this.runner.update(dt);
+      if (this.socialLock) this._updateSocialLock();
+      p.update(dt);
+      p.avatar.setMood(st.mood);
+      this._daily();
+      this.netT += dt;
+      if (this.netT >= 0.1) {
+        this.netT = 0;
+        this.net.send({ t: 'p', x: p.x, z: p.z, yaw: p.yaw, pose: p.currentPose, mood: st.mood });
+      }
+      this.saveT += dt;
+      if (this.saveT >= 5) { this.saveT = 0; this.net.send({ t: 'save', state: st.toJSON() }); }
+      this.goalT += dt;
+      if (this.goalT >= 1) { this.goalT = 0; this._checkGoals(); }
+    } else if (this.preview) {
+      this.preview.root.rotation.y = Math.sin(performance.now() / 2500) * 0.25;
+      this.preview.update(dt, 'idle');
+    }
+
+    this.actors.update(dt);
+    this.world.update(dt, this.stage.rig.yaw, this.clock.gameTime / 60);
+    this.input.update(dt);
+    this.stage.update(dt);
+    this.overlay.update(dt);
+    this.ui.update(dt);
+  }
+
+  _checkGoals() {
+    const done = this.state.checkGoals({ furnitureCount: this.lotId ? this.world.inLot(this.lotId).length : 0 });
+    for (const gl of done) {
+      this.ui.toast(`Meta concluída: ${gl.text} (+§${gl.reward})`, '🎯', 'gold');
+      audio.play('success');
+      this.overlay.confetti(this.player.x, this.player.z);
+    }
+    if (done.length) this.ui.refreshPanel();
+  }
+
+  // ───────────────────────── Necessidades críticas
+  _needs(dt) {
+    const st = this.state, n = st.needs, p = this.player;
+    if (this.faint) {
+      this.faint.t -= dt;
+      if (this.faint.t <= 0) {
+        const k = this.faint.kind;
+        this.faint = null;
+        this.runner.paused = false;
+        p.setPose('idle');
+        if (k === 'energy') { n.energy = 22; this.ui.toast('Você desmaiou de sono e acordou no chão.', '😵', 'bad'); }
+        else { n.hunger = 20; st.addMoney(-25); this.ui.toast('Você desmaiou de fome. Despesas médicas: −§25', '🏥', 'bad'); }
+      }
+      return;
+    }
+    if (n.bladder <= 0) {
+      n.bladder = 45;
+      st.addNeed('hygiene', -50); st.addNeed('fun', -25); st.addNeed('social', -15);
+      this.overlay.emoji(p.x, p.z, '💦');
+      this.ui.toast('Ops! Você não aguentou e se molhou…', '😳', 'bad');
+      audio.play('fail');
+    }
+    if (n.energy <= 0) this._faint('energy');
+    else if (n.hunger <= 0) {
+      this.hungerZero += dt;
+      if (this.hungerZero > 10) { this.hungerZero = 0; this._faint('hunger'); }
+    } else this.hungerZero = 0;
+  }
+
+  _faint(kind) {
+    if (this.faint) return;
+    this.runner.clear();
+    this.runner.paused = true;
+    this.player.stop();
+    this.player.setPose('faint');
+    this.faint = { kind, t: 6 };
+    this.overlay.emoji(this.player.x, this.player.z, '💫');
+    audio.play('fail');
+  }
+
+  // ───────────────────────── Eventos do dia
+  _daily() {
+    const c = this.clock, st = this.state;
+    if (c.day !== this.lastDay) {
+      this.lastDay = c.day;
+      st.stats.workHoursToday = 0;
+      st.stats.workDay = c.day;
+      this.ui.toast(`${WEEKDAYS[c.weekday]} — Dia ${c.day}`, '📅');
+      if (st.lastBillDay < c.day) {
+        const bill = 40 + Math.round(this._furnitureValue() * 0.02);
+        st.lastBillDay = c.day;
+        st.addMoney(-bill);
+        this.ui.toast(`Contas da casa: −§${bill}${st.money < 0 ? '. Você ficou no vermelho!' : ''}`, '🧾', st.money < 0 ? 'bad' : '');
+      }
+    }
+    if (c.weekday < 5) {
+      if (c.hour === 8 && c.minute >= 45 && this.reminded !== c.day) {
+        this.reminded = c.day;
+        this.ui.toast('Hora de ir trabalhar! O expediente começa às 9h no Escritório.', '💼');
+        audio.play('notify');
+      }
+      if (c.hour === 17 && this.shiftEnd !== c.day) {
+        this.shiftEnd = c.day;
+        this.ui.toast('Expediente encerrado!', '🏠');
+      }
+    }
+  }
+
+  _furnitureValue() {
+    if (!this.lotId) return 0;
+    let v = 0;
+    for (const f of this.world.lotFurniture[this.lotId] || []) v += (CATALOG[f.type] ? CATALOG[f.type].price : 0);
+    return v;
+  }
+
+  // ───────────────────────── Interação
+  enqueue(id, target, opts) {
+    return this.runner.add(new Action(this, id, target, opts));
+  }
+
+  click(x, y) {
+    if (!this.started || this.faint) return;
+    if (this.build.active) { this.build.click(x, y); return; }
+    const rig = this.stage.rig;
+    const ray = rig.ray(x, y);
+    const a = this.actors.pick(ray);
+    const f = this.world.pick(ray);
+    if (a && (!f || a.dist < f.dist)) { this._actorMenu(a.actor, x, y); return; }
+    if (f) {
+      if (f.loot) { this._lootClick(); return; }
+      this._furnitureMenu(f.inst, x, y);
+      return;
+    }
+    const gp = rig.groundPoint(x, y);
+    if (gp) {
+      this.enqueue('walk', { kind: 'point', x: clamp(gp.x, 1.5, W - 1.5), z: clamp(gp.z, 1.5, H - 1.5) });
+      rig.follow = this.player;
+    }
+  }
+
+  rightClick() {
+    if (!this.started) return;
+    if (this.build.placing) { this.build._cancelPlacing(); return; }
+    if (this.runner.busy) { this.runner.clear(); this.ui.toast('Ações canceladas.', '✋'); }
+  }
+
+  escape() {
+    if (!document.getElementById('menu').classList.contains('hidden')) { this.ui.closeMenu(); return; }
+    if (this.build.placing) { this.build._cancelPlacing(); return; }
+    if (this.build.active) { this.build.exit(); return; }
+    if (this.ui.panel) { this.ui.closePanel(); return; }
+    if (this.runner.busy) { this.runner.clear(); this.ui.toast('Ações canceladas.', '✋'); }
+  }
+
+  centerCamera() {
+    if (!this.started) return;
+    this.stage.rig.follow = this.player;
+  }
+
+  hover(x, y) {
+    const tip = document.getElementById('tooltip');
+    const cv = this.stage.canvas;
+    if (!this.started) { tip.classList.add('hidden'); return; }
+    const rig = this.stage.rig;
+    const ray = rig.ray(x, y);
+    if (this.build.active) {
+      tip.classList.add('hidden');
+      if (this.build.placing) { this.build.pointerMove(x, y); cv.style.cursor = 'crosshair'; return; }
+      const f = this.world.pick(ray);
+      if (f && f.inst && f.inst.lot === this.lotId) { this.world.highlight(f.inst); cv.style.cursor = 'pointer'; } else { this.world.clearHighlight(); cv.style.cursor = 'default'; }
+      return;
+    }
+    const a = this.actors.pick(ray);
+    const f = this.world.pick(ray);
+    let name = '', sub = '';
+    if (a && (!f || a.dist < f.dist)) {
+      const act = a.actor;
+      const box = new THREE.Box3(new THREE.Vector3(act.x - 0.45, 0, act.z - 0.45), new THREE.Vector3(act.x + 0.45, 2.1, act.z + 0.45));
+      this.world.highlightBox(box, act.isLocal ? 0x2ec27e : 0x3d8bfd);
+      name = act.isLocal ? 'Você' : act.name;
+      sub = act.isLocal ? 'Clique para ver opções' : (act.isNpc ? act.role : 'Jogador');
+      cv.style.cursor = 'pointer';
+    } else if (f) {
+      if (f.loot) { name = 'Caixa-surpresa'; sub = 'Clique para abrir!'; this.world.clearHighlight(); }
+      else {
+        this.world.highlight(f.inst);
+        name = f.inst.item.label || f.inst.def.name;
+        const lot = LOT_BY_ID[f.inst.lot];
+        sub = f.inst.public ? (lot ? lot.name : '') : (f.inst.lot === this.lotId ? 'Sua casa' : lot ? lot.name : '');
+      }
+      cv.style.cursor = 'pointer';
+    } else {
+      this.world.clearHighlight();
+      cv.style.cursor = 'default';
+    }
+    if (name) {
+      tip.innerHTML = '';
+      tip.appendChild(document.createTextNode(name));
+      if (sub) { const s = document.createElement('small'); s.textContent = sub; tip.appendChild(s); }
+      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+      tip.classList.remove('hidden');
+    } else tip.classList.add('hidden');
+  }
+
+  _furnitureMenu(inst, x, y) {
+    const acts = inst.item.acts || inst.def.actions || [];
+    const items = [];
+    for (const id of acts) {
+      const def = ACTIONS[id];
+      if (!def) continue;
+      const why = actionBlock(this, id, { kind: 'furniture', inst });
+      items.push({
+        icon: def.icon, label: def.label, small: why || (def.cost ? '§' + def.cost : ''), disabled: !!why,
+        onClick: () => { this.enqueue(id, { kind: 'furniture', inst }); this.stage.rig.follow = this.player; },
+      });
+    }
+    if (!items.length) items.push({ icon: '👀', label: 'Só olhar', onClick: () => {} });
+    const lot = LOT_BY_ID[inst.lot];
+    const sub = inst.public ? (lot ? lot.name : '') : (inst.lot === this.lotId ? 'Sua casa' : (lot ? lot.name : ''));
+    audio.play('click');
+    this.ui.openMenu(x, y, inst.item.label || inst.def.name, sub, items);
+  }
+
+  _actorMenu(actor, x, y) {
+    const st = this.state;
+    audio.play('click');
+    if (actor === this.player) { this._selfMenu(x, y); return; }
+    const relId = relIdOf(actor);
+    const rel = st.rels[relId];
+    const items = [];
+    for (const id of ['chat', 'compliment', 'joke', 'wave', 'hug', 'flirt', 'kiss', 'date', 'askOut', 'propose', 'insult']) {
+      const def = SOCIAL[id];
+      if (def.setStatus && rel && (rel.status === def.setStatus || rel.status === 'married')) continue;
+      const why = actionBlock(this, id, { kind: 'actor', actor });
+      items.push({
+        icon: def.icon, label: def.label, small: why || '', disabled: !!why,
+        onClick: () => { this.enqueue(id, { kind: 'actor', actor }); this.stage.rig.follow = this.player; },
+      });
+    }
+    for (const [k, it] of Object.entries(GIFTS)) {
+      if (st.items[k] <= 0) continue;
+      items.push({
+        icon: it.icon, label: 'Dar ' + it.name.toLowerCase(), small: '×' + st.items[k],
+        onClick: () => this.enqueue('gift', { kind: 'actor', actor }, { giftId: k, label: 'Dar ' + it.name.toLowerCase(), icon: it.icon }),
+      });
+    }
+    const sub = actor.isNpc ? actor.role : (rel ? PlayerState.friendLabel(rel.friend) : 'Jogador');
+    this.ui.openMenu(x, y, actor.name, sub, items);
+  }
+
+  _selfMenu(x, y) {
+    const st = this.state;
+    const items = [
+      { icon: '👤', label: 'Perfil e habilidades', onClick: () => this.ui.openPanel('profile') },
+      { icon: '🎯', label: 'Metas', small: `${st.completedGoals}/${15}`, onClick: () => this.ui.openPanel('goals') },
+      { icon: '📍', label: 'Centralizar câmera', onClick: () => this.centerCamera() },
+    ];
+    if (this.runner.busy) items.push({ sep: true }, { icon: '✋', label: 'Cancelar ações', danger: true, onClick: () => this.runner.clear() });
+    items.push({ sep: true }, {
+      icon: '🤖', label: 'Autonomia', small: ['Desligada', 'Emergências', 'Total'][st.autonomy],
+      onClick: () => { st.autonomy = (st.autonomy + 1) % 3; this.ui.toast('Autonomia: ' + ['desligada', 'só emergências', 'total'][st.autonomy], '🤖'); },
+    });
+    this.ui.openMenu(x, y, st.name, st.moodLabel + ' ' + st.moodEmoji, items);
+  }
+
+  _lootClick() {
+    const loot = this.world.loot;
+    if (!loot) return;
+    this.enqueue('loot', { kind: 'point', x: loot.x, z: loot.z });
+    this.stage.rig.follow = this.player;
+  }
+
+  _onLootWon(prize) {
+    const st = this.state, p = this.player;
+    if (prize.kind === 'money') {
+      st.addMoney(prize.amount);
+      this.ui.toast(`Você encontrou §${prize.amount} na caixa-surpresa!`, '🎁', 'gold');
+      this.overlay.text(p.x, p.z, '+§' + prize.amount, 'money');
+    } else {
+      const it = GIFTS[prize.item];
+      st.items[prize.item] = (st.items[prize.item] || 0) + (prize.qty || 1);
+      this.ui.toast(`Você ganhou ${it.name}!`, it.icon, 'gold');
+    }
+    audio.play('success');
+    this.overlay.confetti(p.x, p.z);
+    this.ui.refreshPanel();
+  }
+
+  buyGift(k) {
+    const it = GIFTS[k], st = this.state;
+    if (!it) return;
+    if (!st.spend(it.price)) { this.ui.toast('Dinheiro insuficiente.', '💸', 'bad'); audio.play('error'); return; }
+    st.items[k] = (st.items[k] || 0) + 1;
+    audio.play('buy');
+    this.ui.toast(`${it.name} comprado! Clique em alguém para entregar.`, it.icon, 'good');
+  }
+
+  // ───────────────────────── Social
+  _onInvite(m) {
+    const from = this.actors.getPlayer(m.from);
+    const def = SOCIAL[m.kind];
+    if (!from || !def || !def.consent || this.faint) return;
+    const gift = m.gift && GIFTS[m.gift] ? ` e trouxe ${GIFTS[m.gift].name.toLowerCase()}` : '';
+    audio.play('notify');
+    this.ui.confirm(
+      `${from.name} quer ${INVITE_TEXT[m.kind] || def.label.toLowerCase()}!`,
+      `Se você aceitar, o que está fazendo será interrompido${gift}.`,
+      'Aceitar', 'Recusar', def.icon,
+    ).then((ok) => {
+      if (!this.actors.getPlayer(m.from)) return;
+      this.net.send({ t: 'invReply', to: m.from, ok, kind: m.kind });
+      if (ok) this._respondSocial(from, def, m.gift);
+    });
+  }
+
+  _respondSocial(from, def, gift) {
+    const p = this.player;
+    this.runner.clear();
+    this.runner.paused = true;
+    p.stop();
+    p.setPose(def.pose);
+    p.targetYaw = Math.atan2(from.x - p.x, from.z - p.z);
+    this.socialLock = { actor: from, def, gift, until: performance.now() + def.dur * 1000 };
+    this.overlay.say(p, pick(['Claro!', 'Sim!', 'Com certeza!', 'Vamos!']));
+    if (def.hearts) this.overlay.hearts((p.x + from.x) / 2, (p.z + from.z) / 2, 4);
+    audio.play(def.setStatus || def.id === 'kiss' ? 'kiss' : 'pop');
+  }
+
+  _updateSocialLock() {
+    const L = this.socialLock, p = this.player;
+    if (L.actor && !L.actor.gone) p.targetYaw = Math.atan2(L.actor.x - p.x, L.actor.z - p.z);
+    if (performance.now() < L.until) return;
+    this.socialLock = null;
+    this.runner.paused = false;
+    p.setPose('idle');
+    const r = applySocial(this, L.def, 'p:' + L.actor.uid, L.actor.name, false, L.gift);
+    if (L.def.setStatus) {
+      this.ui.toast(L.def.id === 'propose' ? `💍 Você casou com ${L.actor.name}!` : `💘 Você e ${L.actor.name} estão namorando!`, '💖', 'gold');
+      audio.play('levelup');
+      this.overlay.confetti(p.x, p.z);
+    } else if (L.def.id === 'gift') this.ui.toast('Você adorou o presente!', '🎁', 'good');
+    else if (r.friend >= 20 && r.friend - (L.def.fx.friend || 0) < 20) this.ui.toast(`🤝 ${L.actor.name} agora é seu amigo!`, '🎉', 'good');
+  }
+
+  emote(kind) {
+    const e = EMOTES[kind];
+    if (!this.started || !e) return;
+    this.player.playEmote(e[0], 3.2);
+    this.overlay.emoji(this.player.x, this.player.z, e[1]);
+    this.net.send({ t: 'emote', kind });
+    audio.play('pop');
+  }
+
+  sendChat(text) {
+    if (text.startsWith('/')) {
+      const [cmd, ...rest] = text.slice(1).split(' ');
+      const map = { acenar: 'wave', wave: 'wave', dancar: 'dance', dance: 'dance', festa: 'cheer', cheer: 'cheer', amor: 'love', love: 'love', triste: 'sad', sad: 'sad', raiva: 'angry', angry: 'angry' };
+      if (cmd === 'ajuda' || cmd === 'help') this.ui.sys('Comandos: /acenar /dancar /festa /amor /triste /raiva /me <ação>');
+      else if (map[cmd]) this.emote(map[cmd]);
+      else if (cmd === 'me' && rest.length) this.net.send({ t: 'chat', text: '*' + rest.join(' ') + '*' });
+      else this.ui.sys('Comando desconhecido. Use /ajuda.');
+      return;
+    }
+    this.net.send({ t: 'chat', text });
+  }
+
+  visit(uid) {
+    const a = this.actors.getPlayer(uid);
+    const lot = a && LOT_BY_ID[a.lot];
+    if (!lot) return;
+    this.runner.clear();
+    this.enqueue('walk', { kind: 'point', x: lot.door.x, z: lot.door.z });
+    this.stage.rig.follow = this.player;
+    this.ui.toast(`Indo visitar a casa de ${a.name}…`, '🏠');
+  }
+
+  // ───────────────────────── Visual
+  previewLook(look) { if (this.player) this.player.setLook(look); }
+
+  applyLook(look) {
+    this.state.look = { ...look };
+    this.player.setLook(this.state.look);
+    this.net.send({ t: 'profile', name: this.state.name, look: this.state.look });
+    store.set('bv_profile', { name: this.state.name, look: this.state.look });
+    audio.play('success');
+  }
+
+  logout() {
+    this._flush();
+    store.del('bv_token');
+    store.del('bv_profile');
+    this.net.close();
+    location.reload();
+  }
+
+  // ───────────────────────── Autonomia
+  autonomyThink() {
+    const st = this.state, level = st.autonomy;
+    if (!level || this.faint || this.socialLock || this.build.active) return;
+    const p = this.player;
+    const th = level === 1 ? 16 : 45;
+    let worst = null, wv = th;
+    for (const n of NEEDS) { const v = st.needs[n.id]; if (v < wv) { wv = v; worst = n.id; } }
+    let plan = null;
+    if (worst) plan = this._planNeed(worst);
+    else if (level === 2 && isWorkTime(this.clock) && (st.stats.workHoursToday || 0) < 3) {
+      plan = this._planNeed('work');
+    }
+    if (!plan) return;
+    const target = plan.actor ? { kind: 'actor', actor: plan.actor } : { kind: 'furniture', inst: plan.inst };
+    this.runner.add(new Action(this, plan.id, target));
+  }
+
+  _planNeed(need) {
+    const g = this, st = g.state, p = g.player, own = g.lotId;
+    const dist = (i) => Math.hypot(i.cx - p.x, i.cz - p.z);
+    const near = (types, maxDist = 70) => {
+      let best = null, bd = maxDist;
+      for (const inst of g.world.items) {
+        if (inst.dead || !types.includes(inst.type)) continue;
+        let d = dist(inst);
+        if (inst.lot === own) d *= 0.6;
+        if (d < bd) { bd = d; best = inst; }
+      }
+      return best;
+    };
+    switch (need) {
+      case 'hunger': {
+        if (st.canAfford(10)) { const s = near(['stove']); if (s && dist(s) < 9) return { id: 'cook', inst: s }; }
+        if (st.canAfford(4)) { const f = near(['fridge']); if (f) return { id: 'snack', inst: f }; }
+        if (st.canAfford(9)) { const c = near(['cafeCounter'], 60); if (c && (!c.item.acts || c.item.acts.includes('cake'))) return { id: 'cake', inst: c }; }
+        return null;
+      }
+      case 'energy': {
+        const b = near(['bed']);
+        if (b) return { id: 'sleep', inst: b };
+        const s = near(['sofa', 'armchair', 'bench'], 30);
+        return s ? { id: 'sit', inst: s } : null;
+      }
+      case 'bladder': { const t = near(['toilet']); return t ? { id: 'useToilet', inst: t } : null; }
+      case 'hygiene': {
+        const s = near(['shower']);
+        if (s) return { id: 'shower', inst: s };
+        const k = near(['sink'], 25);
+        return k ? { id: 'washHands', inst: k } : null;
+      }
+      case 'fun': {
+        for (const [types, id] of [[['tv'], 'watchTV'], [['bookshelf'], 'read'], [['desk'], 'playGames'], [['chessTable'], 'chess'], [['musicStool'], 'playGuitar'], [['bench'], 'peopleWatch']]) {
+          const i = near(types, 50);
+          if (i) return { id, inst: i };
+        }
+        return null;
+      }
+      case 'social': {
+        const npc = g.actors.nearest(p.x, p.z, (a) => a.isNpc, 60);
+        if (npc) return { id: 'chat', actor: npc };
+        const pl = g.actors.nearest(p.x, p.z, (a) => !a.isNpc, 60);
+        if (pl) return { id: 'wave', actor: pl };
+        const plant = near(['plant'], 20);
+        return plant ? { id: 'talkPlant', inst: plant } : null;
+      }
+      case 'work': {
+        let best = null, bd = Infinity;
+        for (const inst of g.world.items) {
+          if (inst.dead || inst.lot !== 'escritorio' || inst.type !== 'desk') continue;
+          const d = dist(inst);
+          if (d < bd && !g.actors.near(inst.slots[0].x, inst.slots[0].z, 0.7, p)) { bd = d; best = inst; }
+        }
+        return best ? { id: 'work', inst: best } : null;
+      }
+      default: return null;
+    }
+  }
+}
+
+void _v;

@@ -1,0 +1,18 @@
+{
+  "name": "bairro-vivo",
+  "version": "1.0.0",
+  "description": "Bairro Vivo — jogo de simulação de vida em 3D low-poly, multiplayer em tempo real, para navegador.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "three": "^0.170.0",
+    "ws": "^8.23.1"
+  }
+}

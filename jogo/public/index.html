@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#2ec27e">
+  <meta name="description" content="Bairro Vivo — um jogo de simulação de vida em 3D para jogar on-line com os amigos.">
+  <title>Bairro Vivo — simule a sua vida</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 4 58 26v32H6V26z' fill='%232ec27e'/%3E%3Cpath d='M32 4 58 26H6z' fill='%231f9d63'/%3E%3Crect x='26' y='36' width='12' height='22' rx='2' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="labels"></div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <header id="topbar">
+      <button class="chip me" id="meChip" title="Perfil">
+        <span class="gem" id="meGem"></span>
+        <span class="me-text"><b id="meName">—</b><small id="meJob">—</small></span>
+      </button>
+      <div class="chip money" title="Dinheiro"><span class="coin">§</span><b id="money">0</b></div>
+      <div class="chip clock" title="Dia e hora">
+        <span id="clockIcon">☀️</span>
+        <span class="clock-text"><b id="clock">08:00</b><small id="dayName">Segunda</small></span>
+      </div>
+      <button class="chip online" id="onlineChip" title="Jogadores on-line">
+        <span class="dot"></span><b id="onlineCount">1</b><small>on-line</small>
+      </button>
+    </header>
+
+    <nav id="tools">
+      <button data-tool="build" title="Construir e decorar (B)">🏗️</button>
+      <button data-tool="goals" title="Metas">🎯</button>
+      <button data-tool="profile" title="Perfil, habilidades e relacionamentos (P)">👤</button>
+      <button data-tool="help" title="Como jogar">❔</button>
+      <button data-tool="settings" title="Configurações">⚙️</button>
+    </nav>
+
+    <section id="needs" aria-label="Necessidades"></section>
+
+    <section id="queue" aria-label="Ações"></section>
+
+    <button id="centerBtn" class="hidden" title="Centralizar no meu personagem (Espaço)">📍</button>
+
+    <section id="chat">
+      <div class="chat-head">
+        <b>💬 Bate-papo</b>
+        <div class="emotes">
+          <button data-emote="wave" title="Acenar">👋</button>
+          <button data-emote="dance" title="Dançar">💃</button>
+          <button data-emote="cheer" title="Comemorar">🎉</button>
+          <button data-emote="love" title="Amor">❤️</button>
+          <button data-emote="sad" title="Triste">😢</button>
+        </div>
+        <button id="chatToggle" title="Minimizar">–</button>
+      </div>
+      <div class="chat-log" id="chatLog"></div>
+      <form id="chatForm" autocomplete="off">
+        <input id="chatInput" type="text" maxlength="140" placeholder="Digite uma mensagem… (/ajuda)">
+        <button type="submit" title="Enviar">➤</button>
+      </form>
+    </section>
+
+    <div id="toasts"></div>
+    <div id="buildbar" class="hidden"></div>
+    <div id="daynight"></div>
+  </div>
+
+  <div id="tooltip" class="hidden"></div>
+  <div id="menu" class="hidden"></div>
+  <aside id="panel" class="hidden"></aside>
+  <div id="modal" class="hidden"></div>
+
+  <!-- Tela inicial -->
+  <div id="start">
+    <div class="start-card">
+      <div class="logo">
+        <span class="logo-icon">🏘️</span>
+        <div>
+          <h1>Bairro Vivo</h1>
+          <p>Construa a sua vida, faça amigos e decore a sua casa — junto com os vizinhos.</p>
+        </div>
+      </div>
+
+      <div id="welcomeBack" class="hidden">
+        <button id="btnContinue" class="btn primary">Continuar como <b id="savedName"></b></button>
+        <button id="btnNew" class="btn ghost">Criar novo morador</button>
+      </div>
+
+      <form id="createForm" class="hidden">
+        <label class="field">
+          <span>Como você quer ser chamado?</span>
+          <input id="nameInput" type="text" maxlength="16" placeholder="Seu nome" required>
+        </label>
+
+        <div class="field"><span>Pele</span><div class="swatches" data-look="skin"></div></div>
+        <div class="field"><span>Cabelo</span><div class="pills" data-look="hair"></div></div>
+        <div class="field"><span>Cor do cabelo</span><div class="swatches" data-look="hairColor"></div></div>
+        <div class="field"><span>Blusa</span><div class="swatches" data-look="shirt"></div></div>
+        <div class="field"><span>Calça</span><div class="swatches" data-look="pants"></div></div>
+        <label class="check"><input type="checkbox" data-look="glasses"> Usar óculos</label>
+
+        <button type="submit" class="btn primary" id="btnPlay">Entrar no bairro ▶</button>
+        <p class="fine">Todos jogam no mesmo bairro e podem visitar a casa uns dos outros.</p>
+      </form>
+    </div>
+  </div>
+
+  <div id="loading" class="hidden"><div class="spinner"></div><span>Carregando o bairro…</span></div>
+  <div id="fatal" class="hidden"></div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
