@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { LOTS, HOUSE_STYLES, wallRuns, doorEdges, findLotAt } from '/shared/world.js';
-import { mat, plaster, plasterTex, rbox, box, cyl, sph, mergeStatic, colorBox, mergeGeos, mergeWorld } from './geo.js';
+import { mat, plaster, plasterTex, rbox, box, cyl, sph, mergeStatic, colorBox, mergeGeos, mergeWorld, std } from './geo.js';
 import { night, glowMat } from './furniture.js';
 
 const TALL = 2.7, LOW = 0.35, INNER = 1.0;
@@ -72,7 +72,7 @@ function floorMaterial(kind) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
-  return (_floorMats[kind] = new THREE.MeshStandardMaterial({ map: t, roughness: FLOOR_ROUGH[kind] || 0.6 }));
+  return (_floorMats[kind] = std({ map: t, roughness: FLOOR_ROUGH[kind] || 0.6 }));
 }
 
 function signTexture(text, accent) {
@@ -98,11 +98,11 @@ export class Buildings {
   constructor(grid) {
     this.group = new THREE.Group();
     this.walls = [];
-    this.windowMat = new THREE.MeshStandardMaterial({ color: 0xa9dcf5, roughness: 0.08, metalness: 0.35, emissive: 0xffd98a, emissiveIntensity: 0 });
+    this.windowMat = std({ color: 0xa9dcf5, roughness: 0.08, metalness: 0.35, emissive: 0xffd98a, emissiveIntensity: 0 });
     night.mats.push({ m: this.windowMat, day: 0.05, night: 0.95 });
     this.frameMat = mat(0xffffff, { roughness: 0.55 });
     // Paredes: reboco texturizado; a cor do reboco e do acabamento vai nos vértices
-    this.wallMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: plasterTex(), roughness: 0.95 });
+    this.wallMat = std({ color: 0xffffff, vertexColors: true, map: plasterTex(), roughness: 0.95 }, { wall: true });
     this._floors();
     this._walls(grid);
     this._doors(grid);
@@ -263,7 +263,7 @@ export class Buildings {
         sph(g, 0.07, pm, sx, 2.32, 0);
       }
       const tex = signTexture(lot.sign, lot.colors ? lot.colors.accent : 0x2a9d8f);
-      const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 });
+      const face = std({ map: tex, roughness: 0.5 });
       face.userData.keepUV = true;
       const board = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.7, 0.1), [pm, pm, pm, pm, face, face]);
       board.position.set(0, 2.35, 0);

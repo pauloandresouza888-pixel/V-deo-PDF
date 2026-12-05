@@ -60,6 +60,7 @@ export class Game {
     this.THREE = THREE;
 
     this.world.build(Object.fromEntries(HOUSE_IDS.map((id) => [id, defaultHouseFurniture(id)])));
+    this.stage.setLamps(this.world.lampSpots());
     for (const def of NPCS) this.actors.addNpc(def);
     this._bindState();
     this._bindNet();

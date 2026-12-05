@@ -3,6 +3,9 @@
 
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from '/vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
+import { enhance, std } from './shading.js';
+
+export { std };
 
 const geoCache = new Map();
 /** Geometria compartilhada (mesma chave → mesma instância). */
@@ -97,7 +100,7 @@ function keyOf(color, opts) {
 export function mat(color, opts) {
   const key = keyOf(color, opts);
   let m = mats.get(key);
-  if (!m) { m = new THREE.MeshStandardMaterial({ color, roughness: 0.78, metalness: 0, ...opts }); mats.set(key, m); }
+  if (!m) { m = enhance(new THREE.MeshStandardMaterial({ color, roughness: 0.78, metalness: 0, ...opts })); mats.set(key, m); }
   return m;
 }
 export const gloss = (c, o) => mat(c, { roughness: 0.2, ...o });
@@ -270,7 +273,7 @@ const classMats = new Map();
 function classMaterial(ck, sample) {
   let m = classMats.get(ck.key);
   if (!m) {
-    m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: ck.r, metalness: ck.mt, map: sample.map, flatShading: sample.flatShading, side: sample.side });
+    m = enhance(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: ck.r, metalness: ck.mt, map: sample.map, flatShading: sample.flatShading, side: sample.side }));
     classMats.set(ck.key, m);
   }
   return m;

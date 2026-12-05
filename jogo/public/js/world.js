@@ -105,6 +105,18 @@ export class WorldView {
     this.group.add(mg);
   }
 
+  /** Posições das lâmpadas dos postes (usadas pelas luzes reais à noite). */
+  lampSpots() {
+    const v = new THREE.Vector3(), out = [];
+    for (const inst of this.items) {
+      if (inst.type !== 'streetLamp') continue;
+      inst.group.updateMatrixWorld(true);
+      v.set(0.5, 3.05, 0).applyMatrix4(inst.group.matrixWorld);
+      out.push({ x: v.x, y: v.y, z: v.z, d: 0 });
+    }
+    return out;
+  }
+
   build(lotFurniture) {
     this.buildings = new Buildings(buildGrid(null));
     this.group.add(this.buildings.group);

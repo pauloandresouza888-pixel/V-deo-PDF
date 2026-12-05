@@ -97,11 +97,21 @@ Vila Nova e Zona Sul. As ruas formam uma grade com avenidas e ruas locais, faixa
 | Montar / descer da bicicleta | `X` |
 | Ajuda | `H` ou o botão `?` |
 
-## Desempenho
+## Gráficos
 
-O jogo ajusta a qualidade sozinho: se os quadros ficarem lentos, ele desliga primeiro os reflexos de
-ambiente, depois reduz a resolução das sombras e, por último, as sombras. Para fixar um nível manualmente,
-abra com `?q=N` na URL (`0` = qualidade completa … `5` = mínima), por exemplo `http://localhost:3000/?q=3`.
+- **Pós-processamento**: oclusão de ambiente, brilho (bloom), tone mapping fílmico e gradação de cor
+  (vinheta, granulação e uma leve aberração cromática).
+- **Shaders de superfície**: variação procedural de cor e rugosidade, sombras de nuvens passando pelo
+  bairro, gramado e asfalto com relevo fino, folhas balançando ao vento.
+- **Céu**: nuvens procedurais, sol e lua, estrelas à noite; o mapa de reflexos é regerado a partir do
+  próprio céu ao longo do dia.
+- **Noite**: os postes mais próximos acendem luzes de verdade, as janelas brilham e o interior dos
+  prédios fica iluminado.
+- **Chuva**: piso molhado e escurecido, poças com reflexo e ondulações das gotas.
+
+Em **Configurações → Gráficos** dá para escolher entre Automático, Alto, Médio e Baixo. No modo
+Automático o jogo começa na qualidade completa e reduz sozinho se os quadros ficarem lentos. Para fixar
+um nível pela URL, use `?q=N` (`0` = completo … `5` = mínimo), por exemplo `http://localhost:3000/?q=3`.
 
 ## Estrutura
 

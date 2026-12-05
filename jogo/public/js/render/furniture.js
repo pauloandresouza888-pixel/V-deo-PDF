@@ -2,10 +2,7 @@
 // Cada modelo é centrado na origem da sua pegada (x ∈ [-w/2, w/2], z ∈ [-d/2, d/2]) e a frente aponta para +Z.
 
 import * as THREE from 'three';
-import {
-  mat, gloss, metal, fabric, wood, plaster, add, rbox, box, cyl, sph, cone, tor, lathe, ico,
-  planeGeo, mergeStatic,
-} from './geo.js';
+import { mat, gloss, metal, fabric, wood, plaster, add, rbox, box, cyl, sph, cone, tor, lathe, ico, planeGeo, mergeStatic, std } from './geo.js';
 
 export { mat };
 
@@ -59,7 +56,7 @@ export function glowMat(color, day, nightI, opts = {}) {
   const key = color + '|' + day + '|' + nightI + '|' + JSON.stringify(opts);
   let m = _glowMats.get(key);
   if (!m) {
-    m = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: day, roughness: 0.4, ...opts });
+    m = std({ color, emissive: color, emissiveIntensity: day, roughness: 0.4, ...opts });
     night.mats.push({ m, day, night: nightI });
     _glowMats.set(key, m);
   }
@@ -172,7 +169,7 @@ function screenMat(kind, day, nightI) {
   const key = kind + '|' + day + '|' + nightI;
   if (kind !== 'tv' && _screenMats[key]) return _screenMats[key];
   const t = screenTexture(kind);
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: day, roughness: 0.22, metalness: 0.05 });
+  const m = std({ color: 0xffffff, map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: day, roughness: 0.22, metalness: 0.05 });
   m.userData.keepUV = true;
   night.mats.push({ m, day, night: nightI });
   return (_screenMats[key] = m);
@@ -513,7 +510,7 @@ const BUILDERS = {
     rbox(g, 0.5, 0.03, 0.26, bk, 0, 0.495, -0.08, 0.01);
     rbox(g, 0.1, 0.16, 0.06, bk, 0, 0.57, -0.1, 0.015);
     rbox(g, 1.6, 0.94, 0.06, gloss(0x1e2227, { roughness: 0.35 }), 0, 1.1, -0.08, 0.025);
-    const screenMat = new THREE.MeshStandardMaterial({
+    const screenMat = std({
       color: 0x101418, roughness: 0.18, metalness: 0.1, emissive: 0x000000, emissiveIntensity: 0, map: screenTexture('tv'), emissiveMap: screenTexture('tv'),
     });
     screenMat.userData.keepUV = true;
@@ -611,7 +608,7 @@ const BUILDERS = {
     back.rotation.x = 0.24;
     rbox(g, 0.72, 0.045, 0.11, wood(WOOD_D), 0, 0.66, 0.07, 0.012);
     rbox(g, 0.66, 0.78, 0.035, mat(0xffffff), 0, 1.08, 0.02, 0.008);
-    const pm = new THREE.MeshStandardMaterial({ map: paintingTexture(v), roughness: 0.9 });
+    const pm = std({ map: paintingTexture(v), roughness: 0.9 });
     pm.userData.keepUV = true;
     add(g, planeGeo(0.6, 0.72), pm, 0, 1.08, 0.039, false);
     cyl(g, 0.02, 0.014, 0.1, mat(0x4cc9f0), 0.28, 0.73, 0.09, 8);
@@ -695,7 +692,7 @@ const BUILDERS = {
       for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { c.fillStyle = (i + j) % 2 ? '#6b4f3a' : '#f0d9b5'; c.fillRect(i * 8, j * 8, 8, 8); }
     });
     tex.magFilter = THREE.NearestFilter;
-    const bm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4 });
+    const bm = std({ map: tex, roughness: 0.4 });
     bm.userData.keepUV = true;
     const board = add(g, planeGeo(0.58, 0.58), bm, 0, 0.777, 0, false);
     board.rotation.x = -Math.PI / 2;
@@ -777,7 +774,7 @@ const BUILDERS = {
   rug(g, v) {
     const [a] = RUGS[v % RUGS.length];
     rbox(g, 1.86, 0.02, 1.86, fabric(tint(a, -0.12)), 0, 0.011, 0, 0.008).castShadow = false;
-    const m = new THREE.MeshStandardMaterial({ map: rugTexture(v), roughness: 1 });
+    const m = std({ map: rugTexture(v), roughness: 1 });
     m.userData.keepUV = true;
     const top = add(g, planeGeo(1.8, 1.8), m, 0, 0.0225, 0, false);
     top.rotation.x = -Math.PI / 2;
@@ -1103,7 +1100,7 @@ const BUILDERS = {
       c.beginPath(); c.moveTo(168, 104); c.lineTo(234, 104); c.lineTo(234, 46); c.closePath(); c.stroke();
       c.fillStyle = '#ffd166'; c.fillRect(168, 112, 66, 4);
     });
-    _boardMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+    _boardMat = std({ map: tex, roughness: 0.9 });
     _boardMat.userData.keepUV = true;
     }
     const bm = _boardMat;
@@ -1152,7 +1149,7 @@ const BUILDERS = {
     for (const sx of [-1, 1]) rbox(g, 0.14, 2.5, 0.2, fr, sx * 1.9, 1.4, -0.3, 0.03);
     rbox(g, 3.94, 0.14, 0.22, fr, 0, 2.62, -0.3, 0.03);
     const t = movieTexture();
-    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.85, roughness: 0.5 });
+    const m = std({ color: 0xffffff, map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.85, roughness: 0.5 });
     m.userData.keepUV = true;
     m.userData.noClass = true;
     add(g, planeGeo(3.6, 2.0), m, 0, 1.5, -0.2, false);

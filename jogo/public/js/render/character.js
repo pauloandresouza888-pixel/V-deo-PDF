@@ -2,9 +2,7 @@
 // roupas com detalhes e animações procedurais.
 
 import * as THREE from 'three';
-import {
-  mat, fabric, metal, wood as woodMat, add, rbox, rprism, box, ico, sphGeo, cylGeo, capGeo, torGeo, cached, mergeDeep, mergeStatic,
-} from './geo.js';
+import { mat, fabric, metal, wood as woodMat, add, rbox, rprism, box, ico, sphGeo, cylGeo, capGeo, torGeo, cached, mergeDeep, mergeStatic, std } from './geo.js';
 
 export const SKIN = ['#fbdcc0', '#f1c27d', '#e0a96d', '#c68642', '#8d5524', '#5a3825'];
 export const HAIR_COLORS = ['#2b1b12', '#5a3825', '#8b4513', '#c9972b', '#e8d5a3', '#b03a2e', '#2e86c1', '#d65db1', '#f2f2f2'];
@@ -138,7 +136,7 @@ export class Avatar {
     this.j.armLz = 0.07; this.j.armRz = -0.07;
     this._build(look);
     if (gem) {
-      const m = new THREE.MeshStandardMaterial({ color: 0x2ec27e, emissive: 0x2ec27e, emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.2, flatShading: true });
+      const m = std({ color: 0x2ec27e, emissive: 0x2ec27e, emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.2, flatShading: true });
       this.gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), m);
       this.gem.scale.set(1, 1.6, 1);
       this.gem.position.y = 2.42;

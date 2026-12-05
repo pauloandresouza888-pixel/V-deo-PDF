@@ -5,10 +5,12 @@ import { CATALOG, CATEGORIES } from '/shared/catalog.js';
 import { LOT_BY_ID, LOTS, W, H, STREETS_V, STREETS_H, STREET_W } from '/shared/world.js';
 import { WEATHERS, weatherAt, weatherChangesIn } from '/shared/weather.js';
 import { ACTIONS, SOCIAL, actionBlock, isWorkTime } from './actions.js';
-import { fmtMoney, fmtClock, WEEKDAYS, el, esc, clamp } from './util.js';
+import { fmtMoney, fmtClock, WEEKDAYS, el, esc, clamp, store } from './util.js';
 import { SKIN, HAIR_COLORS, SHIRTS, PANTS, HAIR_STYLES } from './render/character.js';
 
 const $ = (id) => document.getElementById(id);
+const GFX = [['auto', 'Automático'], ['high', 'Alto'], ['medium', 'Médio'], ['low', 'Baixo']];
+const GFX_LEVEL = { high: 0, medium: 2, low: 4 };
 
 export function lookEditorHTML() {
   return `
@@ -394,6 +396,13 @@ export class UI {
       case 'visit': g.visit(arg); this.closePanel(); break;
       case 'sound': st.settings.sound = !st.settings.sound; g.audio.setEnabled(st.settings.sound); g.audio.play('click'); this.refreshPanel(); break;
       case 'music': st.settings.music = !st.settings.music; g.audio.init(); g.audio.setMusic(st.settings.music); this.refreshPanel(); break;
+      case 'gfx': {
+        const next = GFX[(GFX.findIndex((x) => x[0] === store.get('bv_gfx', 'auto')) + 1) % GFX.length][0];
+        store.set('bv_gfx', next);
+        g.stage.adaptive = next === 'auto';
+        g.stage.applyQuality(next in GFX_LEVEL ? GFX_LEVEL[next] : 0);
+        g.audio.play('click'); this.refreshPanel(); break;
+      }
       case 'logout': g.logout(); break;
       case 'center': g.centerCamera(); break;
       case 'buyBike': g.buyBike(); break;
@@ -629,6 +638,7 @@ const PANELS = {
       const st = g.state;
       return `<div class="row"><span class="ico">🔊</span><div class="grow"><b>Efeitos sonoros</b></div><button class="btn small ${st.settings.sound ? 'primary' : ''}" data-act="sound">${st.settings.sound ? 'Ligado' : 'Desligado'}</button></div>
         <div class="row"><span class="ico">🎵</span><div class="grow"><b>Música ambiente</b></div><button class="btn small ${st.settings.music ? 'primary' : ''}" data-act="music">${st.settings.music ? 'Ligada' : 'Desligada'}</button></div>
+        <div class="row"><span class="ico">✨</span><div class="grow"><b>Gráficos</b><small>Sombras, reflexos, brilho e oclusão de ambiente</small></div><button class="btn small" data-act="gfx">${(GFX.find((x) => x[0] === store.get('bv_gfx', 'auto')) || GFX[0])[1]}</button></div>
         <h3>Autonomia</h3>
         <div class="cats">${AUTONOMY.map((n, i) => `<button data-act="autonomy" data-arg="${i}" class="${st.autonomy === i ? 'on' : ''}">${n}</button>`).join('')}</div>
         <h3>Conta</h3>
