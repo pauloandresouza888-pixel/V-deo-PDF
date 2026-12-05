@@ -9,8 +9,11 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 
 import {
-  W, H, HOUSE_IDS, LOT_BY_ID, WORLD_VERSION, defaultHouseFurniture, SPOTS, LOOT_SPOTS, buildGrid,
+  W, H, ISLANDS, ISLAND_BY_ID, HOUSE_IDS, HOUSE_IDS_BY_ISLAND, LOTS, LOT_BY_ID, PUBLIC_FURNITURE, WORLD_VERSION,
+  defaultHouseFurniture, ISLAND_ROUTES, ISLAND_LOOT, spotsOf, buildGrid, isFree, canStep,
 } from './shared/world.js';
+import { CATALOG, worldSlots } from './shared/catalog.js';
+import { segmentOpen } from './shared/path.js';
 import { PathFinder } from './shared/path.js';
 import { NPCS, npcPlan } from './shared/npcs.js';
 import { weatherAt } from './shared/weather.js';
@@ -58,7 +61,12 @@ const server = http.createServer((req, res) => {
   const url = req.url || '/';
   if (url.startsWith('/health')) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, players: players.size, gameTime: Math.floor(gameTime()) }));
+    const online = {};
+    for (const p of players.values()) { const i = LOT_BY_ID[p.lotId].island; online[i] = (online[i] || 0) + 1; }
+    res.end(JSON.stringify({
+      ok: true, players: players.size, gameTime: Math.floor(gameTime()),
+      islands: ISLANDS.map((i) => ({ id: i.id, players: online[i.id] || 0, houses: HOUSE_IDS_BY_ISLAND[i.id].length })),
+    }));
     return;
   }
   const file = resolvePath(url);
@@ -79,8 +87,8 @@ const server = http.createServer((req, res) => {
 // ─────────────────────────────────────────────────────────────
 // Estado do jogo
 
-const TIME_RATE = 2;                 // minutos de jogo por segundo real
-const START_GAME_MIN = 8 * 60;       // Dia 1 (segunda-feira), 08:00
+const TIME_RATE = Number(process.env.TIME_RATE) || 2;      // minutos de jogo por segundo real
+const START_GAME_MIN = Number(process.env.GAME_START) || 8 * 60;   // Dia 1 (segunda-feira), 08:00
 const serverStart = Date.now();
 const gameTime = () => START_GAME_MIN + ((Date.now() - serverStart) / 1000) * TIME_RATE;
 
@@ -140,15 +148,23 @@ function cleanText(text) {
 }
 const num = (v, d = 0) => (Number.isFinite(v) ? v : d);
 
+function playersIn(island) {
+  let n = 0;
+  for (const p of players.values()) if (LOT_BY_ID[p.lotId].island === island) n++;
+  return n;
+}
 function residents(lotId) {
   let n = 0;
   for (const p of players.values()) if (p.lotId === lotId) n++;
   return n;
 }
-function assignLot(save) {
-  if (save && HOUSE_IDS.includes(save.lotId)) return save.lotId;
-  for (const id of HOUSE_IDS) if (!lotData.owners[id] && residents(id) === 0) return id;
-  return HOUSE_IDS.slice().sort((a, b) => residents(a) - residents(b))[0];
+/** Escolhe a casa do jogador: a da gravação, ou uma livre na ilha escolhida. */
+function assignLot(save, island, move) {
+  const saved = save && HOUSE_IDS.includes(save.lotId) ? save.lotId : null;
+  if (saved && !(move && island && LOT_BY_ID[saved].island !== island)) return saved;
+  const pool = island && HOUSE_IDS_BY_ISLAND[island] ? HOUSE_IDS_BY_ISLAND[island] : HOUSE_IDS;
+  for (const id of pool) if (!lotData.owners[id] && residents(id) === 0) return id;
+  return pool.slice().sort((a, b) => residents(a) - residents(b))[0];
 }
 
 function send(ws, obj) {
@@ -173,30 +189,87 @@ const grid = buildGrid(null);
 const pf = new PathFinder(grid);
 const seatUse = new Map();
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const ISL = Object.fromEntries(ISLANDS.map((i) => [i.id, i]));
+
+// Células livres alcançáveis a partir do porto de cada ilha (evita bolsões atrás de balcões).
+const REACH = {};
+for (const isl of ISLANDS) {
+  const seen = new Uint8Array(W * H);
+  const start = Math.floor(isl.port.x) + Math.floor(isl.port.z) * W;
+  const stack = [start]; seen[start] = 1;
+  while (stack.length) {
+    const i = stack.pop(), x = i % W, z = (i / W) | 0;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, nz = z + dz;
+      if (!isFree(grid, nx, nz)) continue;
+      const ni = nx + nz * W;
+      if (seen[ni] || !canStep(grid, x, z, dx, dz)) continue;
+      seen[ni] = 1; stack.push(ni);
+    }
+  }
+  REACH[isl.id] = seen;
+}
+/** O ponto fica em célula alcançável, ou dá para chegar nele em linha reta de uma célula alcançável? */
+function reachable(island, x, z) {
+  const seen = REACH[island];
+  const cx = Math.floor(x), cz = Math.floor(z);
+  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+    const ax = cx + dx, az = cz + dz;
+    if (ax < 0 || az < 0 || ax >= W || az >= H || !seen[ax + az * W]) continue;
+    if (Math.hypot(ax + 0.5 - x, az + 0.5 - z) > 2.4) continue;
+    if (segmentOpen(grid, ax + 0.5, az + 0.5, x, z)) return true;
+  }
+  return false;
+}
+
+// Assentos (por ilha) e pontos de interesse
+const SEATS = {};
+const SPOTS = {};
+for (const isl of ISLANDS) {
+  const groups = { cafe: [], park: [], library: [] };
+  for (const lot of LOTS) {
+    if (lot.island !== isl.id) continue;
+    for (const f of PUBLIC_FURNITURE[lot.id] || []) {
+      const def = CATALOG[f.type];
+      if (!def || !def.seats) continue;
+      const kind = lot.kit === 'cafe' || lot.kit === 'beachBar' || lot.kit === 'restaurant' ? 'cafe'
+        : lot.kit === 'library' ? 'library'
+          : (lot.type === 'park' || lot.type === 'beach' || f.type === 'bench') ? 'park' : null;
+      if (!kind) continue;
+      for (const s of worldSlots(f)) if (reachable(isl.id, s.x, s.z)) groups[kind].push({ x: s.x, z: s.z, yaw: s.yaw, pose: s.pose });
+    }
+  }
+  SEATS[isl.id] = groups;
+  const sp = Object.fromEntries(Object.entries(spotsOf(isl.id)).map(([k, pts]) => [k, pts.filter((p) => reachable(isl.id, p.x, p.z))]));
+  SPOTS[isl.id] = {
+    ...sp,
+    leisure: [].concat(sp.stroll || [], sp.look || [], sp.wade || [], sp.volleyball || [], sp.play || [], sp.phone || []),
+  };
+}
 
 function homeSpot(def) {
   const lot = LOT_BY_ID[def.home];
-  if (lot && lot.type === 'house') return { x: lot.door.x, z: lot.door.z };
-  return pick(SPOTS.apartmentDoor);
+  if (lot) return { x: lot.door.x, z: lot.door.z };
+  const port = ISL[def.island].port;
+  return { x: port.x, z: port.z };
 }
 
 const npcs = NPCS.map((def, i) => {
   const h = homeSpot(def);
   return {
-    def, id: def.id, name: def.name,
+    def, id: def.id, name: def.name, island: def.island,
     x: h.x, z: h.z,
     yaw: Math.PI, pose: 'idle', visible: false,
-    path: null, pi: 0, plan: null, dest: null, seat: null,
+    path: null, pi: 0, plan: null, dest: null, seat: null, run: false,
     holdUntil: 0, holdYaw: 0, nextChange: 0,
-    speed: 1.45 + (i % 3) * 0.12,
+    speed: 1.4 + (i % 4) * 0.1,
   };
 });
 
-const SEATS = { cafe: SPOTS.cafeSeats, park: SPOTS.parkSeats, library: SPOTS.librarySeats };
 function pickSeat(n, kind) {
-  const seats = SEATS[kind];
+  const seats = SEATS[n.island][kind];
   const free = [];
-  seats.forEach((s, i) => { if (!seatUse.has(kind + ':' + i)) free.push([kind + ':' + i, s]); });
+  seats.forEach((s, i) => { if (!seatUse.has(n.island + ':' + kind + ':' + i)) free.push([n.island + ':' + kind + ':' + i, s]); });
   if (!free.length) return null;
   const [k, s] = pick(free);
   seatUse.set(k, n.id);
@@ -207,60 +280,117 @@ function releaseSeat(n) {
   if (n.seat) { seatUse.delete(n.seat); n.seat = null; }
 }
 function workSpot(n) {
-  const s = SPOTS[n.def.work];
-  return Array.isArray(s) ? pick(s) : s;
+  const s = SPOTS[n.def.island][n.def.work];
+  if (Array.isArray(s) && s.length) return pick(s);
+  return pick(SPOTS[n.island].leisure);
+}
+/** Pega a balsa para outra ilha. */
+function hopTo(n, target) {
+  const others = ISLANDS.filter((i) => i.id !== n.island);
+  if (!others.length) return false;
+  const to = target || pick(others).id;
+  const port = ISL[n.island].port;
+  n.dest = { x: port.x, z: port.z, yaw: port.yaw, pose: 'idle', vanish: true, hop: to };
+  return true;
+}
+/** Começa uma corrida (praia ou parque). */
+function startRoute(n) {
+  const routes = ISLAND_ROUTES[n.island];
+  const keys = Object.keys(routes || {});
+  if (!keys.length) return false;
+  const r = routes[pick(keys)];
+  if (!r.pts.length) return false;
+  n.dest = { x: r.pts[0].x, z: r.pts[0].z, pose: 'idle', route: r.pts };
+  return true;
+}
+let tpWarn = 0;
+function route(n) {
+  const d = n.dest;
+  const p = pf.pathTo(Math.floor(n.x), Math.floor(n.z), d.x, d.z);
+  if (p) {
+    const sm = pf.smooth(n.x, n.z, p.points);
+    sm.push({ x: d.x, z: d.z });
+    n.path = sm; n.pi = 0; n.run = false;
+  } else {
+    // Sem caminho: tenta o porto da ilha; só em último caso aparece no destino.
+    if (tpWarn++ < 40) console.warn(`NPC sem caminho: ${n.id} (${n.x.toFixed(1)},${n.z.toFixed(1)}) → (${d.x.toFixed(1)},${d.z.toFixed(1)})`);
+    const port = ISL[n.island].port;
+    const back = pf.pathTo(Math.floor(n.x), Math.floor(n.z), port.x, port.z);
+    n.path = null; n.run = false;
+    if (back) { n.x = port.x; n.z = port.z; } else { n.x = d.x; n.z = d.z; }
+    arrive(n);
+  }
 }
 function chooseDest(n, plan) {
   releaseSeat(n);
+  n.run = false;
+  const home = n.def.island;
+  // De volta para casa: passa pelo porto da ilha onde está.
+  if (n.island !== home && plan !== 'leisure') {
+    hopTo(n, home);
+    route(n);
+    return;
+  }
+  const rain = weatherAt(gameTime()) === 'rain';
   if (plan === 'home') {
     n.dest = { ...homeSpot(n.def), yaw: 0, pose: 'idle', vanish: true };
   } else if (plan === 'breakfast' || plan === 'lunch') {
-    n.dest = pickSeat(n, 'cafe') || workSpot(n);
+    n.dest = pickSeat(n, 'cafe') || pickSeat(n, 'park') || workSpot(n);
   } else if (plan === 'work') {
-    n.dest = workSpot(n);
-  } else if (weatherAt(gameTime()) === 'rain') {
+    n.dest = (Math.random() < 0.18 && pickSeat(n, 'cafe')) || workSpot(n);   // às vezes, um café no expediente
+  } else if (rain) {
     // Chovendo: o lazer acontece em lugares cobertos
     n.dest = pickSeat(n, 'cafe') || pickSeat(n, 'library') || workSpot(n);
   } else {
     const r = Math.random();
-    n.dest = (r < 0.42 && pickSeat(n, 'park')) || (r < 0.68 && pickSeat(n, 'cafe'))
-      || (r < 0.84 && pickSeat(n, 'library')) || pick(SPOTS.parkStroll);
+    if (r < 0.08 && n.island === home && hopTo(n)) { route(n); return; }       // balsa para outra ilha
+    if (r < 0.18 && startRoute(n)) { route(n); return; }                       // corrida
+    n.dest = (r < 0.46 && pickSeat(n, 'park')) || (r < 0.62 && pickSeat(n, 'cafe'))
+      || (r < 0.74 && pickSeat(n, 'library')) || pick(SPOTS[n.island].leisure);
   }
-  // pathTo: se o destino é um assento (célula ocupada), vai até a célula livre mais próxima e segue em linha reta
-  const route = pf.pathTo(Math.floor(n.x), Math.floor(n.z), n.dest.x, n.dest.z);
-  if (route) {
-    const sm = pf.smooth(n.x, n.z, route.points);
-    sm.push({ x: n.dest.x, z: n.dest.z });
-    n.path = sm; n.pi = 0;
-  } else {
-    n.path = null;
-    n.x = n.dest.x; n.z = n.dest.z;
-    arrive(n);
-  }
+  route(n);
 }
 function arrive(n) {
-  if (!n.dest) return;
-  if (Number.isFinite(n.dest.yaw)) n.yaw = n.dest.yaw;
-  n.pose = n.dest.pose || 'idle';
-  if (n.dest.vanish) n.visible = false;
+  const d = n.dest;
+  if (!d) return;
+  if (d.route && !n.run) {
+    // chegou ao ponto de partida: segue o percurso correndo
+    n.run = true;
+    n.path = d.route.slice(1).map((p) => ({ x: p.x, z: p.z }));
+    n.pi = 0;
+    return;
+  }
+  if (Number.isFinite(d.yaw)) n.yaw = d.yaw;
+  n.pose = d.pose || 'idle';
+  n.run = false;
+  if (d.hop) {
+    // balsa: reaparece no porto de destino e replaneja por lá
+    const port = ISL[d.hop].port;
+    n.island = d.hop; n.x = port.x; n.z = port.z; n.yaw = port.yaw;
+    n.visible = true;
+    n.plan = null;
+    return;
+  }
+  if (d.vanish) n.visible = false;
 }
 
 function updateNpcs(dt, now) {
-  const tod = gameTime() % 1440;
+  const gt = gameTime();
+  const tod = gt % 1440, dow = Math.floor(gt / 1440) % 7;
   for (const n of npcs) {
     if (now < n.holdUntil) { n.pose = 'talk'; n.yaw = n.holdYaw; continue; }
-    const plan = npcPlan(n.def, tod);
+    const plan = npcPlan(n.def, tod, dow);
     if (plan !== n.plan) {
       n.plan = plan;
       n.visible = true;
       chooseDest(n, plan);
-      n.nextChange = now + (45 + Math.random() * 90) * 1000;
-    } else if (!n.path && n.visible && now > n.nextChange && (plan === 'leisure' || (plan === 'work' && Array.isArray(SPOTS[n.def.work])))) {
+      n.nextChange = now + (40 + Math.random() * 80) * 1000;
+    } else if (!n.path && n.visible && now > n.nextChange && (plan === 'leisure' || plan === 'work')) {
       chooseDest(n, plan);
-      n.nextChange = now + (45 + Math.random() * 90) * 1000;
+      n.nextChange = now + (40 + Math.random() * 80) * 1000;
     }
     if (n.path) {
-      let remaining = n.speed * dt;
+      let remaining = (n.run ? 3.3 : n.speed) * dt;
       while (remaining > 0 && n.path) {
         const tgt = n.path[n.pi];
         const dx = tgt.x - n.x, dz = tgt.z - n.z;
@@ -274,7 +404,7 @@ function updateNpcs(dt, now) {
           remaining = 0;
         }
       }
-      if (n.path) n.pose = 'walk';
+      if (n.path) n.pose = n.run ? 'run' : 'walk';
     }
   }
 }
@@ -282,8 +412,8 @@ function updateNpcs(dt, now) {
 // ─────────────────────────────────────────────────────────────
 // Caixa-surpresa
 
-let loot = null;
-let nextLootAt = Date.now() + 45 * 1000;
+const loot = new Map();               // ilha → caixa-surpresa
+const nextLootAt = new Map(ISLANDS.map((i) => [i.id, Date.now() + (25 + Math.random() * 50) * 1000]));
 function rollPrize() {
   const r = Math.random();
   if (r < 0.62) return { kind: 'money', amount: 20 + Math.floor(Math.random() * 90) };
@@ -292,15 +422,19 @@ function rollPrize() {
   return { kind: 'item', item: 'ring', qty: 1 };
 }
 function updateLoot(now) {
-  if (loot && now > loot.until) {
-    broadcast({ t: 'lootGone', id: loot.id });
-    loot = null;
-  }
-  if (!loot && now > nextLootAt) {
-    const spot = pick(LOOT_SPOTS);
-    loot = { id: crypto.randomBytes(4).toString('hex'), x: spot.x, z: spot.z, until: now + 80 * 1000 };
-    broadcast({ t: 'loot', loot });
-    nextLootAt = now + (150 + Math.random() * 90) * 1000;
+  for (const isl of ISLANDS) {
+    const box = loot.get(isl.id);
+    if (box && now > box.until) {
+      loot.delete(isl.id);
+      broadcast({ t: 'lootGone', id: box.id, island: isl.id });
+    }
+    if (!loot.has(isl.id) && now > nextLootAt.get(isl.id)) {
+      const spot = pick(ISLAND_LOOT[isl.id]);
+      const fresh = { id: crypto.randomBytes(4).toString('hex'), island: isl.id, x: spot.x, z: spot.z, until: now + 80 * 1000 };
+      loot.set(isl.id, fresh);
+      broadcast({ t: 'loot', loot: fresh });
+      nextLootAt.set(isl.id, now + (150 + Math.random() * 90) * 1000);
+    }
   }
 }
 
@@ -330,8 +464,16 @@ function handleHello(ws, m) {
   const name = cleanName(m.name || state.name || 'Morador');
   let look = m.look && typeof m.look === 'object' ? m.look : state.look;
   if (!look || typeof look !== 'object') look = { skin: 1, hair: 0, hairColor: 1, shirt: 0, pants: 0, glasses: false };
-  const lotId = assignLot(save);
-  if (!lotData.owners[lotId]) { lotData.owners[lotId] = uid; lotsDirty = true; }
+  const wantIsland = typeof m.island === 'string' && ISLAND_BY_ID[m.island] ? m.island : null;
+  const lotId = assignLot(save, wantIsland, !!m.move);
+  if (save && save.lotId && save.lotId !== lotId && lotData.owners[save.lotId] === uid) {
+    delete lotData.owners[save.lotId]; lotsDirty = true;          // mudou de ilha: libera a casa antiga
+  }
+  if (!lotData.owners[lotId]) {
+    lotData.owners[lotId] = uid; lotsDirty = true;
+    // casa nova: os móveis voltam ao padrão
+    if (!save || save.lotId !== lotId) lotData.furniture[lotId] = defaultHouseFurniture(lotId);
+  }
 
   const lot = LOT_BY_ID[lotId];
   const spawn = lot.door;
@@ -351,10 +493,11 @@ function handleHello(ws, m) {
     lots: lotData.furniture,
     players: [...players.values()].filter((q) => q !== p).map(publicPlayer),
     npcs: npcs.map((n) => [n.id, n.x, n.z, n.yaw, n.pose, n.visible ? 1 : 0]),
-    loot,
+    loot: loot.get(LOT_BY_ID[lotId].island) || null,
+    islands: ISLANDS.map((i) => ({ id: i.id, players: playersIn(i.id) })),
   });
   broadcast({ t: 'join', player: publicPlayer(p) }, uid);
-  console.log(`[+] ${name} (${uid}) entrou — ${players.size} online`);
+  console.log(`[+] ${name} (${uid}) entrou em ${LOT_BY_ID[lotId].name} (${LOT_BY_ID[lotId].island}) — ${players.size} online`);
 }
 
 function handleDisconnect(ws) {
@@ -442,7 +585,9 @@ wss.on('connection', (ws) => {
       }
       case 'lot': {
         if (!HOUSE_IDS.includes(p.lotId) || !Array.isArray(m.furniture)) break;
-        const list = m.furniture.slice(0, 200).filter((f) => f && typeof f.type === 'string' && Number.isInteger(f.x) && Number.isInteger(f.z)).map((f) => ({
+        const lot = LOT_BY_ID[p.lotId];
+        const list = m.furniture.slice(0, 200).filter((f) => f && typeof f.type === 'string' && CATALOG[f.type] && CATALOG[f.type].build
+          && Number.isInteger(f.x) && Number.isInteger(f.z) && f.x >= lot.x && f.z >= lot.z && f.x < lot.x + lot.w && f.z < lot.z + lot.h).map((f) => ({
           type: f.type, x: f.x, z: f.z, rot: (((f.rot | 0) % 4) + 4) % 4,
         }));
         lotData.furniture[p.lotId] = list;
@@ -451,11 +596,13 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'lootOpen': {
-        if (!loot) break;
+        let found = null;
+        for (const [isl, box] of loot) if (box.id === m.id) found = isl;
+        if (!found) break;
         const prize = rollPrize();
-        loot = null;
-        nextLootAt = Date.now() + (150 + Math.random() * 90) * 1000;
-        broadcast({ t: 'lootGone', id: m.id });
+        loot.delete(found);
+        nextLootAt.set(found, Date.now() + (150 + Math.random() * 90) * 1000);
+        broadcast({ t: 'lootGone', id: m.id, island: found });
         send(p.ws, { t: 'lootWon', prize });
         break;
       }

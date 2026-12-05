@@ -15,7 +15,7 @@ import { audio } from './audio.js';
 import { applyNight, updateMovie } from './render/furniture.js';
 import { Avatar } from './render/character.js';
 import { CATALOG } from '/shared/catalog.js';
-import { LOT_BY_ID, HOUSE_IDS, defaultHouseFurniture, W, H, PREVIEW_SPOT, findLotAt } from '/shared/world.js';
+import { LOT_BY_ID, HOUSE_IDS, defaultHouseFurniture, W, H, PREVIEW_SPOT, findLotAt, ISLAND_BY_ID, LOTS } from '/shared/world.js';
 import { weatherAt, WEATHERS } from '/shared/weather.js';
 import { Pet } from './pet.js';
 import { NPCS } from '/shared/npcs.js';
@@ -49,7 +49,7 @@ export class Game {
     this.input = new Input(this);
     this.clock = { gameTime: 10.5 * 60, day: 1, weekday: 0, hour: 10, minute: 30 };
     this.started = false;
-    this.uid = null; this.lotId = null; this.player = null; this.preview = null;
+    this.uid = null; this.lotId = null; this.player = null; this.preview = null; this.island = 'paraiso';
     this.socialLock = null; this.faint = null; this.hungerZero = 0;
     this.lastDay = 1; this.reminded = -1; this.shiftEnd = -1;
     this.pet = null; this.petWarn = -1;
@@ -71,20 +71,23 @@ export class Game {
   }
 
   // ───────────────────────── Tela inicial
-  setPreview(look) {
+  setPreview(look, islandId) {
     if (!this.preview) {
       this.preview = new Avatar(look);
       this.stage.scene.add(this.preview.root);
     } else this.preview.setLook(look);
+    const isl = ISLAND_BY_ID[islandId] || ISLAND_BY_ID.paraiso;
+    const sp = isl.preview || PREVIEW_SPOT;
+    this.previewIsland = isl.id;
     const wide = window.innerWidth >= 760;
-    this.preview.root.position.set(PREVIEW_SPOT.x, 0, PREVIEW_SPOT.z);
+    this.preview.root.position.set(sp.x, 0, sp.z);
     this.stage.rig.orbitDist = wide ? 6.6 : 9.5;
-    this.stage.rig.setOrbit(PREVIEW_SPOT.x, PREVIEW_SPOT.z, wide ? { x: -1.25, z: 0 } : { x: 0, z: -1.6 });
+    this.stage.rig.setOrbit(sp.x, sp.z, wide ? { x: -1.25, z: 0 } : { x: 0, z: -1.6 });
   }
 
   /** Conecta ao servidor e entra no bairro. */
-  start({ name, look, token }) {
-    this.net.connect({ token: token || null, name, look });
+  start({ name, look, token, island, move }) {
+    this.net.connect({ token: token || null, name, look, island: island || null, move: !!move });
     setTimeout(() => {
       if (!this.started) {
         const l = document.getElementById('loading');
@@ -189,10 +192,11 @@ export class Game {
       this.build.onLotChanged();
     });
     n.on('loot', (m) => {
+      if (!m.loot || m.loot.island !== this.island) return;
       this.world.setLoot(m.loot);
-      if (this.started) { ui.toast('Uma caixa-surpresa apareceu no Parque!', '🎁', 'gold'); audio.play('notify'); }
+      if (this.started) { ui.toast('Uma caixa-surpresa apareceu na ilha!', '🎁', 'gold'); audio.play('notify'); }
     });
-    n.on('lootGone', () => this.world.clearLoot());
+    n.on('lootGone', (m) => { if (!m || m.island === this.island) this.world.clearLoot(); });
     n.on('lootWon', (m) => this._onLootWon(m.prize));
     n.on('profile', (m) => {
       const a = this.actors.getPlayer(m.uid);
@@ -207,7 +211,10 @@ export class Game {
     const first = !this.started;
     const st = this.state;
     this.uid = m.uid; this.lotId = m.lotId;
+    this.island = LOT_BY_ID[m.lotId] ? LOT_BY_ID[m.lotId].island : 'paraiso';
+    this.islands = m.islands || null;
     store.set('bv_token', m.token);
+    if (first) { const pr = store.get('bv_profile', null); if (pr && pr.name) store.set('bv_profile', { ...pr, island: this.island }); }
     const hadSave = m.state && Object.keys(m.state).length > 0;
     if (hadSave) st.load(m.state); else st.reset();
     st.name = m.name; st.look = m.look;
@@ -220,7 +227,7 @@ export class Game {
     for (const uid of [...this.actors.players.keys()]) this.actors.removePlayer(uid);
     for (const p of m.players) this.actors.addPlayer(p.uid, p.name, p.look, p.lot, p.x, p.z, p.yaw);
     for (const [id, x, z, yaw, pose, vis] of m.npcs) this.actors.setNpc(id, x, z, yaw, pose, vis);
-    this.world.setLoot(m.loot);
+    this.world.setLoot(m.loot && (!m.loot.island || m.loot.island === this.island) ? m.loot : null);
     this.clock.gameTime = m.time;
     this._syncClock();
 
@@ -239,7 +246,8 @@ export class Game {
       document.getElementById('loading').classList.add('hidden');
       this.ui.show();
       this._syncPet();
-      this.ui.sys('Bem-vindo ao Bairro Vivo! Clique no chão para andar e nos objetos para interagir.');
+      const isl = ISLAND_BY_ID[this.island];
+      this.ui.sys(`Bem-vindo a ${isl ? isl.name : 'Bairro Vivo'}! Clique no chão para andar e nos objetos para interagir.`);
       if (st.settings.music) audio.setMusic(true);
       if (!st.tutorial.help) {
         st.tutorial.help = true;
@@ -317,6 +325,13 @@ export class Game {
       this._tickPet(dt);
       const sh = findLotAt(p.x, p.z), shell = sh && sh.shell;
       this.indoors = !!(shell && p.x >= shell.x0 && p.x <= shell.x1 + 1 && p.z >= shell.z0 && p.z <= shell.z1 + 1);
+      // Dentro de casa a câmera se aproxima; ao sair, volta à distância anterior
+      if (this.indoors !== this._wasIndoors) {
+        this._wasIndoors = this.indoors;
+        const rig = this.stage.rig;
+        if (this.indoors) { this._distOut = rig.goalDist; if (rig.goalDist > 17) rig.goalDist = 16; }
+        else if (this._distOut) { rig.goalDist = this._distOut; this._distOut = 0; }
+      }
       this.rainT += dt;
       if (this.rainT >= 0.3) { this.rainT = 0; audio.setRain(this.stage.wet, this.indoors); }
     } else if (this.preview) {
@@ -326,6 +341,7 @@ export class Game {
 
     this.actors.update(dt);
     if (this.pet) this.pet.update(dt);
+    this.world.focus = this.player;
     this.world.update(dt, this.stage.rig.yaw, this.clock.gameTime / 60);
     this.input.update(dt);
     this.stage.update(dt);
@@ -651,11 +667,56 @@ export class Game {
   walkTo(lotId) {
     const lot = LOT_BY_ID[lotId];
     if (!lot || !this.started || this.faint) return;
+    if (lot.island !== this.island) { this.ferryTo(lot.island, () => this.walkTo(lotId)); return; }
     this.runner.clear();
     this.enqueue('walk', { kind: 'point', x: lot.door.x, z: lot.door.z });
     this.stage.rig.follow = this.player;
     this.ui.closePanel();
     this.ui.toast(`Indo até ${lot.name}…`, this.player.riding ? '🚲' : '🚶');
+  }
+
+  /** Metrô: viagem rápida até um lugar público da mesma ilha. */
+  subwayTo() {
+    const p = this.player;
+    if (!this.started || this.faint) return;
+    const places = LOTS.filter((l) => l.island === this.island && !l.decor && l.type !== 'house' && l.door);
+    if (!places.length) return;
+    const far = places.filter((l) => Math.hypot(l.door.x - p.x, l.door.z - p.z) > 25);
+    const lot = pick(far.length ? far : places);
+    this.ui.fade(() => {
+      this.runner.clear();
+      this.dismount(true);
+      p.stop();
+      p.x = lot.door.x; p.z = lot.door.z;
+      p.yaw = p.targetYaw = lot.face === 'S' ? 0 : Math.PI;
+      p.setPose('idle');
+      this.stage.rig.follow = p;
+      this.ui.toast(`Metrô até ${lot.name}.`, '🚇');
+    });
+  }
+
+  /** Balsa: viagem gratuita até o porto de outra ilha. */
+  ferryTo(islandId, then = null) {
+    const isl = ISLAND_BY_ID[islandId], p = this.player;
+    if (!isl || !this.started || this.faint) return;
+    if (islandId === this.island) { if (then) then(); return; }
+    const go = () => {
+      this.runner.clear();
+      this.dismount(true);
+      p.stop();
+      p.x = isl.port.x; p.z = isl.port.z;
+      p.yaw = p.targetYaw = isl.port.yaw || 0;
+      p.setPose('idle');
+      this.island = isl.id;
+      this.world.clearLoot();
+      this.stage.rig.follow = p;
+      this.ui.toast(`Balsa até ${isl.name}.`, '⛴️');
+      this.fx.emoji(p.x, p.z, '⛴️');
+      if (this.pet) this.pet.place(p.x + 1.2, p.z);
+      if (then) then();
+    };
+    if (this.ui.closePanel) this.ui.closePanel();
+    this.ui.fade(go);
   }
 
   /** Táxi: viagem instantânea até a porta de um lugar. */
@@ -664,6 +725,7 @@ export class Game {
     if (!lot || !this.started || this.faint) return;
     const d = Math.hypot(lot.door.x - p.x, lot.door.z - p.z);
     if (d < 5) { this.ui.toast('Você já está aí.', '🚕'); return; }
+    const other = lot.island !== this.island;
     const fare = taxiFare(d);
     if (!st.spend(fare)) { this.ui.toast('Dinheiro insuficiente para o táxi.', '💸', 'bad'); this.audio.play('error'); return; }
     this.runner.clear();
@@ -675,9 +737,10 @@ export class Game {
       p.x = lot.door.x; p.z = lot.door.z;
       p.yaw = p.targetYaw = lot.face === 'S' ? 0 : Math.PI;
       p.setPose('idle');
+      if (other) { this.island = lot.island; this.world.clearLoot(); }
       this.stage.rig.follow = p;
       st.stats.taxiRides++;
-      this.ui.toast(`Táxi até ${lot.name}: −§${fare}`, '🚕');
+      this.ui.toast(`${other ? 'Táxi até outra ilha' : 'Táxi até ' + lot.name}: −§${fare}`, '🚕');
       this.fx.emoji(p.x, p.z, '🚕');
     });
   }

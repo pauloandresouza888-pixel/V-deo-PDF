@@ -2,7 +2,8 @@
 
 import * as THREE from 'three';
 import { Avatar } from './render/character.js';
-import { angleLerp } from './util.js';
+import { angleLerp, angleDiff } from './util.js';
+import { heightAt } from '/shared/world.js';
 
 const _box = new THREE.Box3();
 const _p = new THREE.Vector3();
@@ -36,9 +37,15 @@ export class Actor {
   }
 
   syncVisual(dt) {
-    this.root.position.set(this.x, 0, this.z);
+    // acompanha o relevo (areia inclinada, água rasa) com um pouco de suavização
+    const gy = heightAt(this.x, this.z);
+    this.groundY = this.groundY == null ? gy : this.groundY + (gy - this.groundY) * Math.min(1, dt * 12);
+    this.root.position.set(this.x, this.groundY, this.z);
     this.root.rotation.y = this.yaw;
-    this.avatar.update(dt, this.currentPose);
+    // velocidade real (para a passada acompanhar o deslocamento)
+    const vx = (this.x - (this._px ?? this.x)) / Math.max(dt, 1e-3), vz = (this.z - (this._pz ?? this.z)) / Math.max(dt, 1e-3);
+    this._px = this.x; this._pz = this.z;
+    this.avatar.update(dt, this.currentPose, Math.min(7, Math.hypot(vx, vz)));
   }
 
   setLook(look) {
@@ -124,7 +131,7 @@ export class LocalPlayer extends Actor {
         }
       }
       if (this.moving) {
-        this.pose = this.riding ? 'ride' : 'walk';
+        this.pose = this.riding ? 'ride' : 'run';      // a 3,4 m/s o personagem corre leve (e os pés não deslizam)
         this.stepT += dt;
         if (this.stepT > 0.34) { this.stepT = 0; if (!this.riding) this.game.audio.play('step'); }
         if (this.riding && this.game.state) this.game.state.stats.bikeDist = (this.game.state.stats.bikeDist || 0) + this.speed * dt;
@@ -145,7 +152,8 @@ export class RemoteActor extends Actor {
   snap(x, z, yaw) {
     this.x = this.tx = x; this.z = this.tz = z;
     this.yaw = this.targetYaw = yaw || 0;
-    this.root.position.set(x, 0, z);
+    this.groundY = heightAt(x, z);
+    this.root.position.set(x, this.groundY, z);
     this.root.rotation.y = this.yaw;
   }
 
@@ -256,5 +264,23 @@ export class Actors {
   update(dt) {
     for (const a of this.players.values()) a.update(dt);
     for (const a of this.npcs.values()) a.update(dt);
+    this._gaze();
+  }
+
+  /** Cada personagem vira a cabeça para a pessoa mais próxima (dá vida às conversas e às calçadas). */
+  _gaze() {
+    const list = this._list || (this._list = []);
+    list.length = 0;
+    for (const a of this.all()) list.push(a);
+    for (const a of list) { a._gNear = null; a._gD = 6.5; }
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      for (let k = i + 1; k < list.length; k++) {
+        const b = list[k], d = Math.hypot(a.x - b.x, a.z - b.z);
+        if (d < a._gD) { a._gD = d; a._gNear = b; }
+        if (d < b._gD) { b._gD = d; b._gNear = a; }
+      }
+    }
+    for (const a of list) a.avatar.lookYaw = a._gNear ? angleDiff(a.yaw, Math.atan2(a._gNear.x - a.x, a._gNear.z - a.z)) : 0;
   }
 }

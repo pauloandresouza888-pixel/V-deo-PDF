@@ -1,330 +1,333 @@
-// Chão do bairro: textura pintada em canvas (grama, ruas, calçadas, caminhos) + cenário ao redor.
+// Chão do arquipélago: terreno em relevo (praias inclinando para o mar), textura pintada em canvas,
+// mar com espuma na costa e vegetação dos jardins.
 
 import * as THREE from 'three';
 import {
-  W, H, LOTS, HOUSE_STYLES, STREETS_V, STREETS_H, STREET_W, streetKind,
+  W, H, LOTS, HOUSE_STYLES, SURF, SURFACES, ROADS, SD, heightAt, findLotAt,
 } from '/shared/world.js';
 import { mat, rbox, box, mergeStatic, icoGeo, std } from './geo.js';
+import { fx } from './shading.js';
 
-const S = 20; // pixels por célula
-const SM = 10; // pixels por célula na máscara de materiais (asfalto, grama, calçada)
+const S = 10;  // pixels por célula na textura do chão
+const SM = 2;  // pixels por célula na máscara de materiais (asfalto, grama, piso)
+export const SEA_LEVEL = -0.16;
 const M_GRASS = 'rgb(0,255,0)', M_PAVE = 'rgb(0,0,255)', M_ASPH = 'rgb(255,0,0)';
-const U = S / 24; // fator para detalhes desenhados em pixels
-const GRASS = ['#86cf74', '#73bd63', '#8ad47a', '#6fb85f', '#7cc66b'];
 const FLOWERS = [0xff6b9d, 0xffd23f, 0xff4d4d, 0xffffff, 0xb388ff, 0xff9f1c];
-const DISTRICT_FLOWERS = {
-  flores: ['#ff6b9d', '#ff9ec4', '#ffffff', '#ff4d6d'],
-  ipe: ['#ffd23f', '#ffe680', '#ffb703', '#ffffff'],
-  acacias: ['#ff9f1c', '#ffbf69', '#ffffff', '#ff7b00'],
-  vila: ['#4fd1c5', '#81e6d9', '#ffffff', '#b388ff'],
-  sul: ['#ffffff', '#cbd5e1', '#ffd23f'],
-};
 
 // Piso externo dos lotes públicos (o interior é desenhado pelos prédios)
 const YARD = {
-  cafe: ['#d8a47f', 'rgba(110,60,30,0.28)'],
-  office: ['#cfd3d6', 'rgba(70,80,90,0.25)'],
-  gym: ['#aab3c2', 'rgba(60,70,90,0.2)'],
-  shop: ['#e6dcc8', 'rgba(120,100,70,0.22)'],
-  barber: ['#d5e3ea', 'rgba(60,90,110,0.2)'],
-  cinema: ['#8f86a8', 'rgba(40,30,60,0.25)'],
-  market: ['#dfe8d8', 'rgba(70,100,70,0.2)'],
-  restaurant: ['#e2c9a6', 'rgba(110,70,40,0.22)'],
-  hospital: ['#e9eef0', 'rgba(80,110,120,0.2)'],
-  school: ['#e8dcc0', 'rgba(120,100,60,0.2)'],
-  factory: ['#b9bec4', 'rgba(50,55,60,0.25)'],
-  studio: ['#e3d3bb', 'rgba(110,90,60,0.2)'],
-  library: ['#d9cdb8', 'rgba(100,85,60,0.2)'],
+  cafe: [216, 164, 127], office: [207, 211, 214], gym: [170, 179, 194], shop: [230, 220, 200], barber: [213, 227, 234],
+  cinema: [143, 134, 168], market: [223, 232, 216], restaurant: [226, 201, 166], hospital: [233, 238, 240],
+  school: [232, 220, 192], factory: [185, 190, 196], studio: [227, 211, 187], library: [217, 205, 184],
 };
+const BASE = {
+  sand: [240, 226, 176], grass: [124, 198, 107], asphalt: [86, 91, 100], sidewalk: [214, 208, 196], plaza: [226, 218, 204],
+  path: [222, 203, 150], deck: [185, 138, 86], court: [232, 214, 168], rock: [141, 143, 148], yard: [134, 207, 118],
+};
+const NATURAL = { sand: 1, grass: 1, path: 1, rock: 1, yard: 1 };
 
 function lcg(seed) {
   let s = seed >>> 0;
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 }
+function hash2(x, z) {
+  let h = (x * 374761393 + z * 668265263) | 0;
+  h = (h ^ (h >>> 13)) * 1274126177 | 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+/** Ruído suave (valor interpolado) para variar o tom do terreno sem criar quadrados. */
+function vnoise(x, z) {
+  const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+  const a = hash2(xi, zi), b = hash2(xi + 1, zi), c = hash2(xi, zi + 1), d = hash2(xi + 1, zi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+const rgb = (c, k = 1) => `rgb(${Math.round(c[0] * k)},${Math.round(c[1] * k)},${Math.round(c[2] * k)})`;
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+/** Cor do fundo do mar conforme a distância à costa. */
+function seabed(sd) {
+  const d = -sd;
+  if (d < 1.2) return mix([214, 196, 142], [176, 214, 186], d / 1.2);
+  if (d < 4.5) return mix([176, 214, 186], [96, 190, 186], (d - 1.2) / 3.3);
+  if (d < 9) return mix([96, 190, 186], [38, 128, 160], (d - 4.5) / 4.5);
+  return [24, 92, 128];
+}
 
 function paintGround() {
   const cv = document.createElement('canvas');
   cv.width = W * S; cv.height = H * S;
-  const c = cv.getContext('2d', { willReadFrequently: true });
+  const c = cv.getContext('2d');
   const mv = document.createElement('canvas');
   mv.width = W * SM; mv.height = H * SM;
   const m = mv.getContext('2d');
-  m.fillStyle = M_GRASS; m.fillRect(0, 0, mv.width, mv.height);
-  const mcell = (x, z, w, h, col) => { m.fillStyle = col; m.fillRect(x * SM, z * SM, w * SM, h * SM); };
+  m.fillStyle = '#000'; m.fillRect(0, 0, mv.width, mv.height);
   const rnd = lcg(20240607);
   const R = (a, b) => a + rnd() * (b - a);
-
-  // Grama
-  c.fillStyle = '#7cc66b';
-  c.fillRect(0, 0, cv.width, cv.height);
-  for (let i = 0; i < 70000; i++) {
-    c.fillStyle = GRASS[Math.floor(rnd() * GRASS.length)];
-    const s = 1 + Math.floor(rnd() * 3);
-    c.fillRect(R(0, cv.width), R(0, cv.height), s, s);
-  }
-  // Manchas suaves
-  for (let i = 0; i < 520; i++) {
-    c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,60,0,0.045)';
-    c.beginPath(); c.ellipse(R(0, cv.width), R(0, cv.height), R(24, 90), R(14, 50), R(0, 3), 0, 7); c.fill();
-  }
-
   const cell = (x, z, w, h, color) => { c.fillStyle = color; c.fillRect(x * S, z * S, w * S, h * S); };
-  const tiles = (x, z, w, h, base, line, step = 1) => {
-    cell(x, z, w, h, base);
-    c.strokeStyle = line; c.lineWidth = 1;
-    const st = step * S;
-    for (let px = x * S; px <= (x + w) * S + 0.5; px += st) { c.beginPath(); c.moveTo(px + 0.5, z * S); c.lineTo(px + 0.5, (z + h) * S); c.stroke(); }
-    for (let pz = z * S; pz <= (z + h) * S + 0.5; pz += st) { c.beginPath(); c.moveTo(x * S, pz + 0.5); c.lineTo((x + w) * S, pz + 0.5); c.stroke(); }
-  };
-  const speckle = (x, z, w, h, n, colors, size = 2) => {
-    for (let i = 0; i < n; i++) {
-      c.fillStyle = colors[Math.floor(rnd() * colors.length)];
-      c.fillRect(R(x * S, (x + w) * S), R(z * S, (z + h) * S), size, size);
-    }
-  };
+  const mcell = (x, z, w, h, col) => { m.fillStyle = col; m.fillRect(x * SM, z * SM, w * SM, h * SM); };
+  const surf = (x, z) => (x < 0 || z < 0 || x >= W || z >= H ? -1 : SURFACES[x + z * W]);
+  const isAsph = (x, z) => surf(x, z) === SURF.asphalt;
+  const isWalk = (x, z) => surf(x, z) === SURF.sidewalk;
 
-  // Lotes
-  for (const lot of LOTS) {
-    const { x, z, w, h } = lot;
-    const flowers = DISTRICT_FLOWERS[lot.district] || DISTRICT_FLOWERS.flores;
-    if (lot.type === 'house') {
-      cell(x, z, w, h, '#86cf76');
-      mcell(x, z, w, h, M_GRASS);
-      // Faixas de corte
-      for (let j = 0; j < h; j++) if (j % 2) { c.fillStyle = 'rgba(255,255,255,0.05)'; c.fillRect(x * S, (z + j) * S, w * S, S); }
-      speckle(x, z, w, h, 1300, ['#92d982', '#7cc46c', '#9add8a']);
-      // Caminho de pedras da porta até a calçada
-      const s = lot.shell;
-      const dx = s.doors[0].cells[0];
-      const reach = lot.face === 'S' ? z + h + 1 : z - 1;
-      const pz0 = lot.face === 'S' ? s.z1 + 1 : reach;
-      const ph = lot.face === 'S' ? reach - pz0 : s.z0 - reach;
-      cell(dx, pz0, 1, ph, '#cdbf9f');
-      mcell(dx, pz0, 1, ph, M_PAVE);
-      for (let j = 0; j < ph * 2; j++) {
-        c.fillStyle = j % 2 ? '#e3d7bd' : '#d8caa9';
-        c.fillRect(dx * S + 2, pz0 * S + j * (S / 2) + 1, S - 4, S / 2 - 2);
-      }
-      // Canteiro na frente da casa
-      const bz = lot.face === 'S' ? (s.z1 + 1) * S : s.z0 * S - 9;
-      c.fillStyle = '#6b4a34';
-      c.fillRect(s.x0 * S, bz, (s.x1 - s.x0 + 1) * S, 9);
-      for (let i = 0; i < 90; i++) {
-        c.fillStyle = flowers[Math.floor(rnd() * flowers.length)];
-        c.fillRect(R(s.x0 * S, (s.x1 + 1) * S), bz + R(1, 6), 3, 3);
-      }
-      for (let i = 0; i < 60; i++) { c.fillStyle = '#4fae5a'; c.fillRect(R(s.x0 * S, (s.x1 + 1) * S), bz + R(1, 6), 3, 3); }
-      // Flores do bairro espalhadas pelo jardim
-      for (let i = 0; i < 26; i++) {
-        const fx = R(x * S, (x + w) * S), fz = R(z * S, (z + h) * S);
-        const inside = fx > s.x0 * S && fx < (s.x1 + 1) * S && fz > s.z0 * S && fz < (s.z1 + 1) * S;
-        if (inside) continue;
-        c.fillStyle = flowers[Math.floor(rnd() * flowers.length)];
-        c.fillRect(fx, fz, 2, 2);
-        c.fillRect(fx + 3, fz + 1, 2, 2);
-      }
-    } else if (lot.type === 'park') {
-      const cx = x + w / 2, cz = z + h / 2;
-      cell(x, z, w, h, '#76c466');
-      mcell(x, z, w, h, M_GRASS);
-      speckle(x, z, w, h, 2400, ['#82cf72', '#6cb85c', '#8ed67e']);
-      // Caminhos de areia
-      c.strokeStyle = '#d9c48f'; c.lineCap = 'round'; c.lineWidth = 2 * S + 2;
-      const path = () => {
-        c.beginPath(); c.moveTo(cx * S, (z + h) * S + 6); c.lineTo(cx * S, cz * S); c.stroke();
-        c.beginPath(); c.moveTo(cx * S, (z - 1) * S); c.lineTo(cx * S, cz * S); c.stroke();
-        c.beginPath(); c.moveTo(x * S - 6, cz * S); c.lineTo((x + w) * S + 6, cz * S); c.stroke();
-      };
-      path();
-      m.strokeStyle = M_PAVE; m.lineCap = 'round'; m.lineWidth = 2 * SM + 1;
-      m.beginPath(); m.moveTo(cx * SM, (z + h) * SM + 3); m.lineTo(cx * SM, cz * SM); m.stroke();
-      m.beginPath(); m.moveTo(cx * SM, (z - 1) * SM); m.lineTo(cx * SM, cz * SM); m.stroke();
-      m.beginPath(); m.moveTo(x * SM - 3, cz * SM); m.lineTo((x + w) * SM + 3, cz * SM); m.stroke();
-      m.fillStyle = M_PAVE; m.beginPath(); m.arc(cx * SM, cz * SM, 3.6 * SM, 0, Math.PI * 2); m.fill();
-      c.strokeStyle = '#e9d7a8'; c.lineWidth = 2 * S - 6;
-      path();
-      c.fillStyle = '#e9d7a8';
-      c.beginPath(); c.arc(cx * S, cz * S, 3.6 * S, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = '#d9c48f'; c.lineWidth = 2; c.beginPath(); c.arc(cx * S, cz * S, 3.6 * S + 1, 0, Math.PI * 2); c.stroke();
-      speckle(x, z, w, h, 800, ['rgba(255,255,255,0.14)', 'rgba(120,90,40,0.12)']);
-    } else if (lot.type === 'apartment') {
-      tiles(x, z, w, h, '#c9ccd1', 'rgba(60,65,75,0.2)', 1);
-      mcell(x, z, w, h, M_PAVE);
-      speckle(x, z, w, h, 700, ['rgba(255,255,255,0.12)', 'rgba(0,0,0,0.07)']);
-      // Vagas de estacionamento na frente do prédio
-      c.strokeStyle = 'rgba(244,241,230,0.85)'; c.lineWidth = 3;
-      for (let i = 0; i <= 3; i++) { c.beginPath(); c.moveTo((x + 0.4 + i * 1.6) * S, (z + h - 2.4) * S); c.lineTo((x + 0.4 + i * 1.6) * S, (z + h - 0.3) * S); c.stroke(); }
-    } else {
-      const [base, line] = YARD[lot.type] || ['#e0d9cb', 'rgba(120,105,80,0.16)'];
-      tiles(x, z, w, h, base, line, 1);
-      mcell(x, z, w, h, M_PAVE);
-      speckle(x, z, w, h, Math.round(w * h * 4), ['rgba(255,255,255,0.16)', 'rgba(60,60,60,0.08)']);
-      // Faixa de boas-vindas na frente da porta
-      const s = lot.shell;
-      if (s) {
-        const d = s.doors[0];
-        const n = d.cells.length;
-        if (lot.face === 'S') cell(d.cells[0], s.z1 + 1, n, z + h - (s.z1 + 1), 'rgba(255,255,255,0.22)');
-        else if (lot.face === 'N') cell(d.cells[0], z, n, s.z0 - z, 'rgba(255,255,255,0.22)');
-      }
+  // ── Base: uma cor por célula; o tom varia com ruído suave (sem mosaico) e as bordas são suavizadas
+  const bv = document.createElement('canvas');
+  bv.width = W * S; bv.height = H * S;
+  const b = bv.getContext('2d');
+  const bcell = (x, z, color) => { b.fillStyle = color; b.fillRect(x * S, z * S, S, S); };
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
+    const i = x + z * W, s = SURFACES[i];
+    if (s === SURF.water) { bcell(x, z, rgb(seabed(SD[i]), 0.97 + hash2(x, z) * 0.06)); continue; }
+    let col = BASE[Object.keys(SURF)[s]] || BASE.plaza;
+    if (s === SURF.plaza || s === SURF.grass || s === SURF.sand) {
+      const lot = findLotAt(x + 0.5, z + 0.5);
+      if (lot && s === SURF.plaza && YARD[lot.type]) col = YARD[lot.type];
+    }
+    const n = 0.6 * vnoise(x * 0.19, z * 0.19) + 0.4 * vnoise(x * 0.06 + 31, z * 0.06 + 17);
+    const k = NATURAL[Object.keys(SURF)[s]] ? 0.9 + n * 0.17 : 0.97 + n * 0.05;
+    bcell(x, z, rgb(col, k));
+    mcell(x, z, 1, 1, s === SURF.asphalt ? M_ASPH : s === SURF.grass || s === SURF.yard ? M_GRASS : (s === SURF.sidewalk || s === SURF.plaza || s === SURF.path || s === SURF.deck || s === SURF.court) ? M_PAVE : '#000');
+  }
+  c.fillStyle = '#18607f'; c.fillRect(0, 0, cv.width, cv.height);
+  try { c.filter = 'blur(2.2px)'; } catch { /* navegador sem suporte: sem suavização */ }
+  c.drawImage(bv, 0, 0);
+  c.filter = 'none';
+
+  // ── Areia: grãos, e faixa molhada perto da água
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
+    const i = x + z * W;
+    if (SURFACES[i] === SURF.sand && SD[i] < 1.6) {
+      c.fillStyle = `rgba(120,96,50,${0.1 + (1.6 - SD[i]) * 0.07})`;
+      c.fillRect(x * S, z * S, S, S);
     }
   }
-
-  // Ruas
-  const sidewalk = '#d6d0c4', asphalt = '#565b64';
-  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
-    const k = streetKind(x, z);
-    if (!k) continue;
-    c.fillStyle = k === 1 ? sidewalk : asphalt;
-    c.fillRect(x * S, z * S, S, S);
-    m.fillStyle = k === 1 ? M_PAVE : M_ASPH;
-    m.fillRect(x * SM, z * SM, SM, SM);
+  for (let i = 0; i < 260000; i++) {
+    const x = Math.floor(R(0, W)), z = Math.floor(R(0, H)), s = SURFACES[x + z * W];
+    if (s === SURF.sand) { c.fillStyle = rnd() < 0.5 ? 'rgba(255,250,225,0.5)' : 'rgba(150,120,70,0.22)'; c.fillRect(x * S + R(0, S - 2), z * S + R(0, S - 2), 2, 2); }
+    else if (s === SURF.grass) { c.fillStyle = ['#86cf74', '#73bd63', '#8ad47a', '#6fb85f'][Math.floor(rnd() * 4)]; c.fillRect(x * S + R(0, S - 2), z * S + R(0, S - 2), 2, 2); }
+    else if (s === SURF.asphalt) { c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.12)'; c.fillRect(x * S + R(0, S - 2), z * S + R(0, S - 2), 2, 2); }
   }
-  // Juntas da calçada, granulado do asfalto e meio-fio
+  // Manchas suaves na grama
+  for (let i = 0; i < 2600; i++) {
+    const x = Math.floor(R(0, W)), z = Math.floor(R(0, H));
+    if (SURFACES[x + z * W] !== SURF.grass) continue;
+    c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,70,0,0.06)';
+    c.beginPath(); c.ellipse(x * S, z * S, R(10, 34), R(6, 20), R(0, 3), 0, 7); c.fill();
+  }
+
+  // ── Calçadas: juntas; asfalto: meio-fio
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
-    const k = streetKind(x, z);
-    if (k === 1) {
-      c.strokeStyle = 'rgba(90,80,60,0.2)'; c.lineWidth = 1;
+    const s = surf(x, z);
+    if (s === SURF.sidewalk) {
+      c.strokeStyle = 'rgba(90,80,60,0.22)'; c.lineWidth = 1;
       c.strokeRect(x * S + 0.5, z * S + 0.5, S - 1, S - 1);
-      for (let i = 0; i < 3; i++) { c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.05)'; c.fillRect(x * S + R(0, S - 2), z * S + R(0, S - 2), 2, 2); }
-    } else if (k === 2) {
-      for (let i = 0; i < 5; i++) {
-        c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
-        c.fillRect(x * S + R(0, S - 2), z * S + R(0, S - 2), 2, 2);
-      }
+    } else if (s === SURF.asphalt) {
       c.fillStyle = '#3d4148';
-      const e = Math.max(2, Math.round(3 * U));
-      if (streetKind(x - 1, z) === 1) c.fillRect(x * S, z * S, e, S);
-      if (streetKind(x + 1, z) === 1) c.fillRect((x + 1) * S - e, z * S, e, S);
-      if (streetKind(x, z - 1) === 1) c.fillRect(x * S, z * S, S, e);
-      if (streetKind(x, z + 1) === 1) c.fillRect(x * S, (z + 1) * S - e, S, e);
+      if (isWalk(x - 1, z)) c.fillRect(x * S, z * S, 2, S);
+      if (isWalk(x + 1, z)) c.fillRect((x + 1) * S - 2, z * S, 2, S);
+      if (isWalk(x, z - 1)) c.fillRect(x * S, z * S, S, 2);
+      if (isWalk(x, z + 1)) c.fillRect(x * S, (z + 1) * S - 2, S, 2);
+    } else if (s === SURF.plaza) {
+      c.strokeStyle = 'rgba(110,95,70,0.16)'; c.lineWidth = 1;
+      c.strokeRect(x * S + 0.5, z * S + 0.5, S - 1, S - 1);
+    } else if (s === SURF.deck) {
+      c.fillStyle = 'rgba(70,40,15,0.35)';
+      for (let k = 1; k < 4; k++) c.fillRect(x * S, z * S + k * (S / 4), S, 1);
+    } else if (s === SURF.court) {
+      c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 1.5;
+      if (surf(x - 1, z) !== SURF.court) { c.beginPath(); c.moveTo(x * S + 2, z * S); c.lineTo(x * S + 2, (z + 1) * S); c.stroke(); }
+      if (surf(x + 1, z) !== SURF.court) { c.beginPath(); c.moveTo((x + 1) * S - 2, z * S); c.lineTo((x + 1) * S - 2, (z + 1) * S); c.stroke(); }
+      if (surf(x, z - 1) !== SURF.court) { c.beginPath(); c.moveTo(x * S, z * S + 2); c.lineTo((x + 1) * S, z * S + 2); c.stroke(); }
+      if (surf(x, z + 1) !== SURF.court) { c.beginPath(); c.moveTo(x * S, (z + 1) * S - 2); c.lineTo((x + 1) * S, (z + 1) * S - 2); c.stroke(); }
     }
   }
-  // Faixas centrais
-  c.strokeStyle = '#f3e6b3'; c.lineWidth = Math.max(2, 3 * U); c.setLineDash([14 * U, 12 * U]);
-  for (const sx of STREETS_V) {
-    for (let z = 0; z < H; z++) {
-      if (STREETS_H.some((sz) => z >= sz && z < sz + STREET_W)) continue;
-      c.beginPath(); c.moveTo((sx + 2.5) * S, z * S); c.lineTo((sx + 2.5) * S, (z + 1) * S); c.stroke();
-    }
-  }
-  for (const sz of STREETS_H) {
-    for (let x = 0; x < W; x++) {
-      if (STREETS_V.some((sx) => x >= sx && x < sx + STREET_W)) continue;
-      c.beginPath(); c.moveTo(x * S, (sz + 2.5) * S); c.lineTo((x + 1) * S, (sz + 2.5) * S); c.stroke();
+
+  // ── Ruas: faixas centrais e de pedestres
+  c.strokeStyle = '#f3e6b3'; c.lineWidth = 2; c.setLineDash([8, 8]);
+  const verts = ROADS.filter((r) => r.kind !== 'path' && r.kind !== 'promenade' && r.h > r.w);
+  const horzs = ROADS.filter((r) => r.kind !== 'path' && r.kind !== 'promenade' && r.w > r.h);
+  for (const r of ROADS) {
+    if (r.kind === 'path' || r.kind === 'promenade') continue;
+    if (r.w > r.h) {
+      for (let x = r.x; x < r.x + r.w; x++) {
+        if (!isAsph(x, r.z + Math.floor(r.h / 2)) || verts.some((v) => x >= v.x && x < v.x + v.w && r.z < v.z + v.h && r.z + r.h > v.z)) continue;
+        c.beginPath(); c.moveTo(x * S, (r.z + r.h / 2) * S); c.lineTo((x + 1) * S, (r.z + r.h / 2) * S); c.stroke();
+      }
+    } else {
+      for (let z = r.z; z < r.z + r.h; z++) {
+        if (!isAsph(r.x + Math.floor(r.w / 2), z) || horzs.some((h) => z >= h.z && z < h.z + h.h && r.x < h.x + h.w && r.x + r.w > h.x)) continue;
+        c.beginPath(); c.moveTo((r.x + r.w / 2) * S, z * S); c.lineTo((r.x + r.w / 2) * S, (z + 1) * S); c.stroke();
+      }
     }
   }
   c.setLineDash([]);
-  // Faixas de pedestres nos cruzamentos
-  c.fillStyle = '#f4f1e6';
-  const step = S / 2, stripe = S / 3;
-  for (const sx of STREETS_V) for (const sz of STREETS_H) {
-    for (let i = 0; i < 6; i++) {
-      const o = i * step + 2;
-      c.fillRect(sx * S + 2, (sz + 1) * S + o, S - 4, stripe);             // atravessa a rua horizontal
-      c.fillRect((sx + 4) * S + 2, (sz + 1) * S + o, S - 4, stripe);
-      c.fillRect((sx + 1) * S + o, sz * S + 2, stripe, S - 4);             // atravessa a rua vertical
-      c.fillRect((sx + 1) * S + o, (sz + 4) * S + 2, stripe, S - 4);
+  const zebra = (x, z, w, h, horizontal) => {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (!isAsph(x + i, z + j)) return;
+    c.fillStyle = '#f4f1e6';
+    if (horizontal) for (let i = 0; i < h * 2; i++) c.fillRect(x * S + 1, z * S + i * (S / 2) + 2, w * S - 2, S / 2 - 5);
+    else for (let i = 0; i < w * 2; i++) c.fillRect(x * S + i * (S / 2) + 2, z * S + 1, S / 2 - 5, h * S - 2);
+  };
+  for (const v of verts) for (const h of horzs) {
+    if (v.island !== h.island || v.x >= h.x + h.w || h.x >= v.x + v.w || v.z >= h.z + h.h || h.z >= v.z + v.h) continue;
+    zebra(v.x - 1, h.z, 1, h.h, true); zebra(v.x + v.w, h.z, 1, h.h, true);
+    zebra(v.x, h.z - 1, v.w, 1, false); zebra(v.x, h.z + h.h, v.w, 1, false);
+  }
+
+  // ── Calçadão: ondas preto e branco
+  for (const r of ROADS) {
+    if (r.kind !== 'promenade') continue;
+    c.save();
+    c.beginPath(); c.rect(r.x * S, r.z * S, r.w * S, r.h * S); c.clip();
+    c.fillStyle = '#ece7db'; c.fillRect(r.x * S, r.z * S, r.w * S, r.h * S);
+    c.strokeStyle = '#b3ab9b'; c.lineWidth = 4;
+    for (let k = -1; k < r.h * S / 16 + 1; k++) {
+      c.beginPath();
+      for (let px = 0; px <= r.w * S; px += 4) {
+        const y = r.z * S + k * 16 + 8 + Math.sin((r.x * S + px) * 0.075) * 5;
+        if (px) c.lineTo(r.x * S + px, y); else c.moveTo(r.x * S + px, y);
+      }
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  // ── Lotes: caminhos, canteiros e flores
+  for (const lot of LOTS) {
+    const { x, z, w, h } = lot;
+    if (lot.type === 'house') {
+      const s = lot.shell, sandy = lot.yard === 'sand';
+      const dx = s.doors[0].cells[0];
+      const z0 = lot.face === 'S' ? s.z1 + 1 : z, z1 = lot.face === 'S' ? z + h - 1 : s.z0 - 1;
+      for (let pz = z0; pz <= z1; pz++) {
+        cell(dx, pz, 1, 1, sandy ? '#b98a56' : '#cdbf9f');
+        mcell(dx, pz, 1, 1, M_PAVE);
+        for (let j = 0; j < 2; j++) {
+          c.fillStyle = sandy ? (j % 2 ? '#c79b68' : '#b38350') : (j % 2 ? '#e3d7bd' : '#d8caa9');
+          c.fillRect(dx * S + (sandy ? 0 : 2), pz * S + j * (S / 2) + (sandy ? 0 : 1), S - (sandy ? 0 : 4), S / 2 - (sandy ? 1 : 2));
+        }
+      }
+      if (!sandy) {
+        // Canteiro na frente da casa
+        const bz = lot.face === 'S' ? (s.z1 + 1) * S : s.z0 * S - 6;
+        c.fillStyle = '#6b4a34';
+        c.fillRect(s.x0 * S, bz, (s.x1 - s.x0 + 1) * S, 6);
+        for (let i = 0; i < 70; i++) {
+          c.fillStyle = '#' + FLOWERS[Math.floor(rnd() * FLOWERS.length)].toString(16).padStart(6, '0');
+          c.fillRect(R(s.x0 * S, (s.x1 + 1) * S), bz + R(1, 4), 2, 2);
+        }
+        for (let i = 0; i < 40; i++) { c.fillStyle = '#4fae5a'; c.fillRect(R(s.x0 * S, (s.x1 + 1) * S), bz + R(1, 4), 2, 2); }
+      }
+      // Flores espalhadas pelo jardim (poucas e pequenas)
+      for (let i = 0; i < 16; i++) {
+        const fx = x + R(0.3, w - 0.3), fz = z + R(0.3, h - 0.3);
+        const inside = fx > s.x0 && fx < s.x1 + 1 && fz > s.z0 && fz < s.z1 + 1;
+        if (inside || SURFACES[Math.floor(fx) + Math.floor(fz) * W] === SURF.plaza) continue;
+        c.fillStyle = '#' + FLOWERS[Math.floor(rnd() * FLOWERS.length)].toString(16).padStart(6, '0');
+        c.fillRect(fx * S, fz * S, 2, 2); c.fillRect(fx * S + 2, fz * S + 2, 1, 1);
+      }
+    } else if (lot.type === 'park') {
+      const n = Math.round((lot.w * lot.h) / 16);
+      for (let i = 0; i < n; i++) {
+        const fx = x + R(0.3, w - 0.3), fz = z + R(0.3, h - 0.3);
+        if (SURFACES[Math.floor(fx) + Math.floor(fz) * W] !== SURF.grass) continue;
+        c.fillStyle = '#' + FLOWERS[Math.floor(rnd() * FLOWERS.length)].toString(16).padStart(6, '0');
+        c.fillRect(fx * S, fz * S, 2, 2); c.fillRect(fx * S + 2, fz * S + 2, 1, 1);
+      }
+    } else if (lot.shell && lot.shell.doors.length && !lot.decor) {
+      // Faixa de boas-vindas na frente da porta
+      const s = lot.shell, d = s.doors[0], n = d.cells.length;
+      if (lot.face === 'S') cell(d.cells[0], s.z1 + 1, n, Math.max(0, z + h - (s.z1 + 1)), 'rgba(255,255,255,0.25)');
+      else if (lot.face === 'N') cell(d.cells[0], z, n, Math.max(0, s.z0 - z), 'rgba(255,255,255,0.25)');
     }
   }
 
-  return { cv, c, mv };
+  return { cv, mv };
+}
+
+/** Textura com a distância à costa (0.5 = linha da praia) para a espuma e a profundidade do mar. */
+function shoreTexture() {
+  const data = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) data[i] = Math.max(0, Math.min(255, Math.round((SD[i] + 8) / 16 * 255)));
+  const t = new THREE.DataTexture(data, W, H, THREE.RedFormat, THREE.UnsignedByteType);
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Malha do terreno: vértices nos centros das células, altura de heightAt. */
+function terrainGeometry() {
+  const keep = new Uint8Array(W * H);
+  let n = 0;
+  for (let i = 0; i < W * H; i++) if (SD[i] > -9) { keep[i] = 1; n++; }
+  const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+  const idx = new Int32Array(W * H).fill(-1);
+  let v = 0;
+  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
+    const i = x + z * W;
+    if (!keep[i]) continue;
+    idx[i] = v;
+    pos[v * 3] = x + 0.5; pos[v * 3 + 1] = heightAt(x + 0.5, z + 0.5); pos[v * 3 + 2] = z + 0.5;
+    uv[v * 2] = (x + 0.5) / W; uv[v * 2 + 1] = 1 - (z + 0.5) / H;
+    v++;
+  }
+  const index = [];
+  for (let z = 0; z < H - 1; z++) for (let x = 0; x < W - 1; x++) {
+    const a = idx[x + z * W], b = idx[x + 1 + z * W], c = idx[x + (z + 1) * W], d = idx[x + 1 + (z + 1) * W];
+    if (a < 0 || b < 0 || c < 0 || d < 0) continue;
+    index.push(a, c, b, b, c, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 export function buildGround(stage) {
   const group = new THREE.Group();
-  const { cv, c, mv } = paintGround();
+  const { cv, mv } = paintGround();
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = stage.renderer.capabilities.getMaxAnisotropy();
+  tex.anisotropy = Math.min(8, stage.renderer.capabilities.getMaxAnisotropy());
   const mask = new THREE.CanvasTexture(mv);
-  mask.anisotropy = 4;
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(W, H),
-    std({ map: tex, roughness: 0.95 }, { ground: true, mask }),
-  );
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(W / 2, 0, H / 2);
+  mask.anisotropy = 2;
+  const mesh = new THREE.Mesh(terrainGeometry(), std({ map: tex, roughness: 0.95 }, { ground: true, mask }));
   mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
   group.add(mesh);
 
-  // Gramado externo (some na neblina)
-  const outer = new THREE.Mesh(
-    new THREE.PlaneGeometry(1600, 1600),
-    std({ color: 0x6fb860, roughness: 1 }),
+  // Mar: plano translúcido com ondulação, espuma na costa e cor que escurece com a profundidade
+  fx.uShore.value = shoreTexture();
+  const sea = new THREE.Mesh(
+    new THREE.PlaneGeometry(2600, 2600),
+    std({ color: 0xffffff, roughness: 0.1, metalness: 0, transparent: true, depthWrite: false }, { water: true }),
   );
-  outer.rotation.x = -Math.PI / 2;
-  outer.position.set(W / 2, -0.06, H / 2);
-  group.add(outer);
+  sea.rotation.x = -Math.PI / 2;
+  sea.position.set(W / 2, SEA_LEVEL, H / 2);
+  sea.renderOrder = -5;
+  sea.frustumCulled = false;
+  group.add(sea);
 
   const rnd = lcg(777);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
   const up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
   const greens = [0x4fae5a, 0x5cbd66, 0x46a053, 0x6cc872, 0x3f9a58];
   const leafMat = std({ color: 0xffffff, roughness: 0.9, flatShading: true }, { wind: true });
-  const isGrass = (x, z) => {
-    const px = Math.floor(x * S), pz = Math.floor(z * S);
-    if (px < 0 || pz < 0 || px >= cv.width || pz >= cv.height) return true;
-    const d = c.getImageData(px, pz, 1, 1).data;
-    return d[1] > d[0] + 12 && d[1] > d[2] + 12;
-  };
 
-  // Árvores ao redor do mapa (instanciadas)
-  const spots = [];
-  const add = (x, z) => { if (Math.hypot(x - W / 2, z - H / 2) > 0) spots.push([x, z]); };
-  for (let i = 0; i < 330; i++) {
-    const side = Math.floor(rnd() * 4);
-    const d = 1.5 + rnd() * 26;
-    const along = rnd();
-    if (side === 0) add(along * W, -d);
-    else if (side === 1) add(along * W, H + d);
-    else if (side === 2) add(-d, along * H);
-    else add(W + d, along * H);
-  }
-  // Evita árvores no meio das ruas que continuam para fora
-  const filtered = spots.filter(([x, z]) => {
-    const inV = STREETS_V.some((sx) => x > sx - 0.5 && x < sx + STREET_W + 0.5);
-    const inH = STREETS_H.some((sz) => z > sz - 0.5 && z < sz + STREET_W + 0.5);
-    return !(inV || inH);
-  });
-  const n = filtered.length;
-  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 1.4, 6);
-  trunkGeo.translate(0, 0.7, 0);
-  const trunks = new THREE.InstancedMesh(trunkGeo, std({ color: 0x8a5a3c, roughness: 0.95, flatShading: true }), n);
-  const leaves = new THREE.InstancedMesh(icoGeo(1, 1), leafMat, n * 3);
-  filtered.forEach(([x, z], i) => {
-    const s = 0.85 + rnd() * 0.7;
-    q.setFromAxisAngle(up, rnd() * 6.28);
-    m.compose(v.set(x, 0, z), q, sc.set(s, s, s));
-    trunks.setMatrixAt(i, m);
-    m.compose(v.set(x, 2.0 * s, z), q, sc.set(s, s * 1.05, s));
-    leaves.setMatrixAt(i, m);
-    m.compose(v.set(x + 0.45 * s, 2.7 * s, z - 0.25 * s), q, sc.set(s * 0.62, s * 0.62, s * 0.62));
-    leaves.setMatrixAt(i + n, m);
-    m.compose(v.set(x - 0.4 * s, 2.55 * s, z + 0.3 * s), q, sc.set(s * 0.55, s * 0.55, s * 0.55));
-    leaves.setMatrixAt(i + n * 2, m);
-    col.setHex(greens[Math.floor(rnd() * greens.length)]);
-    leaves.setColorAt(i, col);
-    leaves.setColorAt(i + n, col.clone().offsetHSL(0, 0, 0.04));
-    leaves.setColorAt(i + n * 2, col.clone().offsetHSL(0, 0, -0.03));
-  });
-  leaves.castShadow = true;
-  trunks.castShadow = true;
-  leaves.instanceMatrix.needsUpdate = true;
-  group.add(trunks, leaves);
-
-  // Arbustos nos cantos dos jardins e do parque
+  // Arbustos nos cantos dos jardins e dos parques
   const bushes = [];
   for (const lot of LOTS) {
     if (lot.type === 'house') {
       const fz = lot.face === 'S' ? lot.z + lot.h - 0.5 : lot.z + 0.5;
       const bz = lot.face === 'S' ? lot.z + 0.5 : lot.z + lot.h - 0.5;
-      bushes.push([lot.x + 0.5, fz, 0.5], [lot.x + lot.w - 0.5, fz, 0.5], [lot.x + 0.45, bz, 0.42], [lot.x + lot.w - 0.45, bz, 0.42]);
+      if (lot.yard !== 'sand') bushes.push([lot.x + 0.5, fz, 0.5], [lot.x + lot.w - 0.5, fz, 0.5]);
+      bushes.push([lot.x + 0.45, bz, 0.42], [lot.x + lot.w - 0.45, bz, 0.42]);
     } else if (lot.type === 'park') {
-      const cx = lot.x + lot.w / 2;
-      for (const off of [-13, -10, -7, -4.2, -1.7, 1.7, 4.2, 7, 10, 13]) {
-        bushes.push([cx + off, lot.z + 0.5, 0.55]);
-        bushes.push([cx + off, lot.z + lot.h - 0.5, 0.55]);
+      for (let bx = lot.x + 1.5; bx < lot.x + lot.w - 1; bx += 3.2) {
+        bushes.push([bx, lot.z + 0.5, 0.55]);
+        bushes.push([bx, lot.z + lot.h - 0.5, 0.55]);
       }
     }
   }
@@ -344,26 +347,6 @@ export function buildGround(stage) {
   bushMesh.receiveShadow = true;
   bushMesh.instanceMatrix.needsUpdate = true;
   group.add(bushMesh);
-
-  // Flores espalhadas na grama do parque
-  const park = LOTS.find((l) => l.type === 'park');
-  if (park) {
-    const fl = [];
-    for (let i = 0; i < 2400 && fl.length < 260; i++) {
-      const x = park.x + 0.3 + rnd() * (park.w - 0.6), z = park.z + 0.3 + rnd() * (park.h - 0.6);
-      if (isGrass(x, z)) fl.push([x, z]);
-    }
-    const fm = new THREE.InstancedMesh(icoGeo(1, 0), std({ color: 0xffffff, roughness: 0.8, flatShading: true }), fl.length);
-    fl.forEach(([x, z], i) => {
-      const s = 0.07 + rnd() * 0.06;
-      q.setFromAxisAngle(up, rnd() * 6.28);
-      m.compose(v.set(x, s * 0.9, z), q, sc.set(s, s * 0.8, s));
-      fm.setMatrixAt(i, m);
-      fm.setColorAt(i, col.setHex(FLOWERS[Math.floor(rnd() * FLOWERS.length)]));
-    });
-    fm.instanceMatrix.needsUpdate = true;
-    group.add(fm);
-  }
 
   // Caixas de correio na frente das casas
   const boxes = new THREE.Group();

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mat, metal, add, rbox, box, cyl, sph, cone, tor, mergeStatic } from './render/geo.js';
 import { angleLerp } from './util.js';
-import { LOT_BY_ID } from '/shared/world.js';
+import { LOT_BY_ID, heightAt } from '/shared/world.js';
 
 const DOG_COLORS = [
   { fur: 0xc98a4b, dark: 0x8d5a2b, light: 0xf3d9b1 },
@@ -140,7 +140,7 @@ export class Pet {
     const free = this.game.world.pf.nearestFree(x, z, 6);
     this.x = free ? free.x + 0.5 : x; this.z = free ? free.z + 0.5 : z;
     this.path = null;
-    this.root.position.set(this.x, 0, this.z);
+    this.root.position.set(this.x, heightAt(this.x, this.z), this.z);
   }
 
   _goTo(tx, tz) {
@@ -280,7 +280,7 @@ export class Pet {
     this.tail.rotation.y = Math.sin(this.t * wag) * (wag ? 0.55 : 0);
     this.eyes.scale.y += ((state === 'sleep' ? 0.12 : 1) - this.eyes.scale.y) * k;
     this.yaw = angleLerp(this.yaw, this.targetYaw, k);
-    this.root.position.set(this.x, hop, this.z);
+    this.root.position.set(this.x, hop + heightAt(this.x, this.z), this.z);
     this.root.rotation.y = this.yaw;
   }
 }

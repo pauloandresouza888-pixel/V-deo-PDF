@@ -314,6 +314,95 @@ export const ACTIONS = {
     label: 'Comprar presentes', icon: '🛍️', dur: 0.4, pose: 'use',
     done: (g) => g.ui.openShop(),
   },
+
+  // ───────── Praia, rua e lazer
+  sunbathe: {
+    label: 'Pegar sol', icon: '🏖️', dur: 20, pose: 'sunbathe',
+    can: (g) => (g.weather === 'rain' ? 'Não dá para pegar sol na chuva' : null),
+    begin: (g, a) => { g.audio.play('pop'); fx(g, a, '☀️'); },
+    done: (g) => { need(g, 'fun', 18); need(g, 'energy', 14); },
+  },
+  warmUp: {
+    label: 'Aquecer as mãos', icon: '🔥', dur: 8, pose: 'warm',
+    begin: (g, a) => fx(g, a, '🔥'),
+    done: (g) => { need(g, 'fun', 9); need(g, 'social', 4); },
+  },
+  relax: {
+    label: 'Descansar na rede', icon: '🛌', dur: 20, pose: 'relax',
+    done: (g) => { need(g, 'energy', 18); need(g, 'fun', 10); },
+  },
+  look: {
+    label: 'Observar a paisagem', icon: '👀', dur: 8, pose: 'look',
+    done: (g) => { need(g, 'fun', 9); },
+  },
+  ferry: {
+    label: 'Pegar a balsa', icon: '⛴️', dur: 2.5, pose: 'use', free: true,
+    begin: (g, a) => { g.audio.play('click'); fx(g, a, '⛴️'); },
+    done: (g, a) => {
+      const isl = g.island, order = ['paraiso', 'litoral', 'metropole', 'suburbio'];
+      g.ferryTo(order[(order.indexOf(isl) + 1) % order.length]);
+    },
+  },
+  volleyball: {
+    label: 'Jogar vôlei', icon: '🏐', dur: 12, pose: 'cheer',
+    begin: (g, a) => { g.audio.play('pop'); fx(g, a, '🏐'); a.fxT = 0.5; },
+    tick: (g, a, dt) => {
+      a.fxT -= dt;
+      if (a.fxT > 0) return;
+      a.fxT = 0.7;
+      const p = a.player;
+      g.fx.emoji(p.x + Math.sin(p.yaw) * 0.6, p.z + Math.cos(p.yaw) * 0.6, '🏐', { y: 2.3 + Math.random() * 0.8, dur: 0.9, rise: 0.4 });
+    },
+    done: (g) => { need(g, 'fun', 26); need(g, 'energy', -8); xp(g, 'fitness', 5); },
+  },
+  buyFood: {
+    label: 'Comprar um lanche', icon: '🌭', dur: 3, cost: 7, pose: 'use',
+    begin: (g, a) => { g.audio.play('buy'); fx(g, a, '🌭'); },
+    done: (g) => { need(g, 'hunger', 34); need(g, 'fun', 8); g.state.stats.meals++; },
+  },
+  swing: {
+    label: 'Balançar', icon: '🎠', dur: 12, pose: 'swing',
+    begin: (g, a) => { g.audio.play('pop'); fx(g, a, '🎠'); },
+    done: (g) => { need(g, 'fun', 24); },
+  },
+  slide: {
+    label: 'Escorregar', icon: '🛝', dur: 5, pose: 'slide',
+    begin: (g, a) => { g.audio.play('pop'); fx(g, a, '🛝'); },
+    done: (g) => { need(g, 'fun', 16); },
+  },
+  playSand: {
+    label: 'Brincar na areia', icon: '🏖️', dur: 10, pose: 'playSand',
+    begin: (g, a) => fx(g, a, '🪣'),
+    done: (g) => { need(g, 'fun', 18); xp(g, 'creativity', 4); },
+  },
+  subway: {
+    label: 'Pegar o metrô', icon: '🚇', dur: 2, pose: 'use', cost: 3,
+    begin: (g, a) => { g.audio.play('click'); fx(g, a, '🚇'); },
+    done: (g) => g.subwayTo(),
+  },
+  playPiano: {
+    label: 'Tocar piano', icon: '🎹', dur: 14, pose: 'playKeys',
+    begin: (g, a) => { g.audio.play('pop'); fx(g, a, '🎹'); a.fxT = 0.6; },
+    tick: (g, a, dt) => {
+      a.fxT -= dt;
+      if (a.fxT > 0) return;
+      a.fxT = 0.9;
+      g.fx.emoji(a.player.x, a.player.z, pick(['🎵', '🎶', '🎼']), { y: 1.9, dur: 1.2, rise: 0.7 });
+    },
+    done: (g) => { need(g, 'fun', 26); xp(g, 'creativity', 8); },
+  },
+  dance: {
+    label: 'Dançar', icon: '💃', dur: 10, pose: 'dance',
+    begin: (g, a) => { g.audio.play('pop'); a.fxT = 0.4; },
+    tick: (g, a, dt) => {
+      a.fxT -= dt;
+      if (a.fxT > 0) return;
+      a.fxT = 0.7;
+      const p = a.player;
+      g.fx.emoji(p.x + (Math.random() - 0.5) * 0.9, p.z + (Math.random() - 0.5) * 0.9, pick(['🎶', '🎵', '💃', '🕺']), { y: 1.9, dur: 1.1, rise: 0.6 });
+    },
+    done: (g) => { need(g, 'fun', 24); need(g, 'energy', -5); },
+  },
 };
 
 /** Ações sociais (alvo = outro personagem). */

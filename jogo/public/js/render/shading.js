@@ -13,6 +13,7 @@ export const fx = {
   uCloud: { value: 0.35 },            // intensidade das sombras de nuvens
   uRoof: { value: null },             // máscara de lugares cobertos (W × H)
   uWorld: { value: new THREE.Vector2(1, 1) },
+  uShore: { value: null },              // distância à costa (0.5 = linha da praia), W × H
 };
 
 const VERT_PARS = /* glsl */`
@@ -65,6 +66,9 @@ float fxNoise( vec2 p ) {
   return mix( mix( fxHash( i ), fxHash( i + vec2( 1.0, 0.0 ) ), f.x ),
               mix( fxHash( i + vec2( 0.0, 1.0 ) ), fxHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 }
+#ifdef FX_WATER
+uniform sampler2D uShore;
+#endif
 #ifdef FX_GROUND
 uniform sampler2D uMask;
 // Ondulação de uma gota: devolve a inclinação (x, z) do anel no instante atual.
@@ -140,6 +144,32 @@ float fxIn = 0.0;                     // 1 = do lado de fora (sem teto em cima)
     normal = normalize( ( viewMatrix * vec4( fxN, 0.0 ) ).xyz );
   }
   #endif
+  #ifdef FX_WATER
+  {
+    vec2 wp = vFxW.xz;
+    float sd = ( texture2D( uShore, wp / uWorld ).r - 0.5 ) * 16.0;        // + terra, − mar
+    float deep = smoothstep( 0.0, 7.5, -sd );
+    diffuseColor.rgb = mix( vec3( 0.10, 0.62, 0.62 ), vec3( 0.015, 0.17, 0.36 ), deep );
+    // ondulação: soma de ruídos que se deslocam
+    vec2 q = wp * 0.33;
+    float n1 = fxNoise( q + vec2( uTime * 0.21, uTime * 0.12 ) );
+    float n2 = fxNoise( q * 2.3 - vec2( uTime * 0.16, -uTime * 0.2 ) );
+    float n3 = fxNoise( q * 6.1 + vec2( -uTime * 0.29, uTime * 0.25 ) );
+    vec3 wn = normalize( vec3( ( n1 - 0.5 ) * 0.5 + ( n2 - 0.5 ) * 0.34 + ( n3 - 0.5 ) * 0.16, 1.0, ( n2 - 0.5 ) * 0.5 + ( n1 - 0.5 ) * 0.34 + ( n3 - 0.5 ) * 0.16 ) );
+    float calm = 1.0 - smoothstep( 50.0, 240.0, length( vFxO ) );            // de longe: sem cintilação
+    fxN = normalize( mix( vec3( 0.0, 1.0, 0.0 ), wn, 0.3 + 0.7 * calm ) );
+    // espuma na linha da costa
+    float wv = fxNoise( wp * 0.55 + vec2( uTime * 0.17, 0.0 ) );
+    float band = abs( sd + 0.5 + sin( uTime * 0.8 + wp.x * 0.21 + wp.y * 0.17 ) * 0.32 + wv * 0.7 );
+    float foam = smoothstep( 0.42, 0.0, band ) * ( 0.5 + 0.5 * fxNoise( wp * 3.1 + uTime * 0.35 ) );
+    foam += smoothstep( 0.3, 0.0, abs( sd + 2.7 + wv * 1.3 ) ) * 0.22;        // segunda onda, mais fraca
+    foam = clamp( foam, 0.0, 1.0 );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.95, 0.97, 1.0 ), foam );
+    diffuseColor.a = clamp( mix( 0.3, 0.965, deep ) + foam, 0.0, 1.0 );
+    roughnessFactor = mix( 0.07, 0.55, foam );
+    normal = normalize( ( viewMatrix * vec4( fxN, 0.0 ) ).xyz );
+  }
+  #endif
   // chuva: escurece e deixa a superfície brilhante
   diffuseColor.rgb *= mix( 1.0, mix( 0.88, 0.68, fxUp ), fxWet );
   #ifndef FX_GROUND
@@ -169,7 +199,7 @@ if ( uCloud > 0.001 ) {
 
 /**
  * Aplica os shaders de superfície a um MeshStandardMaterial (idempotente).
- * opts: { wind, ground, wall, mask }
+ * opts: { wind, ground, wall, water, mask }
  */
 const enhanced = new Set();
 let detailOn = true;
@@ -191,6 +221,7 @@ export function enhance(m, opts = {}) {
   if (opts.wind) m.defines = { ...(m.defines || {}), FX_WIND: '' };
   if (opts.ground) m.defines = { ...(m.defines || {}), FX_GROUND: '' };
   if (opts.wall) m.defines = { ...(m.defines || {}), FX_WALL: '' };
+  if (opts.water) m.defines = { ...(m.defines || {}), FX_WATER: '' };
   if (!detailOn) m.defines.FX_NODETAIL = '';
   const mask = opts.mask || null;
   m.onBeforeCompile = (sh) => {

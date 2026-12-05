@@ -1190,6 +1190,337 @@ const BUILDERS = {
     const sm = mat(0xe5e7eb, { transparent: true, opacity: 0.5, roughness: 1 });
     for (const [x, y, z, r] of [[0.1, 4.45, 0, 0.28], [0.32, 4.95, 0.1, 0.36], [0.6, 5.55, 0.2, 0.44]]) ico(g, r, sm, x, y, z, 1, 0.8, 1, 1).castShadow = false;
   },
+
+  // ───────── Praia, rua e lazer
+  palmTree(g, v) {
+    const trunk = mat(0x9a7b54, { roughness: 0.95 }), ringM = mat(0x7d6242, { roughness: 0.95 });
+    const leafA = leafy(0x3fa35a), leafB = leafy(0x2f8a4a);
+    const seg = 7, H = 4.6;
+    let px = 0, py = 0;
+    for (let i = 0; i < seg; i++) {
+      const t0 = i / seg, t1 = (i + 1) / seg;
+      const x0 = 0.55 * t0 * t0, x1 = 0.55 * t1 * t1, y1 = H * t1;
+      const len = Math.hypot(x1 - x0, y1 - py);
+      const c = cyl(g, 0.17 - 0.07 * t1, 0.19 - 0.07 * t0, len * 1.05, trunk, (x0 + x1) / 2, (py + y1) / 2, 0, 8);
+      c.rotation.z = -Math.atan2(x1 - x0, y1 - py);
+      ring(g, 0.185 - 0.07 * t1, 0.02, ringM, x1, y1, 0);
+      py = y1; px = x1;
+    }
+    const crown = new THREE.Group();
+    crown.position.set(px, py, 0);
+    g.add(crown);
+    const n = 9;
+    for (let i = 0; i < n; i++) {
+      const f = new THREE.Group();
+      f.rotation.y = i * (Math.PI * 2 / n) + (v % 3) * 0.3;
+      crown.add(f);
+      const a = box(f, 0.5, 0.035, 0.9, i % 2 ? leafA : leafB, 0, 0.12, 0.45); a.rotation.x = -0.3;
+      const b = box(f, 0.42, 0.03, 0.9, i % 2 ? leafB : leafA, 0, 0.2, 1.25); b.rotation.x = 0.12;
+      const c = box(f, 0.26, 0.025, 0.9, i % 2 ? leafA : leafB, 0, -0.115, 2.06); c.rotation.x = 0.62;
+    }
+    for (let i = 0; i < 3; i++) { const a = i * 2.1 + 0.4; sph(g, 0.11, mat(0x6b4a2f, { roughness: 0.8 }), px + Math.cos(a) * 0.16, py - 0.14, Math.sin(a) * 0.16, 1, 1, 1, true); }
+  },
+
+  sunLounger(g, v) {
+    const fr = wood(0xf3ead8), acc = ACCENTS[v % 8];
+    for (const [lx, lz] of [[-0.3, -0.8], [0.3, -0.8], [-0.3, 0.8], [0.3, 0.8]]) rbox(g, 0.07, 0.26, 0.07, fr, lx, 0.13, lz, 0.015);
+    rbox(g, 0.72, 0.07, 1.86, fr, 0, 0.29, 0, 0.02);
+    rbox(g, 0.66, 0.07, 1.2, fabric(0xfdfdfb), 0, 0.36, 0.3, 0.03);
+    const back = rbox(g, 0.66, 0.07, 0.72, fabric(0xfdfdfb), 0, 0.52, -0.62, 0.03);
+    back.rotation.x = 0.62;
+    rbox(g, 0.5, 0.02, 0.9, fabric(acc), 0, 0.405, 0.35, 0.01);
+    rbox(g, 0.4, 0.1, 0.22, fabric(tint(acc, 0.25)), 0, 0.6, -0.74, 0.04).rotation.x = 0.62;
+  },
+
+  parasol(g, v) {
+    const pole = mat(0xf3f3f3, { roughness: 0.5 }), c1 = fabric(ACCENTS[v % 8]), c2 = fabric(0xfdfdfb);
+    cyl(g, 0.2, 0.24, 0.08, mat(0x6b7280, { roughness: 0.7 }), 0, 0.04, 0, 12);
+    cyl(g, 0.025, 0.025, 2.3, pole, 0, 1.15, 0, 8);
+    cone(g, 1.3, 0.46, c1, 0, 2.2, 0, 8);
+    cone(g, 0.6, 0.26, c2, 0, 2.37, 0, 8);
+    cyl(g, 1.3, 1.3, 0.06, c2, 0, 1.97, 0, 8);
+    sph(g, 0.05, pole, 0, 2.52, 0, 1, 1, 1, true);
+  },
+
+  tikiTorch(g) {
+    const bamboo = mat(0xc9a66b, { roughness: 0.8 });
+    cyl(g, 0.035, 0.045, 1.7, bamboo, 0, 0.85, 0, 8);
+    for (const y of [0.35, 0.8, 1.25]) ring(g, 0.05, 0.012, mat(0x8d6e63, { roughness: 0.8 }), 0, y, 0);
+    cyl(g, 0.12, 0.06, 0.16, mat(0x5a4a3f, { roughness: 0.8 }), 0, 1.76, 0, 10);
+    cone(g, 0.085, 0.3, glowMat(0xff9a3c, 1.0, 2.6), 0, 1.99, 0, 8).castShadow = false;
+    const h = halo(1.8); h.position.set(0, 2.0, 0); g.add(h);
+  },
+
+  campfire(g) {
+    const st = mat(0x8d8f94, { roughness: 0.95, flatShading: true });
+    for (let i = 0; i < 9; i++) { const a = i * Math.PI * 2 / 9; ico(g, 0.13, st, Math.cos(a) * 0.42, 0.07, Math.sin(a) * 0.42, 1, 0.8, 1); }
+    for (let i = 0; i < 4; i++) { const l = cyl(g, 0.05, 0.06, 0.7, wood(0x6b4a2f), 0, 0.14, 0, 7); l.rotation.z = Math.PI / 2 - 0.25; l.rotation.y = i * Math.PI / 4; }
+    cyl(g, 0.4, 0.44, 0.04, mat(0x2b2622, { roughness: 1 }), 0, 0.02, 0, 14);
+    cone(g, 0.2, 0.6, glowMat(0xff8a2a, 1.1, 2.8), 0, 0.42, 0, 7).castShadow = false;
+    cone(g, 0.12, 0.42, glowMat(0xffd166, 1.2, 3.0), 0.05, 0.36, 0.04, 6).castShadow = false;
+    const h = halo(2.6); h.position.set(0, 0.6, 0); g.add(h);
+    const p = lightPool(1.6); p.position.y = 0.03; g.add(p);
+  },
+
+  hammock(g, v) {
+    const w = wood(WOOD_D), cl = fabric(ACCENTS[v % 8]), rope = mat(0xe8dcc0, { roughness: 0.9 });
+    for (const sx of [-0.94, 0.94]) { cyl(g, 0.05, 0.06, 1.7, w, sx, 0.85, 0, 8); sph(g, 0.07, w, sx, 1.72, 0, 1, 1, 1, true); }
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, x = -0.74 + t * 1.48;
+      const y = 0.62 + 0.62 * (2 * t - 1) ** 2;
+      const sgm = rbox(g, 1.48 / n + 0.03, 0.04, 0.62, cl, x, y, 0, 0.015);
+      sgm.rotation.z = Math.atan(0.62 * 4 * (2 * t - 1) / 1.48);
+    }
+    for (const sx of [-1, 1]) for (const sz of [-0.28, 0.28]) {
+      const r = cyl(g, 0.008, 0.008, 0.36, rope, sx * 0.82, 1.36, sz * 0.5, 5);
+      r.rotation.z = sx * 0.9;
+    }
+  },
+
+  lifeguardTower(g) {
+    const w = wood(0xf3ead8), red = mat(0xe63946, { roughness: 0.6 }), wh = mat(0xfdfdfb, { roughness: 0.6 });
+    for (const [lx, lz] of [[-0.75, -0.75], [0.75, -0.75], [-0.75, 0.75], [0.75, 0.75]]) {
+      const leg = rbox(g, 0.1, 2.3, 0.1, w, lx, 1.15, lz, 0.02);
+      leg.rotation.z = -lx * 0.08; leg.rotation.x = lz * 0.08;
+    }
+    rbox(g, 1.9, 0.1, 1.9, w, 0, 2.3, 0, 0.02);
+    rbox(g, 1.5, 0.9, 1.3, wh, 0, 2.8, -0.15, 0.03);
+    rbox(g, 1.56, 0.14, 1.36, red, 0, 3.3, -0.15, 0.03);
+    box(g, 1.2, 0.5, 0.04, mat(0x2d3748, { roughness: 0.3, metalness: 0.3 }), 0, 2.95, 0.51);
+    const roof = rbox(g, 1.9, 0.08, 1.9, red, 0, 3.58, -0.05, 0.02);
+    roof.rotation.x = -0.12;
+    for (const sx of [-0.92, 0.92]) {
+      rbox(g, 0.05, 0.05, 1.8, w, sx, 3.05, 0, 0.01);
+      for (const z of [-0.8, 0, 0.8]) rbox(g, 0.05, 0.7, 0.05, w, sx, 2.7, z, 0.01);
+    }
+    for (const sx of [-0.25, 0.25]) rbox(g, 0.05, 2.4, 0.05, w, sx, 1.2, 0.98, 0.01);
+    for (let i = 0; i < 7; i++) rbox(g, 0.5, 0.04, 0.05, w, 0, 0.3 + i * 0.3, 0.98, 0.01);
+    cyl(g, 0.02, 0.02, 1.5, w, 0.8, 4.3, -0.8, 6);
+    box(g, 0.5, 0.3, 0.02, red, 0.54, 4.85, -0.8);
+    const buoy = tor(g, 0.16, 0.05, mat(0xff7b00, { roughness: 0.5 }), -0.5, 2.85, 0.53);
+    buoy.castShadow = false;
+  },
+
+  boat(g, v) {
+    const hull = gloss([0xfdfdfb, 0x2a9d8f, 0xe76f51, 0x1d6f8a][v % 4], { roughness: 0.45, side: THREE.DoubleSide });
+    const hw = wood(0xb07d4f), dk = wood(0xd2a679);
+    const h = lathe(g, [[0, -0.38], [0.45, -0.34], [0.78, -0.05], [0.86, 0.3], [0.8, 0.3], [0.72, -0.02], [0.4, -0.26], [0, -0.3]], hull, 0, 0, 0, 14);
+    h.scale.set(0.95, 1, 1.7);
+    rbox(g, 1.2, 0.05, 2.1, dk, 0, -0.02, 0, 0.02);
+    rbox(g, 1.38, 0.06, 0.3, hw, 0, 0.2, -0.5, 0.02);
+    rbox(g, 1.2, 0.06, 0.3, hw, 0, 0.2, 0.45, 0.02);
+    rbox(g, 0.22, 0.5, 0.3, mat(0x2d3748, { roughness: 0.5 }), 0, 0.42, -1.5, 0.04);
+    cyl(g, 0.03, 0.03, 0.5, dark(), 0, 0.05, -1.55, 6);
+    for (const sx of [-0.36, 0.36]) rod(g, 0.02, 1.6, hw, sx, 0.28, 0, 'z');
+  },
+
+  ferry(g) {
+    const white = gloss(0xfdfdfb, { roughness: 0.5, side: THREE.DoubleSide }), navy = gloss(0x1d3557, { roughness: 0.5, side: THREE.DoubleSide });
+    const red = gloss(0xe63946, { roughness: 0.5 }), dk = mat(0x2d3748, { roughness: 0.3, metalness: 0.4 });
+    const h = lathe(g, [[0, -0.6], [0.9, -0.55], [1.35, -0.1], [1.45, 0.42], [1.38, 0.42], [1.28, -0.05], [0.85, -0.45], [0, -0.5]], white, 0, 0, 0, 18);
+    h.scale.set(1, 1, 1.7);
+    const band = lathe(g, [[0, -0.62], [0.92, -0.57], [1.37, -0.1], [1.41, 0.02]], navy, 0, 0, 0, 18);
+    band.scale.set(1, 1, 1.7);
+    const deck = cyl(g, 1.36, 1.36, 0.08, wood(0xd2a679), 0, 0.3, 0, 22);
+    deck.scale.set(1, 1, 1.68);
+    rbox(g, 1.7, 1.15, 2.0, white, 0, 0.92, -0.3, 0.06);
+    rbox(g, 1.74, 0.4, 1.7, dk, 0, 1.12, -0.3, 0.03);
+    rbox(g, 1.9, 0.08, 2.2, navy, 0, 1.54, -0.3, 0.03);
+    rbox(g, 1.0, 0.7, 0.9, white, 0, 1.93, 0.2, 0.05);
+    rbox(g, 1.04, 0.3, 0.7, dk, 0, 2.02, 0.2, 0.03);
+    cyl(g, 0.22, 0.26, 0.9, red, 0, 2.03, -0.75, 12);
+    cyl(g, 0.23, 0.23, 0.16, black(), 0, 2.55, -0.75, 12);
+    cyl(g, 0.025, 0.025, 1.1, metal(0xd9dee3), 0, 2.85, 0.2, 6);
+    box(g, 0.42, 0.26, 0.02, red, 0.22, 3.25, 0.2);
+    // grades
+    const n = 16;
+    for (let i = 0; i < n; i++) {
+      const a = i * Math.PI * 2 / n, a2 = (i + 1) * Math.PI * 2 / n;
+      const x = Math.cos(a) * 1.28, z = Math.sin(a) * 2.15;
+      cyl(g, 0.02, 0.02, 0.5, metal(0xd9dee3), x, 0.59, z, 5);
+      const x2 = Math.cos(a2) * 1.28, z2 = Math.sin(a2) * 2.15;
+      const rail = box(g, Math.hypot(x2 - x, z2 - z) + 0.02, 0.03, 0.03, metal(0xd9dee3), (x + x2) / 2, 0.84, (z + z2) / 2);
+      rail.rotation.y = -Math.atan2(z2 - z, x2 - x);
+    }
+    for (const sx of [-0.88, 0.88]) { const r = tor(g, 0.16, 0.05, mat(0xff7b00, { roughness: 0.5 }), sx, 0.92, -0.3); r.rotation.y = Math.PI / 2; }
+  },
+
+  volleyballNet(g) {
+    const pole = mat(0xf3f3f3, { roughness: 0.5, metalness: 0.3 }), line = mat(0x1a202c, { roughness: 0.9 });
+    for (const sx of [-1.42, 1.42]) { cyl(g, 0.045, 0.05, 2.55, pole, sx, 1.275, 0, 8); cyl(g, 0.14, 0.16, 0.06, mat(0x6b7280, { roughness: 0.7 }), sx, 0.03, 0, 10); }
+    box(g, 2.8, 0.06, 0.03, mat(0xfdfdfb, { roughness: 0.7 }), 0, 2.45, 0);
+    box(g, 2.8, 0.05, 0.03, mat(0xfdfdfb, { roughness: 0.7 }), 0, 1.55, 0);
+    box(g, 2.8, 0.86, 0.015, mat(0x2d3748, { transparent: true, opacity: 0.4, roughness: 0.9 }), 0, 2.0, 0).castShadow = false;
+    for (let i = 1; i < 14; i++) box(g, 0.012, 0.86, 0.02, line, -1.4 + i * 0.2, 2.0, 0).castShadow = false;
+    for (let i = 1; i < 5; i++) box(g, 2.8, 0.012, 0.02, line, 0, 1.55 + i * 0.18, 0).castShadow = false;
+    for (const sx of [-1.4, 1.4]) cyl(g, 0.012, 0.012, 0.8, mat(0xe63946, { roughness: 0.6 }), sx, 2.6, 0, 5);
+  },
+
+  picnicTable(g, v) {
+    const w = wood(0xb07d4f), wd = wood(0x8d6e63);
+    rbox(g, 1.7, 0.07, 0.72, w, 0, 0.74, 0, 0.02);
+    for (const sz of [-0.66, 0.66]) rbox(g, 1.7, 0.06, 0.28, w, 0, 0.44, sz, 0.02);
+    for (const sx of [-0.62, 0.62]) {
+      for (const sz of [-1, 1]) { const leg = rbox(g, 0.08, 0.92, 0.08, wd, sx, 0.37, sz * 0.475, 0.015); leg.rotation.x = -sz * 0.64; }
+      rbox(g, 0.08, 0.07, 1.6, wd, sx, 0.4, 0, 0.015);
+    }
+    // lanche
+    cyl(g, 0.15, 0.11, 0.12, wood(0xd2a679), 0.3, 0.835, 0.02, 12);
+    rbox(g, 0.3, 0.03, 0.03, wood(0x8d6e63), 0.3, 0.91, 0.02, 0.01);
+    sph(g, 0.11, mat(0x4caf50, { roughness: 0.6 }), -0.3, 0.86, -0.05, 1, 0.8, 1);
+    cyl(g, 0.1, 0.1, 0.02, ceramic(), -0.05, 0.785, 0.12, 14);
+    sph(g, 0.07, mat([0xef476f, 0xffd166, 0xf78c6b][v % 3], { roughness: 0.7 }), -0.05, 0.81, 0.12, 1, 0.6, 1);
+    cyl(g, 0.035, 0.04, 0.2, gloss(0x7dd3fc, { transparent: true, opacity: 0.7, roughness: 0.1 }), -0.55, 0.875, 0.1, 10);
+  },
+
+  surfRack(g, v) {
+    const w = wood(WOOD_D);
+    for (const sx of [-0.9, 0.9]) rbox(g, 0.08, 1.5, 0.08, w, sx, 0.75, -0.2, 0.015);
+    for (const y of [0.5, 1.3]) rbox(g, 1.9, 0.06, 0.06, w, 0, y, -0.2, 0.015);
+    const cols = [0xff6b6b, 0x4cc9f0, 0xffd166, 0x06d6a0, 0xf78fb3];
+    for (let i = 0; i < 5; i++) {
+      const x = -0.68 + i * 0.34;
+      const b = sph(g, 0.5, gloss(cols[(i + v) % 5], { roughness: 0.25 }), x, 1.02, 0.05, 0.26, 1.95, 0.05);
+      b.rotation.x = -0.12;
+      const st = box(g, 0.03, 1.7, 0.012, mat(0xfdfdfb, { roughness: 0.5 }), x, 1.02, 0.085);
+      st.rotation.x = -0.12;
+    }
+  },
+
+  foodCart(g, v) {
+    const body = gloss([0xe63946, 0x2a9d8f, 0xf4a261][v % 3], { roughness: 0.45 }), wh = mat(0xfdfdfb, { roughness: 0.6 }), ch = chrome();
+    rbox(g, 1.7, 0.8, 0.8, body, 0, 0.72, 0, 0.04);
+    rbox(g, 1.8, 0.06, 0.9, ch, 0, 1.15, 0, 0.02);
+    for (const sx of [-0.62, 0.62]) {
+      const wheel = cyl(g, 0.3, 0.3, 0.08, mat(0x2d3748, { roughness: 0.8 }), sx, 0.3, 0.42, 16); wheel.rotation.x = Math.PI / 2;
+      const hub = cyl(g, 0.1, 0.1, 0.1, ch, sx, 0.3, 0.43, 10); hub.rotation.x = Math.PI / 2;
+    }
+    rod(g, 0.02, 0.6, ch, 0.95, 0.95, 0, 'z');
+    for (const sx of [-0.82, 0.82]) for (const sz of [-0.4, 0.2]) cyl(g, 0.02, 0.02, 1.05, ch, sx, 1.7, sz, 6);
+    for (let i = 0; i < 6; i++) {
+      const sgm = box(g, 0.3, 0.04, 0.9, i % 2 ? wh : body, -0.75 + i * 0.3, 2.2, -0.05);
+      sgm.rotation.x = 0.2;
+      box(g, 0.3, 0.14, 0.03, i % 2 ? wh : body, -0.75 + i * 0.3, 2.03, 0.4);
+    }
+    rbox(g, 0.5, 0.1, 0.3, gloss(0xf4a261, { roughness: 0.6 }), -0.4, 1.23, 0.12, 0.04);
+    const dog = cyl(g, 0.05, 0.05, 0.26, gloss(0xd62828, { roughness: 0.5 }), -0.4, 1.31, 0.12, 8); dog.rotation.z = Math.PI / 2;
+    cyl(g, 0.16, 0.11, 0.26, gloss(0xfdfdfb, { roughness: 0.6 }), 0.35, 1.31, 0.08, 12);
+    sph(g, 0.16, mat(0xfff3b0, { roughness: 1 }), 0.35, 1.47, 0.08, 1, 0.6, 1);
+    rbox(g, 1.2, 0.3, 0.05, mat(0xfff3b0, { roughness: 0.6 }), 0, 1.72, 0.42, 0.02);
+    rbox(g, 0.5, 0.08, 0.06, gloss(0xd62828, { roughness: 0.5 }), 0, 1.72, 0.45, 0.03);
+  },
+
+  car(g, v) {
+    const paint = gloss([0xe63946, 0x457b9d, 0xf4f4f4, 0x2a9d8f, 0xffd166, 0x2d3748][v % 6], { roughness: 0.3, metalness: 0.3 });
+    const tyre = mat(0x1a1d21, { roughness: 0.9 }), gl = mat(0x1f2937, { roughness: 0.15, metalness: 0.6 }), bump = mat(0x2d3748, { roughness: 0.5 });
+    rbox(g, 1.74, 0.5, 3.8, paint, 0, 0.5, 0, 0.12);
+    rbox(g, 1.56, 0.5, 2.0, gl, 0, 0.95, -0.2, 0.14);
+    rbox(g, 1.5, 0.06, 1.7, paint, 0, 1.21, -0.2, 0.03);
+    for (const sx of [-0.82, 0.82]) for (const sz of [-1.2, 1.2]) {
+      const w = cyl(g, 0.33, 0.33, 0.22, tyre, sx, 0.33, sz, 14); w.rotation.z = Math.PI / 2;
+      const h = cyl(g, 0.17, 0.17, 0.24, chrome(), sx, 0.33, sz, 10); h.rotation.z = Math.PI / 2;
+    }
+    for (const sx of [-0.6, 0.6]) {
+      rbox(g, 0.34, 0.14, 0.06, glowMat(0xfff3c4, 0.3, 1.6), sx, 0.6, 1.9, 0.03);
+      rbox(g, 0.3, 0.12, 0.06, mat(0xd62828, { roughness: 0.3 }), sx, 0.62, -1.9, 0.03);
+    }
+    rbox(g, 1.8, 0.16, 0.14, bump, 0, 0.34, 1.9, 0.04);
+    rbox(g, 1.8, 0.16, 0.14, bump, 0, 0.34, -1.9, 0.04);
+  },
+
+  statue(g) {
+    const br = metal(0x6f8f7a, { roughness: 0.45, metalness: 0.7 }), st = plaster(0xd9d2c5);
+    rbox(g, 1.3, 0.3, 1.3, st, 0, 0.15, 0, 0.03);
+    rbox(g, 1.0, 0.9, 1.0, st, 0, 0.75, 0, 0.03);
+    rbox(g, 1.14, 0.1, 1.14, st, 0, 1.25, 0, 0.03);
+    cyl(g, 0.2, 0.32, 1.15, br, 0, 1.88, 0, 10);
+    sph(g, 0.17, br, 0, 2.62, 0, 1, 1.1, 1, true);
+    const arm = cyl(g, 0.06, 0.07, 0.8, br, 0.32, 2.5, 0, 8); arm.rotation.z = -0.7;
+    const arm2 = cyl(g, 0.06, 0.07, 0.7, br, -0.3, 2.08, 0.05, 8); arm2.rotation.z = 0.35;
+    rbox(g, 0.5, 0.25, 0.03, metal(0xe9c46a, { roughness: 0.4 }), 0, 0.8, 0.51, 0.01);
+  },
+
+  swing(g, v) {
+    const pole = mat([0xe63946, 0x2a9d8f, 0x457b9d][v % 3], { roughness: 0.5 }), seat = wood(WOOD_L), chain = metal(0x9aa5ad);
+    for (const sx of [-0.95, 0.95]) for (const sz of [-1, 1]) {
+      const p = cyl(g, 0.04, 0.045, 2.2, pole, sx, 1.075, sz * 0.21, 8);
+      p.rotation.x = -sz * 0.193;
+    }
+    rod(g, 0.045, 2.0, pole, 0, 2.15, 0, 'x');
+    for (const sx of [-0.45, 0.45]) {
+      rbox(g, 0.42, 0.05, 0.2, seat, sx, 0.5, 0, 0.02);
+      for (const dx of [-0.18, 0.18]) cyl(g, 0.01, 0.01, 1.62, chain, sx + dx, 1.33, 0, 5);
+    }
+  },
+
+  slide(g) {
+    const col = gloss(0xffd166, { roughness: 0.4 }), red = gloss(0xef476f, { roughness: 0.4 }), blue = gloss(0x118ab2, { roughness: 0.4 });
+    rbox(g, 0.8, 0.08, 0.7, col, 0.15, 1.5, -0.55, 0.02);
+    for (const [lx, lz] of [[-0.22, -0.86], [0.52, -0.86], [-0.22, -0.24], [0.52, -0.24]]) rbox(g, 0.06, 1.5, 0.06, blue, lx, 0.75, lz, 0.01);
+    for (const lz of [-0.86, -0.24]) { rbox(g, 0.8, 0.05, 0.05, red, 0.15, 2.15, lz, 0.01); rbox(g, 0.05, 0.65, 0.05, red, 0.52, 1.83, lz, 0.01); }
+    for (const lz of [-0.8, -0.3]) { const r = cyl(g, 0.03, 0.03, 1.66, blue, -0.6, 0.75, lz, 6); r.rotation.z = -0.436; }
+    for (let i = 1; i <= 5; i++) { const t = i / 6; rbox(g, 0.1, 0.04, 0.5, blue, -0.95 + 0.7 * t, 1.5 * t, -0.55, 0.01); }
+    const ramp = rbox(g, 0.62, 0.06, 1.85, red, 0.15, 0.775, 0.375, 0.02); ramp.rotation.x = 0.9;
+    for (const sx of [-0.18, 0.48]) { const rail = rbox(g, 0.05, 0.16, 1.85, col, sx, 0.84, 0.375, 0.02); rail.rotation.x = 0.9; }
+  },
+
+  sandbox(g) {
+    const w = wood(0xc98b5a), sand = mat(0xf0deb0, { roughness: 1 });
+    for (const [x, z, sx, sz] of [[0, -0.9, 1.9, 0.14], [0, 0.9, 1.9, 0.14], [-0.9, 0, 0.14, 1.7], [0.9, 0, 0.14, 1.7]]) rbox(g, sx, 0.24, sz, w, x, 0.12, z, 0.03);
+    rbox(g, 1.68, 0.12, 1.68, sand, 0, 0.08, 0, 0.02);
+    cyl(g, 0.16, 0.2, 0.24, sand, -0.3, 0.26, -0.2, 10); cone(g, 0.18, 0.2, sand, -0.3, 0.48, -0.2, 10);
+    cyl(g, 0.1, 0.13, 0.16, sand, -0.05, 0.22, -0.35, 8); cone(g, 0.12, 0.14, sand, -0.05, 0.37, -0.35, 8);
+    cyl(g, 0.1, 0.075, 0.16, gloss(0xef476f, { roughness: 0.4 }), 0.4, 0.22, 0.3, 12);
+    rod(g, 0.012, 0.3, gloss(0x118ab2, { roughness: 0.4 }), 0.25, 0.16, 0.45, 'x');
+    box(g, 0.1, 0.02, 0.08, gloss(0x118ab2, { roughness: 0.4 }), 0.42, 0.16, 0.45);
+    sph(g, 0.07, mat(0xffd166, { roughness: 0.5 }), 0.1, 0.18, 0.5, 1, 1, 1, true);
+  },
+
+  subwayEntrance(g) {
+    const st = plaster(0xd9d2c5), cap = mat(0x2d3748, { roughness: 0.6 }), gr = metal(0x9aa5ad);
+    rbox(g, 1.9, 1.0, 0.16, st, 0, 0.5, -0.87, 0.03);
+    rbox(g, 2.0, 0.1, 0.24, cap, 0, 1.05, -0.87, 0.02);
+    for (const sx of [-0.87, 0.87]) { rbox(g, 0.16, 1.0, 1.6, st, sx, 0.5, 0, 0.03); rbox(g, 0.24, 0.1, 1.7, cap, sx, 1.05, 0, 0.02); }
+    box(g, 1.58, 0.02, 1.58, mat(0x11151c, { roughness: 0.9 }), 0, 0.012, 0);
+    for (let i = 0; i < 5; i++) rbox(g, 1.5, 0.05, 0.26, mat([0x6b7280, 0x5a6270, 0x4a515e, 0x3a404b, 0x2a2f38][i], { roughness: 0.8 }), 0, 0.07 - i * 0.012, 0.68 - i * 0.3, 0.01);
+    cyl(g, 0.04, 0.04, 2.6, gr, 0.8, 1.3, 0.8, 8);
+    rbox(g, 0.7, 0.7, 0.08, gloss(0x1d4ed8, { roughness: 0.4 }), 0.8, 2.75, 0.8, 0.04);
+    const wm = mat(0xfdfdfb, { roughness: 0.5 });
+    for (const sx of [-0.19, 0.19]) box(g, 0.07, 0.42, 0.02, wm, 0.8 + sx, 2.75, 0.85);
+    for (const sx of [-1, 1]) { const d = box(g, 0.07, 0.44, 0.02, wm, 0.8 + sx * 0.095, 2.76, 0.85); d.rotation.z = sx * 0.5; }
+    for (const sx of [-0.87, 0.87]) sph(g, 0.07, glowMat(0xfff3c4, 0.4, 1.8), sx, 1.16, 0.7, 1, 1, 1, true);
+  },
+
+  // ───────── Mais móveis de casa
+  beanBag(g, v) {
+    const c = ACCENTS[v % 8], cl = fabric(c);
+    sph(g, 0.42, cl, 0, 0.26, 0.02, 1, 0.62, 1);
+    sph(g, 0.3, cl, 0, 0.5, -0.14, 1, 0.8, 0.8);
+    sph(g, 0.1, fabric(tint(c, 0.3)), 0, 0.36, 0.02, 1, 0.3, 1, true);
+  },
+
+  piano(g) {
+    const bk = gloss(0x1a1a1e, { roughness: 0.25 }), wh = mat(0xfdfdfb, { roughness: 0.4 }), ivory = mat(0xf5f0e1, { roughness: 0.3 });
+    rbox(g, 1.5, 1.2, 0.5, bk, 0, 0.6, -0.15, 0.04);
+    rbox(g, 1.54, 0.06, 0.56, bk, 0, 1.22, -0.15, 0.02);
+    rbox(g, 1.44, 0.07, 0.34, bk, 0, 0.72, 0.22, 0.02);
+    rbox(g, 1.36, 0.025, 0.26, ivory, 0, 0.765, 0.24, 0.008);
+    for (let i = 0; i < 17; i++) if (i % 7 !== 2 && i % 7 !== 6) box(g, 0.035, 0.02, 0.15, bk, -0.62 + i * 0.0775, 0.785, 0.19);
+    for (const sx of [-0.68, 0.68]) rbox(g, 0.08, 0.7, 0.3, bk, sx, 0.35, 0.2, 0.02);
+    const sh = rbox(g, 0.6, 0.3, 0.02, wh, 0, 0.98, 0.08, 0.005); sh.rotation.x = -0.25;
+    for (const sx of [-0.5, 0.5]) cyl(g, 0.05, 0.05, 0.03, metal(0xe9c46a, { roughness: 0.35 }), sx, 0.72, 0.36, 10);
+    for (const sx of [-0.62, 0.62]) { const ped = box(g, 0.05, 0.02, 0.12, metal(0xe9c46a, { roughness: 0.35 }), sx * 0.25, 0.08, 0.16); ped.rotation.x = 0.3; }
+  },
+
+  speaker(g) {
+    const bk = mat(0x1a1d21, { roughness: 0.7 }), dm = mat(0x3a3f47, { roughness: 0.5 });
+    rbox(g, 0.5, 0.95, 0.44, bk, 0, 0.475, 0, 0.04);
+    const w1 = cyl(g, 0.17, 0.17, 0.04, dm, 0, 0.32, 0.225, 16); w1.rotation.x = Math.PI / 2;
+    const w2 = cyl(g, 0.1, 0.1, 0.04, dm, 0, 0.7, 0.225, 14); w2.rotation.x = Math.PI / 2;
+    const c1 = cyl(g, 0.06, 0.06, 0.05, metal(0xd9dee3, { roughness: 0.3 }), 0, 0.32, 0.235, 10); c1.rotation.x = Math.PI / 2;
+    sph(g, 0.018, glowMat(0x3ddc84, 1.0, 2.0), 0.17, 0.9, 0.225, 1, 1, 1, true);
+  },
 };
 
 /** Constrói o modelo 3D de um item do catálogo. variant: inteiro para variar cores. */

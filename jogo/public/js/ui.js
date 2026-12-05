@@ -2,7 +2,7 @@
 
 import { NEEDS, SKILLS, CAREER, GIFTS, GOALS, JOBS, PlayerState, BIKE, PET_KINDS, taxiFare } from './state.js';
 import { CATALOG, CATEGORIES } from '/shared/catalog.js';
-import { LOT_BY_ID, LOTS, W, H, STREETS_V, STREETS_H, STREET_W } from '/shared/world.js';
+import { LOT_BY_ID, LOTS, W, H, ISLANDS, ISLAND_BY_ID, SURFACES, SURF } from '/shared/world.js';
 import { WEATHERS, weatherAt, weatherChangesIn } from '/shared/weather.js';
 import { ACTIONS, SOCIAL, actionBlock, isWorkTime } from './actions.js';
 import { fmtMoney, fmtClock, WEEKDAYS, el, esc, clamp, store } from './util.js';
@@ -412,6 +412,7 @@ export class UI {
       case 'mapSel': this.mapSel = arg; g.audio.play('click'); this.refreshPanel(); break;
       case 'walkTo': g.walkTo(arg); break;
       case 'taxi': g.taxiTo(arg); break;
+      case 'ferry': g.ferryTo(arg); break;
       default: break;
     }
   }
@@ -457,24 +458,63 @@ export class UI {
 const LOT_ICONS = {
   house: '🏠', park: '🌳', cafe: '☕', shop: '🎁', office: '🏢', barber: '💈', apartment: '🏬', cinema: '🎬',
   market: '🛒', restaurant: '🍽️', hospital: '🏥', school: '🏫', factory: '🏭', studio: '🎨', gym: '🏋️', library: '📚',
+  beach: '🏖️', plaza: '⛲', tower: '🏙️', block: '🏘️', church: '⛪', lighthouse: '🚨',
 };
 const LOT_COLORS = {
   house: '#f6e7c8', park: '#7ccf8a', cafe: '#e9d5bd', shop: '#fde8b8', office: '#cfdcea', barber: '#d5e3ee', apartment: '#d9c7b2',
   cinema: '#b9a9d6', market: '#cfe6c8', restaurant: '#f3cfb6', hospital: '#d9eef0', school: '#f7e9c0', factory: '#c9ced3',
-  studio: '#e6d9f2', gym: '#d9d0ee', library: '#e8dcc6',
+  studio: '#e6d9f2', gym: '#d9d0ee', library: '#e8dcc6', beach: '#f7e6b5', plaza: '#e7e2d6', tower: '#b8c4d6',
+  block: '#f0d9c0', church: '#f4ecd8', lighthouse: '#f2dcd8',
 };
 
-/** Mapa do bairro em SVG: ruas, lotes, o jogador, outros jogadores e os vizinhos. */
+/** Ilha em que o jogador está (ou a primeira, antes de entrar). */
+const islandOf = (g) => ISLAND_BY_ID[g.island] || ISLANDS[0];
+
+let _mapImg = null;
+/** Mapa de fundo (ilha, areia, ruas) desenhado uma única vez a partir da malha do mundo. */
+function mapImage() {
+  if (_mapImg) return _mapImg;
+  const K = 2, cw = Math.ceil(W / K), ch = Math.ceil(H / K);
+  const cv = document.createElement('canvas');
+  cv.width = cw; cv.height = ch;
+  const c = cv.getContext('2d');
+  const img = c.createImageData(cw, ch);
+  const COL = {
+    [SURF.water]: [0, 0, 0, 0], [SURF.sand]: [247, 229, 178, 255], [SURF.grass]: [140, 205, 130, 255], [SURF.asphalt]: [104, 114, 128, 255],
+    [SURF.sidewalk]: [203, 210, 216, 255], [SURF.plaza]: [226, 220, 207, 255], [SURF.path]: [214, 190, 150, 255], [SURF.deck]: [190, 150, 105, 255],
+    [SURF.court]: [232, 150, 120, 255], [SURF.rock]: [150, 150, 150, 255], [SURF.yard]: [160, 214, 140, 255],
+  };
+  for (let z = 0; z < ch; z++) for (let x = 0; x < cw; x++) {
+    // célula mais "terrestre" do bloco 2×2
+    let best = SURF.water;
+    for (const [dx, dz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const cx = x * K + dx, cz = z * K + dz;
+      if (cx >= W || cz >= H) continue;
+      const v = SURFACES[cx + cz * W];
+      if (v !== SURF.water && (best === SURF.water || (v === SURF.sand && best !== SURF.sand))) best = v;
+    }
+    const col = COL[best] || COL[SURF.grass];
+    img.data.set(col, (x + z * cw) * 4);
+  }
+  c.putImageData(img, 0, 0);
+  _mapImg = cv.toDataURL('image/png');
+  return _mapImg;
+}
+
+/** Mapa do bairro em SVG: ilhas, ruas, lotes, o jogador, outros jogadores e os vizinhos. */
 function mapSVG(g, sel) {
   const p = g.player;
-  let s = `<svg class="citymap" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mapa do bairro">`;
-  s += `<rect x="0" y="0" width="${W}" height="${H}" rx="2" fill="#9bd79a"/>`;
-  for (const x of STREETS_V) s += `<rect x="${x}" y="0" width="${STREET_W}" height="${H}" fill="#6b7280"/>`;
-  for (const z of STREETS_H) s += `<rect x="0" y="${z}" width="${W}" height="${STREET_W}" fill="#6b7280"/>`;
+  let s = `<svg class="citymap" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mapa das ilhas">`;
+  s += `<rect x="0" y="0" width="${W}" height="${H}" rx="2" fill="#6ec6e6"/>`;
+  s += `<image href="${mapImage()}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" style="image-rendering:pixelated"/>`;
+  for (const isl of ISLANDS) {
+    const on = isl.id === g.island;
+    s += `<text x="${isl.cx}" y="${isl.z + 9}" font-size="6.4" font-weight="800" text-anchor="middle" fill="${on ? '#17324a' : '#33566e'}" stroke="#fff" stroke-width="1.4" paint-order="stroke" pointer-events="none">${esc(isl.name)}</text>`;
+  }
   for (const lot of LOTS) {
     const mine = lot.id === g.lotId, on = lot.id === sel;
     s += `<g class="mlot${on ? ' sel' : ''}" data-act="mapSel" data-arg="${lot.id}"><title>${esc(lot.name)}</title>`
-      + `<rect x="${lot.x}" y="${lot.z}" width="${lot.w}" height="${lot.h}" rx="1.2" fill="${mine ? '#2ec27e' : LOT_COLORS[lot.type] || '#e5e7eb'}" stroke="${on ? '#17324a' : '#ffffff'}" stroke-width="${on ? 0.9 : 0.4}"/>`
+      + `<rect x="${lot.x}" y="${lot.z}" width="${lot.w}" height="${lot.h}" rx="1.2" fill="${mine ? '#2ec27e' : LOT_COLORS[lot.type] || '#e5e7eb'}" fill-opacity="${lot.decor ? 0.78 : 0.92}" stroke="${on ? '#17324a' : '#ffffff'}" stroke-width="${on ? 0.9 : 0.4}"/>`
       + `<text x="${lot.x + lot.w / 2}" y="${lot.z + lot.h / 2 + 1.7}" font-size="4.4" text-anchor="middle" pointer-events="none">${LOT_ICONS[lot.type] || '📍'}</text></g>`;
   }
   for (const a of g.actors.npcs.values()) if (a.visible) s += `<circle cx="${a.x.toFixed(1)}" cy="${a.z.toFixed(1)}" r="0.7" fill="#334155" pointer-events="none"/>`;
@@ -601,12 +641,16 @@ const PANELS = {
           <button class="btn small" data-act="walkTo" data-arg="${l.id}" title="Ir a pé (ou de bicicleta)">🚶</button>
           <button class="btn small ${!near && st.money >= fare ? 'gold' : ''}" data-act="taxi" data-arg="${l.id}" title="Ir de táxi" ${near || st.money < fare ? 'disabled' : ''}>🚕</button></div>`;
       };
-      const places = LOTS.filter((l) => l.type !== 'house' || l.id === g.lotId);
+      const isl = islandOf(g);
+      const places = LOTS.filter((l) => l.island === isl.id && (l.type !== 'house' || l.id === g.lotId));
       const now = WEATHERS[g.weather] || WEATHERS.sun;
       const next = WEATHERS[weatherAt(g.clock.gameTime + weatherChangesIn(g.clock.gameTime) + 1)];
+      const others = ISLANDS.filter((i) => i.id !== isl.id);
+      const ferries = others.map((i) => `<button class="btn small" data-act="ferry" data-arg="${i.id}" title="Balsa até ${esc(i.name)}">${i.icon} ${esc(i.name)}</button>`).join('');
       return `<div class="mapbox">${mapSVG(g, sel)}</div>
         <p class="maphint">Toque em um lugar no mapa ou na lista para ir a pé ou de táxi. <b>${now.icon} ${now.name}</b> agora · depois: ${next.icon} ${next.name}.</p>
-        <h3>Lugares</h3>${places.map(row).join('')}`;
+        <h3>${isl.icon} ${esc(isl.name)}</h3>${places.map(row).join('')}
+        <h3>⛴️ Balsa para outra ilha</h3><div class="ferries">${ferries}</div>`;
     },
   },
 

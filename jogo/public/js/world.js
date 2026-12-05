@@ -2,7 +2,8 @@
 
 import * as THREE from 'three';
 import { CATALOG, itemCenter, worldSlots, footprint } from '/shared/catalog.js';
-import { buildGrid, publicFurniture, LOTS } from '/shared/world.js';
+import { buildGrid, publicFurniture, LOTS, LOT_BY_ID, heightAt } from '/shared/world.js';
+import { SEA_LEVEL } from './render/ground.js';
 import { PathFinder } from '/shared/path.js';
 import { uid } from './util.js';
 import { buildFurniture, buildOutline, buildLootBox, blanketColor } from './render/furniture.js';
@@ -23,7 +24,8 @@ export class FurnitureInstance {
     this.cx = c.x; this.cz = c.z;
     this.variant = Math.abs(item.x + item.z * 3 + lotIndex) % 8;
     this.group = buildFurniture(item.type, this.variant);
-    this.group.position.set(c.x, 0, c.z);
+    this.baseY = baseY(item, isPublic);
+    this.group.position.set(c.x, this.baseY, c.z);
     this.group.rotation.y = item.rot * (Math.PI / 2);
     this.slots = worldSlots(item);
     this.box = new THREE.Box3();
@@ -36,7 +38,7 @@ export class FurnitureInstance {
     this.x = x; this.z = z; this.rot = rot;
     const c = itemCenter(this.item = { ...this.item, x, z, rot });
     this.cx = c.x; this.cz = c.z;
-    this.group.position.set(c.x, 0, c.z);
+    this.group.position.set(c.x, this.baseY, c.z);
     this.group.rotation.y = rot * (Math.PI / 2);
     this.slots = worldSlots(this.item);
     this.refreshBox();
@@ -51,6 +53,12 @@ export class FurnitureInstance {
 }
 
 const _p = new THREE.Vector3();
+/** Altura da base do objeto: barcos flutuam no mar; o resto acompanha o relevo (a casa é plana). */
+function baseY(item, isPublic) {
+  if (item.type === 'boat') return SEA_LEVEL + 0.1;
+  if (item.type === 'ferry') return SEA_LEVEL + 0.22;
+  return isPublic ? heightAt(itemCenter(item).x, itemCenter(item).z) : 0;
+}
 
 export class WorldView {
   constructor(stage) {
@@ -69,6 +77,7 @@ export class WorldView {
     this.loot = null;
     this.lootBox = null;
     this.buildings = null;
+    this.focus = null;          // posição do jogador (para esconder telhados)
     this.lotMeshes = {};     // malhas fundidas por lote (os grupos de cada móvel ficam só como referência)
   }
 
@@ -120,15 +129,24 @@ export class WorldView {
   build(lotFurniture) {
     this.buildings = new Buildings(buildGrid(null));
     this.group.add(this.buildings.group);
+    const pub = publicFurniture();
     LOTS.forEach((lot, i) => {
-      for (const f of publicFurniture()) {
+      for (const f of pub) {
         if (f.lot === lot.id) this._add(f, lot.id, i, true);
       }
     });
+    // Mobiliário de rua e de píer (lotes sintéticos, como 'litoral-ruas'): não pertencem a um lote do mapa
+    const extra = new Set();
+    for (const f of pub) {
+      if (LOT_BY_ID[f.lot]) continue;
+      this._add(f, f.lot, -1, true);
+      extra.add(f.lot);
+    }
     for (const lot of LOTS) {
       if (lot.type === 'house' && lotFurniture[lot.id]) this.setLotFurniture(lot.id, lotFurniture[lot.id], false);
     }
     for (const lot of LOTS) this.refreshLot(lot.id);
+    for (const id of extra) this.refreshLot(id);
     this.rebuildGrid();
   }
 
@@ -272,7 +290,8 @@ export class WorldView {
     if (!loot) return;
     this.loot = loot;
     const g = buildLootBox();
-    g.position.set(loot.x, 0, loot.z);
+    this.lootY = heightAt(loot.x, loot.z);
+    g.position.set(loot.x, this.lootY, loot.z);
     this.group.add(g);
     this.lootBox = new THREE.Box3(new THREE.Vector3(loot.x - 0.45, 0, loot.z - 0.45), new THREE.Vector3(loot.x + 0.45, 0.9, loot.z + 0.45));
     this.lootMesh = g;
@@ -283,10 +302,10 @@ export class WorldView {
   }
 
   update(dt, camYaw, time) {
-    if (this.buildings) this.buildings.update(camYaw, dt);
+    if (this.buildings) this.buildings.update(camYaw, dt, this.stage.camera.position, this.focus);
     if (this.lootMesh) {
       this.lootMesh.rotation.y = time * 1.5;
-      this.lootMesh.position.y = 0.12 + Math.sin(time * 3) * 0.08;
+      this.lootMesh.position.y = (this.lootY || 0) + 0.12 + Math.sin(time * 3) * 0.08;
     }
   }
 }

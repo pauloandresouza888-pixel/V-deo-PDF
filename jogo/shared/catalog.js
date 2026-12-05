@@ -320,6 +320,176 @@ export const CATALOG = {
     name: 'Chaminé', icon: '🏭', cat: 'publico', price: 0, w: 1, d: 1, build: false,
     slots: [], actions: [],
   },
+
+  // ───────── Objetos de praia, rua e lazer (públicos)
+  palmTree: {
+    name: 'Coqueiro', icon: '🌴', cat: 'publico', price: 0, w: 1, d: 1, build: false,
+    desc: 'Dá sombra e água de coco.',
+    slots: [
+      { x: 0.5, z: 1.5, yaw: NORTH, pose: 'hug' },
+      { x: 1.5, z: 0.5, yaw: WEST, pose: 'hug' },
+      { x: 0.5, z: -0.5, yaw: SOUTH, pose: 'hug' },
+      { x: -0.5, z: 0.5, yaw: EAST, pose: 'hug' },
+    ],
+    actions: ['hugTree'],
+  },
+  sunLounger: {
+    name: 'Espreguiçadeira', icon: '🏖️', cat: 'publico', price: 0, w: 1, d: 2, build: false,
+    desc: 'Deite e pegue sol.',
+    slots: [{ x: 0.5, z: 1.0, yaw: SOUTH, pose: 'sunbathe' }],
+    actions: ['sunbathe'],
+    seats: true,
+  },
+  parasol: {
+    name: 'Guarda-sol', icon: '⛱️', cat: 'publico', price: 0, w: 1, d: 1, build: false,
+    slots: [], actions: [],
+  },
+  tikiTorch: {
+    name: 'Tocha', icon: '🔥', cat: 'publico', price: 0, w: 1, d: 1, build: false,
+    slots: [], actions: [],
+  },
+  campfire: {
+    name: 'Fogueira', icon: '🔥', cat: 'publico', price: 0, w: 1, d: 1, build: false,
+    desc: 'Aqueça as mãos e converse.',
+    slots: [
+      { x: 0.5, z: 1.5, yaw: NORTH, pose: 'warm' },
+      { x: 1.5, z: 0.5, yaw: WEST, pose: 'warm' },
+      { x: 0.5, z: -0.5, yaw: SOUTH, pose: 'warm' },
+      { x: -0.5, z: 0.5, yaw: EAST, pose: 'warm' },
+    ],
+    actions: ['warmUp'],
+  },
+  hammock: {
+    name: 'Rede', icon: '🛌', cat: 'publico', price: 0, w: 2, d: 1, build: false,
+    desc: 'Balance e descanse.',
+    slots: [{ x: 1.0, z: 0.5, yaw: EAST, pose: 'relax' }],
+    actions: ['relax'],
+    seats: true,
+  },
+  lifeguardTower: {
+    name: 'Posto do salva-vidas', icon: '🛟', cat: 'publico', price: 0, w: 2, d: 2, build: false,
+    desc: 'De lá de cima dá para ver o mar inteiro.',
+    slots: [{ x: 1.0, z: 2.6, yaw: NORTH, pose: 'look' }],
+    actions: ['look'],
+  },
+  boat: {
+    name: 'Barco', icon: '⛵', cat: 'publico', price: 0, w: 2, d: 3, build: false,
+    slots: [], actions: [],
+  },
+  ferry: {
+    name: 'Balsa', icon: '⛴️', cat: 'publico', price: 0, w: 3, d: 5, build: false,
+    desc: 'Leve e traz quem quer trocar de ilha.',
+    slots: [{ x: 1.5, z: 5.6, yaw: NORTH, pose: 'use' }],
+    actions: ['ferry'],
+  },
+  volleyballNet: {
+    name: 'Rede de vôlei', icon: '🏐', cat: 'publico', price: 0, w: 3, d: 1, build: false,
+    desc: 'Chame alguém para jogar.',
+    slots: [
+      { x: 1.5, z: -0.9, yaw: SOUTH, pose: 'cheer' },
+      { x: 1.5, z: 1.9, yaw: NORTH, pose: 'cheer' },
+    ],
+    actions: ['volleyball'],
+  },
+  picnicTable: {
+    name: 'Mesa de piquenique', icon: '🧺', cat: 'publico', price: 0, w: 2, d: 2, build: false,
+    desc: 'Sente-se e coma alguma coisa.',
+    slots: [
+      { x: 0.5, z: -0.25, yaw: SOUTH, pose: 'sit' },
+      { x: 1.5, z: -0.25, yaw: SOUTH, pose: 'sit' },
+      { x: 0.5, z: 2.25, yaw: NORTH, pose: 'sit' },
+      { x: 1.5, z: 2.25, yaw: NORTH, pose: 'sit' },
+    ],
+    actions: ['sit', 'eat'],
+    seats: true,
+  },
+  surfRack: {
+    name: 'Prateleira de pranchas', icon: '🏄', cat: 'publico', price: 0, w: 2, d: 1, build: false,
+    slots: [{ x: 1.0, z: 1.5, yaw: NORTH, pose: 'use' }],
+    actions: ['browse'],
+  },
+  foodCart: {
+    name: 'Carrinho de lanche', icon: '🌭', cat: 'publico', price: 0, w: 2, d: 1, build: false,
+    desc: 'Cachorro-quente, pipoca e água de coco.',
+    slots: [
+      { x: 1.0, z: -0.4, yaw: SOUTH, pose: 'cashier' },     // lado do vendedor
+      { x: 1.0, z: 1.5, yaw: NORTH, pose: 'use' },          // lado do cliente
+    ],
+    actions: ['buyFood'],
+  },
+  car: {
+    name: 'Carro', icon: '🚗', cat: 'publico', price: 0, w: 2, d: 4, build: false,
+    slots: [], actions: [],
+  },
+  statue: {
+    name: 'Estátua', icon: '🗽', cat: 'publico', price: 0, w: 2, d: 2, build: false,
+    desc: 'Uma figura histórica olhando o movimento.',
+    slots: [
+      { x: 1.0, z: 2.6, yaw: NORTH, pose: 'look' },
+      { x: 1.0, z: -0.6, yaw: SOUTH, pose: 'look' },
+      { x: 2.6, z: 1.0, yaw: WEST, pose: 'look' },
+      { x: -0.6, z: 1.0, yaw: EAST, pose: 'look' },
+    ],
+    actions: ['look'],
+  },
+  swing: {
+    name: 'Balanço', icon: '🎠', cat: 'publico', price: 0, w: 2, d: 1, build: false,
+    desc: 'Balançar até o céu.',
+    slots: [
+      { x: 0.5, z: 0.5, yaw: SOUTH, pose: 'swing' },
+      { x: 1.5, z: 0.5, yaw: SOUTH, pose: 'swing' },
+    ],
+    actions: ['swing'],
+    seats: true,
+  },
+  slide: {
+    name: 'Escorregador', icon: '🛝', cat: 'publico', price: 0, w: 2, d: 2, build: false,
+    desc: 'Sobe, escorrega e repete.',
+    slots: [{ x: 0.5, z: 0.45, yaw: SOUTH, pose: 'slide' }],
+    actions: ['slide'],
+  },
+  sandbox: {
+    name: 'Caixa de areia', icon: '🏖️', cat: 'publico', price: 0, w: 2, d: 2, build: false,
+    desc: 'Brinque na areia.',
+    slots: [
+      { x: 0.6, z: 0.6, yaw: SOUTH, pose: 'playSand' },
+      { x: 1.4, z: 1.4, yaw: NORTH, pose: 'playSand' },
+    ],
+    actions: ['playSand'],
+  },
+  subwayEntrance: {
+    name: 'Estação do metrô', icon: '🚇', cat: 'publico', price: 0, w: 2, d: 2, build: false,
+    desc: 'Viagem rápida pela cidade.',
+    slots: [{ x: 1.0, z: 2.6, yaw: NORTH, pose: 'use' }],
+    actions: ['subway'],
+  },
+
+  // ───────── Mais móveis de casa
+  beanBag: {
+    name: 'Pufe', icon: '🫘', cat: 'sala', price: 160, w: 1, d: 1, build: true,
+    desc: 'Macio e despretensioso.',
+    slots: [{ x: 0.5, z: 0.5, yaw: SOUTH, pose: 'sit' }],
+    actions: ['sit', 'read'],
+    seats: true,
+  },
+  piano: {
+    name: 'Piano', icon: '🎹', cat: 'lazer', price: 900, w: 2, d: 1, build: true,
+    desc: 'Toque e encante a vizinhança.',
+    slots: [{ x: 1.0, z: 1.5, yaw: NORTH, pose: 'playKeys' }],
+    actions: ['playPiano'],
+    seats: true,
+  },
+  speaker: {
+    name: 'Caixa de som', icon: '🔊', cat: 'lazer', price: 260, w: 1, d: 1, build: true,
+    desc: 'Ligue e dance pela sala.',
+    slots: [
+      { x: 0.5, z: 1.5, yaw: NORTH, pose: 'dance' },
+      { x: 0.5, z: -0.5, yaw: SOUTH, pose: 'dance' },
+      { x: 1.5, z: 0.5, yaw: WEST, pose: 'dance' },
+      { x: -0.5, z: 0.5, yaw: EAST, pose: 'dance' },
+    ],
+    actions: ['dance'],
+  },
 };
 
 // ─────────────────────────────────────────────────────────────

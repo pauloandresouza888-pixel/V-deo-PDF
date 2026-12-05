@@ -2,7 +2,7 @@
 
 Jogo de navegador de simulação de vida (estilo The Sims), em 3D low-poly, com **multijogador em tempo real**.
 Você cria um personagem, recebe uma casa, cuida das suas necessidades, trabalha, faz amigos, paga contas
-e decora a casa — tudo no mesmo bairro que os outros jogadores estão usando.
+e decora a casa — em quatro ilhas que os outros jogadores estão usando.
 
 ## Como jogar
 
@@ -21,11 +21,13 @@ e decora a casa — tudo no mesmo bairro que os outros jogadores estão usando.
 ## O que dá para fazer
 
 - **Necessidades**: fome, energia, higiene, bexiga, diversão e social. Se ficarem no fim, o personagem passa mal.
-- **Casa própria**: cada jogador novo ganha uma das 16 casas do bairro, já mobiliada (quarto, cozinha,
-  banheiro, corredor, escritório e sala). No **modo construção** (tecla `B`) dá para comprar, girar,
-  mover e vender móveis (80% do preço). São 45 móveis no catálogo.
-- **Trabalho e carreira**: o expediente é de segunda a sexta, das 9h às 17h. Há seis lugares para
-  trabalhar; quanto melhor o seu humor e mais alta a habilidade do lugar, maior o salário por hora.
+- **Casa própria**: ao criar o personagem você escolhe a ilha e ganha uma das 28 casas (6 bangalôs na
+  Ilha do Paraíso, 6 casas coloniais em Porto Azul, 4 lofts na Metrópole e 12 casas na Vila Serena),
+  já mobiliada. No **modo construção** (tecla `B`) dá para comprar, girar, mover e vender móveis
+  (80% do preço). São 67 móveis no catálogo.
+- **Trabalho e carreira**: o expediente é de segunda a sexta, das 9h às 17h. Há seis tipos de lugar
+  para trabalhar (vários deles espalhados pelas ilhas); quanto melhor o seu humor e mais alta a
+  habilidade do lugar, maior o salário por hora.
 
   | Lugar | Habilidade | Salário |
   | --- | --- | --- |
@@ -40,16 +42,19 @@ e decora a casa — tudo no mesmo bairro que os outros jogadores estão usando.
   Habilidades: culinária, carisma, lógica, condicionamento e criatividade.
 - **Lazer e vida na cidade**: assista a um filme no cinema (com pipoca), corte o cabelo na barbearia,
   estude na escola ou na biblioteca, pinte no estúdio de arte, treine na academia, tome um café,
-  almoce no restaurante, descanse no hospital e ache caixas-surpresa no parque.
+  almoce no restaurante, descanse no hospital e ache caixas-surpresa no parque. Na praia dá para tomar
+  sol, jogar vôlei, descansar na rede, aquecer-se na fogueira e observar a paisagem do posto de
+  salva-vidas; na cidade há carrinhos de lanche, balanço, escorrega e caixa de areia.
 - **Relacionamentos**: converse, elogie, conte piadas, paquere, beije, abrace, presenteie e case — com os
-  16 vizinhos (NPCs) e com outros jogadores, que precisam aceitar o convite.
+  64 vizinhos (NPCs) e com outros jogadores, que precisam aceitar o convite.
 - **Clima**: o tempo muda sozinho entre sol, nublado e chuva (o ícone fica ao lado do relógio). Quando chove
   o bairro fica molhado, a chuva não entra nos prédios, o som fica abafado lá dentro e os vizinhos procuram
   lugares cobertos. Ao ar livre, dá para **dançar na chuva**.
 - **Bicicleta**: compre a sua na loja (tecla `X` ou o botão da barra de ferramentas) e pedale pelo bairro —
   é bem mais rápido que andar a pé.
-- **Mapa e táxi**: o mapa do bairro (tecla `T`) mostra onde você está, a distância até cada lugar e o preço
-  do táxi. Dá para ir a pé ou de táxi.
+- **Mapa, táxi e balsa**: o mapa (tecla `T`) mostra a ilha atual, onde você está, a distância até cada
+  lugar e o preço do táxi. Dá para ir a pé ou de táxi. Para trocar de ilha, pegue a **balsa** (grátis)
+  pelo mapa ou pelo píer; na Metrópole, o **metrô** (§3) leva você para outro ponto da mesma ilha.
 - **Pet**: adote um cachorro ou um gato na loja e dê um nome. Clique nele para acariciar, brincar, alimentar
   (§5), chamar ou pedir para ficar; ele segue você, passeia, dorme na caminha e passa fome e sono.
 - **Contas**: à meia-noite de cada dia são cobradas as contas da casa (aluguel + 2% do valor dos seus móveis).
@@ -57,29 +62,21 @@ e decora a casa — tudo no mesmo bairro que os outros jogadores estão usando.
 - **Multijogador**: veja os outros jogadores andando, converse no chat, use emotes, visite casas e dê presentes.
 - **Autonomia**: se você ficar parado, o personagem cuida das próprias necessidades (dá para desligar no perfil).
 
-## O bairro
+## As ilhas
 
-O mapa tem 139 × 91 células e seis regiões: Vila das Flores, Jardim Ipê, Centro, Jardim das Acácias,
-Vila Nova e Zona Sul. As ruas formam uma grade com avenidas e ruas locais, faixas de pedestres, postes,
-árvores e canteiros.
+O mundo tem 374 × 300 células e quatro ilhas ligadas por balsas gratuitas. Cada ilha tem porto,
+caixa-surpresa, vizinhos e rotina próprios.
 
-| Lugar | O que tem |
+| Ilha | O que tem |
 | --- | --- |
-| Parque Central | Fonte, árvores, bancos, mesas de xadrez, canteiros e caixas-surpresa |
-| Café | Balcão, mesas e café fresquinho |
-| Loja de presentes | Flores, chocolates, ursinhos e anel |
-| Escritório | Mesas de trabalho e copa |
-| Barbearia | Cadeiras de barbeiro e corte de cabelo |
-| Cinema | Sala com tela, poltronas e pipocaria |
-| Mercado | Caixas, prateleiras e trabalho |
-| Restaurante | Mesas, fogões e almoço |
-| Hospital | Recepção e leitos para descansar |
-| Escola | Lousa, carteiras e estudo |
-| Fábrica | Bancadas de trabalho |
-| Estúdio de arte | Cavaletes de pintura |
-| Academia | Esteiras, bicicletas e halteres |
-| Biblioteca | Mesas de leitura e estudo |
-| Residencial | Prédio de apartamentos (portaria fechada) |
+| Ilha do Paraíso | 6 bangalôs de palha, praia com espreguiçadeiras, rede de vôlei, fogueira, redes de descanso, posto de salva-vidas, farol e quiosques |
+| Porto Azul | 6 casas coloniais de telha, calçadão à beira-mar, porto com barcos, praia, igreja, farol e praças |
+| Metrópole | 4 lofts, 8 arranha-céus, avenidas largas, cinema, metrô, parque central e carrinhos de lanche |
+| Vila Serena | 12 casas de duas águas com jardim, ruas arborizadas com carros estacionados, parque com balanço, escorrega e caixa de areia |
+
+Em todas há mercado, restaurante, hospital, escola, fábrica, escritório, loja de presentes e estúdio
+de arte. Café, academia, biblioteca e barbearia ficam em três delas; o cinema é exclusividade da
+Metrópole e a igreja, de Porto Azul.
 
 ## Controles
 

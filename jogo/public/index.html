@@ -91,10 +91,18 @@
         </div>
       </div>
 
-      <div id="welcomeBack" class="hidden">
-        <button id="btnContinue" class="btn primary">Continuar como <b id="savedName"></b></button>
-        <button id="btnNew" class="btn ghost">Criar novo morador</button>
-      </div>
+      <div class="start-panel">
+        <div class="pick">
+          <div class="pick-head"><h2>Onde você quer morar?</h2><span id="islandOnline"></span></div>
+          <div id="islandList" class="islands" role="radiogroup" aria-label="Escolha a ilha"></div>
+          <div id="islandDesc" class="island-desc"></div>
+        </div>
+
+        <div id="welcomeBack" class="hidden">
+          <button id="btnContinue" class="btn primary">Continuar como <b id="savedName"></b></button>
+          <button id="btnNew" class="btn ghost">Criar novo morador</button>
+          <p class="fine">Mudar de ilha mantém seu personagem, mas você ganha uma casa nova por lá.</p>
+        </div>
 
       <form id="createForm" class="hidden">
         <label class="field">
@@ -102,16 +110,17 @@
           <input id="nameInput" type="text" maxlength="16" placeholder="Seu nome" required>
         </label>
 
-        <div class="field"><span>Pele</span><div class="swatches" data-look="skin"></div></div>
-        <div class="field"><span>Cabelo</span><div class="pills" data-look="hair"></div></div>
-        <div class="field"><span>Cor do cabelo</span><div class="swatches" data-look="hairColor"></div></div>
-        <div class="field"><span>Blusa</span><div class="swatches" data-look="shirt"></div></div>
-        <div class="field"><span>Calça</span><div class="swatches" data-look="pants"></div></div>
+        <div class="field row"><span>Pele</span><div class="swatches" data-look="skin"></div></div>
+        <div class="field row"><span>Cabelo</span><div class="pills" data-look="hair"></div></div>
+        <div class="field row"><span>Cor do cabelo</span><div class="swatches" data-look="hairColor"></div></div>
+        <div class="field row"><span>Blusa</span><div class="swatches" data-look="shirt"></div></div>
+        <div class="field row"><span>Calça</span><div class="swatches" data-look="pants"></div></div>
         <label class="check"><input type="checkbox" data-look="glasses"> Usar óculos</label>
 
         <button type="submit" class="btn primary" id="btnPlay">Entrar no bairro ▶</button>
-        <p class="fine">Todos jogam no mesmo bairro e podem visitar a casa uns dos outros.</p>
+        <p class="fine">Todos jogam no mesmo mundo e podem visitar a casa uns dos outros.</p>
       </form>
+      </div>
     </div>
   </div>
 
