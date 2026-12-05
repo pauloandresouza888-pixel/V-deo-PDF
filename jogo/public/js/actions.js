@@ -251,6 +251,23 @@ export const ACTIONS = {
     label: 'Observar o movimento', icon: '👀', dur: 8, pose: 'sit',
     done: (g) => { need(g, 'fun', 11); need(g, 'social', 7); },
   },
+  danceRain: {
+    label: 'Dançar na chuva', icon: '💃', dur: 8, pose: 'dance',
+    can: (g) => (g.weather !== 'rain' ? 'Só dá para dançar na chuva quando chove' : g.indoors ? 'Saia de casa para dançar na chuva' : null),
+    begin: (g, a) => { a.player.setPose('dance'); g.audio.play('pop'); g.fx.emoji(a.player.x, a.player.z, '💧'); a.fxT = 0.4; },
+    tick: (g, a, dt) => {
+      a.fxT -= dt;
+      if (a.fxT > 0) return;
+      a.fxT = 0.6;
+      const p = a.player, dx = (Math.random() - 0.5) * 0.9, dz = (Math.random() - 0.5) * 0.9;
+      g.fx.emoji(p.x, p.z, pick(['💧', '🎶', '🎵', '💃']), { y: 1.9, dur: 1.1, rise: 0.6, dx, dz });
+    },
+    done: (g) => {
+      need(g, 'fun', 30); need(g, 'social', 8); need(g, 'energy', -4);
+      g.state.stats.rainDances++;
+      g.ui.toast('Dançar na chuva é libertador!', '🌧️', 'good');
+    },
+  },
   wish: {
     label: 'Pedir um desejo', icon: '🌠', dur: 3, cost: 1, pose: 'use',
     begin: (g, a) => fx(g, a, '✨'),
@@ -420,6 +437,7 @@ export class Action {
 
   begin() {
     const g = this.game, def = this.def, p = this.player;
+    if (p.riding && this.id !== 'walk') g.dismount(true);      // só se pedala para ações de andar
     if (this.target.kind === 'point') {
       if (!this._goTo(this.target.x, this.target.z, { pose: 'idle' })) this.fail('Não dá para chegar até lá.');
       else this.phase = 'move';

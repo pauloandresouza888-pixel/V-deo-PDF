@@ -112,6 +112,8 @@ export class Input {
       case 'r': g.build.rotate(); break;
       case 'delete': case 'backspace': g.build.sellSelected(); break;
       case 'm': g.ui.openPanel('online'); break;
+      case 't': g.ui.openPanel('map'); break;
+      case 'x': g.toggleBike(); break;
       case 'h': g.ui.showHelp(); break;
       default: break;
     }

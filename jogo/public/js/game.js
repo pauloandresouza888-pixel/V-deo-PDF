@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Stage } from './render/stage.js';
 import { WorldView } from './world.js';
 import { Actors, LocalPlayer } from './actors.js';
-import { PlayerState, NEEDS, GIFTS, GOALS, jobOf } from './state.js';
+import { PlayerState, NEEDS, GIFTS, GOALS, jobOf, BIKE, PET_KINDS, taxiFare } from './state.js';
 import { Net } from './net.js';
 import { Overlay } from './overlay.js';
 import { UI } from './ui.js';
@@ -15,7 +15,9 @@ import { audio } from './audio.js';
 import { applyNight, updateMovie } from './render/furniture.js';
 import { Avatar } from './render/character.js';
 import { CATALOG } from '/shared/catalog.js';
-import { LOT_BY_ID, HOUSE_IDS, defaultHouseFurniture, W, H, PREVIEW_SPOT } from '/shared/world.js';
+import { LOT_BY_ID, HOUSE_IDS, defaultHouseFurniture, W, H, PREVIEW_SPOT, findLotAt } from '/shared/world.js';
+import { weatherAt, WEATHERS } from '/shared/weather.js';
+import { Pet } from './pet.js';
 import { NPCS } from '/shared/npcs.js';
 import { pick, store, clamp, WEEKDAYS } from './util.js';
 
@@ -50,6 +52,8 @@ export class Game {
     this.uid = null; this.lotId = null; this.player = null; this.preview = null;
     this.socialLock = null; this.faint = null; this.hungerZero = 0;
     this.lastDay = 1; this.reminded = -1; this.shiftEnd = -1;
+    this.pet = null; this.petWarn = -1;
+    this.weather = 'sun'; this.indoors = false; this.rainT = 0;
     this.netT = 0; this.saveT = 0; this.goalT = 0; this.errT = 0;
     this.last = performance.now();
     this.onStarted = null;
@@ -233,6 +237,7 @@ export class Game {
       document.getElementById('start').classList.add('hidden');
       document.getElementById('loading').classList.add('hidden');
       this.ui.show();
+      this._syncPet();
       this.ui.sys('Bem-vindo ao Bairro Vivo! Clique no chão para andar e nos objetos para interagir.');
       if (st.settings.music) audio.setMusic(true);
       if (!st.tutorial.help) {
@@ -280,6 +285,12 @@ export class Game {
   update(dt) {
     this.clock.gameTime += dt * TIME_RATE;
     this._syncClock();
+    const wk = weatherAt(this.clock.gameTime);
+    if (wk !== this.weather) {
+      this.weather = wk;
+      this.stage.setWeather(wk);
+      if (this.started) this.ui.toast(wk === 'rain' ? 'Começou a chover!' : wk === 'cloud' ? 'O céu ficou nublado.' : 'O sol voltou!', WEATHERS[wk].icon);
+    }
     this.stage.setHour(this.clock.hour + this.clock.minute / 60);
     applyNight(this.stage.night);
     updateMovie(performance.now() / 1000);
@@ -302,12 +313,18 @@ export class Game {
       if (this.saveT >= 5) { this.saveT = 0; this.net.send({ t: 'save', state: st.toJSON() }); }
       this.goalT += dt;
       if (this.goalT >= 1) { this.goalT = 0; this._checkGoals(); }
+      this._tickPet(dt);
+      const sh = findLotAt(p.x, p.z), shell = sh && sh.shell;
+      this.indoors = !!(shell && p.x >= shell.x0 && p.x <= shell.x1 + 1 && p.z >= shell.z0 && p.z <= shell.z1 + 1);
+      this.rainT += dt;
+      if (this.rainT >= 0.3) { this.rainT = 0; audio.setRain(this.stage.wet, this.indoors); }
     } else if (this.preview) {
       this.preview.root.rotation.y = Math.sin(performance.now() / 2500) * 0.25;
       this.preview.update(dt, 'idle');
     }
 
     this.actors.update(dt);
+    if (this.pet) this.pet.update(dt);
     this.world.update(dt, this.stage.rig.yaw, this.clock.gameTime / 60);
     this.input.update(dt);
     this.stage.update(dt);
@@ -356,6 +373,7 @@ export class Game {
 
   _faint(kind) {
     if (this.faint) return;
+    this.dismount(true);
     this.runner.clear();
     this.runner.paused = true;
     this.player.stop();
@@ -412,6 +430,8 @@ export class Game {
     const ray = rig.ray(x, y);
     const a = this.actors.pick(ray);
     const f = this.world.pick(ray);
+    const pt = this.pet ? this.pet.pick(ray) : null;
+    if (pt && (!a || pt.dist < a.dist) && (!f || pt.dist < f.dist)) { this._petMenu(x, y); return; }
     if (a && (!f || a.dist < f.dist)) { this._actorMenu(a.actor, x, y); return; }
     if (f) {
       if (f.loot) { this._lootClick(); return; }
@@ -459,8 +479,14 @@ export class Game {
     }
     const a = this.actors.pick(ray);
     const f = this.world.pick(ray);
+    const pt = this.pet ? this.pet.pick(ray) : null;
     let name = '', sub = '';
-    if (a && (!f || a.dist < f.dist)) {
+    if (pt && (!a || pt.dist < a.dist) && (!f || pt.dist < f.dist)) {
+      const P = this.pet;
+      this.world.highlightBox(new THREE.Box3(new THREE.Vector3(P.x - 0.4, 0, P.z - 0.4), new THREE.Vector3(P.x + 0.4, 0.9, P.z + 0.4)), 0xff9f1c);
+      name = P.name; sub = `${PET_KINDS[P.kind].name} · clique para interagir`;
+      cv.style.cursor = 'pointer';
+    } else if (a && (!f || a.dist < f.dist)) {
       const act = a.actor;
       const box = new THREE.Box3(new THREE.Vector3(act.x - 0.45, 0, act.z - 0.45), new THREE.Vector3(act.x + 0.45, 2.1, act.z + 0.45));
       this.world.highlightBox(box, act.isLocal ? 0x2ec27e : 0x3d8bfd);
@@ -543,6 +569,12 @@ export class Game {
       { icon: '🎯', label: 'Metas', small: `${st.completedGoals}/${GOALS.length}`, onClick: () => this.ui.openPanel('goals') },
       { icon: '📍', label: 'Centralizar câmera', onClick: () => this.centerCamera() },
     ];
+    if (this.weather === 'rain' && !this.indoors) {
+      items.push({ icon: '💃', label: 'Dançar na chuva', onClick: () => this.enqueue('danceRain', { kind: 'point', x: this.player.x, z: this.player.z }) });
+    }
+    if (st.items.bike > 0) {
+      items.push({ icon: '🚲', label: this.player.riding ? 'Descer da bicicleta' : 'Montar na bicicleta', onClick: () => this.toggleBike() });
+    }
     if (this.runner.busy) items.push({ sep: true }, { icon: '✋', label: 'Cancelar ações', danger: true, onClick: () => this.runner.clear() });
     items.push({ sep: true }, {
       icon: '🤖', label: 'Autonomia', small: ['Desligada', 'Emergências', 'Total'][st.autonomy],
@@ -581,6 +613,159 @@ export class Game {
     st.items[k] = (st.items[k] || 0) + 1;
     audio.play('buy');
     this.ui.toast(`${it.name} comprado! Clique em alguém para entregar.`, it.icon, 'good');
+  }
+
+  // ───────────────────────── Bicicleta, mapa e táxi
+  toggleBike() {
+    if (!this.started || this.faint) return;
+    const p = this.player;
+    if (p.riding) { this.dismount(); return; }
+    if (!(this.state.items.bike > 0)) { this.ui.openPanel('shop'); this.ui.toast('Compre uma bicicleta na loja para pedalar.', '🚲'); return; }
+    if (this.build.active) return;
+    this.runner.clear();
+    p.setRiding(true); p.setPose('rideStop');
+    this.audio.play('bell');
+    this.ui.toast('Você montou na bicicleta! Clique no chão para pedalar.', '🚲', 'good');
+  }
+
+  dismount(silent = false) {
+    const p = this.player;
+    if (!p || !p.riding) return;
+    p.setRiding(false);
+    if (p.pose === 'ride' || p.pose === 'rideStop') p.setPose('idle');
+    if (!silent) this.ui.toast('Você desceu da bicicleta.', '🚲');
+  }
+
+  buyBike() {
+    const st = this.state;
+    if (st.items.bike > 0) return;
+    if (!st.spend(BIKE.price)) { this.ui.toast('Dinheiro insuficiente.', '💸', 'bad'); this.audio.play('error'); return; }
+    st.items.bike = 1;
+    this.audio.play('buy');
+    this.ui.toast('Bicicleta comprada! Use o botão 🚲 (ou a tecla X) para montar.', '🚲', 'good');
+    this.ui.refreshPanel();
+  }
+
+  /** Vai a pé (ou de bicicleta) até a porta de um lugar. */
+  walkTo(lotId) {
+    const lot = LOT_BY_ID[lotId];
+    if (!lot || !this.started || this.faint) return;
+    this.runner.clear();
+    this.enqueue('walk', { kind: 'point', x: lot.door.x, z: lot.door.z });
+    this.stage.rig.follow = this.player;
+    this.ui.closePanel();
+    this.ui.toast(`Indo até ${lot.name}…`, this.player.riding ? '🚲' : '🚶');
+  }
+
+  /** Táxi: viagem instantânea até a porta de um lugar. */
+  taxiTo(lotId) {
+    const lot = LOT_BY_ID[lotId], st = this.state, p = this.player;
+    if (!lot || !this.started || this.faint) return;
+    const d = Math.hypot(lot.door.x - p.x, lot.door.z - p.z);
+    if (d < 5) { this.ui.toast('Você já está aí.', '🚕'); return; }
+    const fare = taxiFare(d);
+    if (!st.spend(fare)) { this.ui.toast('Dinheiro insuficiente para o táxi.', '💸', 'bad'); this.audio.play('error'); return; }
+    this.runner.clear();
+    this.audio.play('car');
+    this.ui.closePanel();
+    this.ui.fade(() => {
+      this.dismount(true);
+      p.stop();
+      p.x = lot.door.x; p.z = lot.door.z;
+      p.yaw = p.targetYaw = lot.face === 'S' ? 0 : Math.PI;
+      p.setPose('idle');
+      this.stage.rig.follow = p;
+      st.stats.taxiRides++;
+      this.ui.toast(`Táxi até ${lot.name}: −§${fare}`, '🚕');
+      this.fx.emoji(p.x, p.z, '🚕');
+    });
+  }
+
+  // ───────────────────────── Pet
+  _syncPet() {
+    if (this.pet) { this.pet.remove(); this.pet = null; }
+    const d = this.state.pet;
+    if (!d || !this.started) return;
+    this.pet = new Pet(this, d);
+    this.overlay.attach(this.pet, 'pet', PET_KINDS[d.kind].name);
+    this.pet.tagY = d.kind === 'cat' ? 0.82 : 0.95;
+  }
+
+  adoptPet(kind, name) {
+    const st = this.state, def = PET_KINDS[kind];
+    if (!def || st.pet) return false;
+    st.pet = { kind, name: String(name || def.defaultName).trim().slice(0, 14) || def.defaultName, hunger: 70, love: 50, energy: 80, color: Math.floor(Math.random() * 4) };
+    this._syncPet();
+    this.audio.play('levelup'); this.audio.play(def.sound);
+    this.ui.toast(`${st.pet.name} agora faz parte da família!`, def.icon, 'gold');
+    this.overlay.confetti(this.player.x, this.player.z);
+    this.ui.refreshPanel();
+    return true;
+  }
+
+  _tickPet(dt) {
+    const st = this.state, pt = st.pet, P = this.pet, p = this.player;
+    if (!pt || !P) return;
+    const gm = dt * TIME_RATE;
+    pt.hunger = clamp(pt.hunger - 0.045 * gm, 0, 100);
+    pt.love = clamp(pt.love - 0.02 * gm, 0, 100);
+    pt.energy = clamp(pt.energy + (P.state === 'sleep' ? 0.3 : -0.025) * gm, 0, 100);
+    // A companhia do pet (bem tratado e por perto) ajuda o social
+    if (pt.love >= 30 && pt.hunger > 20 && Math.hypot(P.x - p.x, P.z - p.z) < 4) st.addNeed('social', 0.02 * gm);
+    const slot = Math.floor(this.clock.gameTime / 180);
+    if (pt.hunger < 25 && this.petWarn !== slot) {
+      this.petWarn = slot;
+      this.ui.toast(`${pt.name} está com fome! Clique nele para alimentar.`, '🥣', 'bad');
+      this.audio.play(PET_KINDS[pt.kind].sound);
+    }
+  }
+
+  _petMenu(x, y) {
+    const pt = this.state.pet, P = this.pet, def = PET_KINDS[pt.kind];
+    audio.play('click');
+    const hungry = pt.hunger < 15;
+    const items = [
+      { icon: '🤚', label: 'Acariciar', small: hungry ? 'Com fome' : '', disabled: hungry, onClick: () => this.petDo('pet') },
+      { icon: '🎾', label: 'Brincar', small: hungry ? 'Com fome' : '', disabled: hungry, onClick: () => this.petDo('play') },
+      { icon: '🥣', label: 'Alimentar', small: '§5', disabled: !this.state.canAfford(5), onClick: () => this.petDo('feed') },
+      { sep: true },
+      P.follow
+        ? { icon: '🐾', label: 'Ficar aqui', onClick: () => this.petDo('stay') }
+        : { icon: '📣', label: 'Chamar para me seguir', onClick: () => this.petDo('call') },
+    ];
+    this.ui.openMenu(x, y, pt.name, `${def.name} · fome ${Math.round(pt.hunger)} · carinho ${Math.round(pt.love)}`, items);
+  }
+
+  petDo(id) {
+    const st = this.state, pt = st.pet, P = this.pet, p = this.player;
+    if (!pt || !P) return;
+    this.dismount(true);
+    if (id === 'pet') {
+      P.pet(); st.stats.petPets++;
+      st.addNeed('fun', 10); st.addNeed('social', 6);
+      pt.love = clamp(pt.love + 8, 0, 100);
+      this.fx.hearts(P.x, P.z, 3); this.audio.play('love');
+      p.playEmote('use', 1.4);
+    } else if (id === 'play') {
+      P.play(7); st.stats.petPlays++;
+      st.addNeed('fun', 26); st.addNeed('social', 14); st.addNeed('energy', -4);
+      pt.love = clamp(pt.love + 6, 0, 100); pt.energy = clamp(pt.energy - 12, 0, 100); pt.hunger = clamp(pt.hunger - 6, 0, 100);
+      this.fx.emoji(P.x, P.z, '🎾'); this.audio.play(PET_KINDS[pt.kind].sound);
+      p.playEmote('cheer', 2.2);
+      this.ui.toast(`${pt.name} adorou brincar!`, '🎾', 'good');
+    } else if (id === 'feed') {
+      if (!st.spend(5)) { this.ui.toast('Dinheiro insuficiente.', '💸', 'bad'); this.audio.play('error'); return; }
+      P.feed(); st.stats.petFeeds++;
+      pt.hunger = clamp(pt.hunger + 55, 0, 100); pt.energy = clamp(pt.energy + 10, 0, 100);
+      this.fx.emoji(P.x, P.z, '🥣'); this.audio.play('eat');
+    } else if (id === 'call') {
+      P.call(); this.audio.play(PET_KINDS[pt.kind].sound);
+      this.ui.toast(`${pt.name} está te seguindo.`, '🐾');
+    } else if (id === 'stay') {
+      P.stay();
+      this.ui.toast(`${pt.name} vai ficar por aqui.`, '🐾');
+    }
+    this.ui.refreshPanel();
   }
 
   // ───────────────────────── Social

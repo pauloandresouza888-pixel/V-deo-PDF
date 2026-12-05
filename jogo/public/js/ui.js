@@ -1,8 +1,9 @@
 // Interface: HUD, menus de interação, painéis, bate-papo, avisos e modais.
 
-import { NEEDS, SKILLS, CAREER, GIFTS, GOALS, JOBS, PlayerState } from './state.js';
+import { NEEDS, SKILLS, CAREER, GIFTS, GOALS, JOBS, PlayerState, BIKE, PET_KINDS, taxiFare } from './state.js';
 import { CATALOG, CATEGORIES } from '/shared/catalog.js';
-import { LOT_BY_ID } from '/shared/world.js';
+import { LOT_BY_ID, LOTS, W, H, STREETS_V, STREETS_H, STREET_W } from '/shared/world.js';
+import { WEATHERS, weatherAt, weatherChangesIn } from '/shared/weather.js';
 import { ACTIONS, SOCIAL, actionBlock, isWorkTime } from './actions.js';
 import { fmtMoney, fmtClock, WEEKDAYS, el, esc, clamp } from './util.js';
 import { SKIN, HAIR_COLORS, SHIRTS, PANTS, HAIR_STYLES } from './render/character.js';
@@ -60,6 +61,8 @@ export class UI {
     this.queueKey = '';
     this.shownMoney = null;
     this.cat = 'quarto';
+    this.mapSel = null;
+    this.weatherKey = '';
     this.panelT = 0;
     this.pointerDown = false;
     window.addEventListener('pointerdown', () => { this.pointerDown = true; }, true);
@@ -84,6 +87,7 @@ export class UI {
         const tool = b.dataset.tool;
         if (tool === 'build') game.build.toggle();
         else if (tool === 'help') this.showHelp();
+        else if (tool === 'bike') game.toggleBike();
         else this.openPanel(tool);
       };
     }
@@ -139,6 +143,12 @@ export class UI {
     $('dayName').textContent = `${WEEKDAYS[c.weekday]} · Dia ${c.day}`;
     const h = c.hour;
     $('clockIcon').textContent = h >= 7 && h < 18 ? '☀️' : (h >= 5 && h < 7) || (h >= 18 && h < 20) ? '🌅' : '🌙';
+    if (this.weatherKey !== g.weather) {
+      this.weatherKey = g.weather;
+      const wi = $('weatherIcon'), w = WEATHERS[g.weather] || WEATHERS.sun;
+      wi.textContent = w.icon;
+      wi.title = 'Clima: ' + w.name;
+    }
 
     let low = null;
     for (const n of NEEDS) {
@@ -173,7 +183,7 @@ export class UI {
     const g = this.game;
     for (const b of document.querySelectorAll('#tools button')) {
       const tool = b.dataset.tool;
-      b.classList.toggle('active', (tool === 'build' && g.build.active) || (this.panel && this.panel === tool));
+      b.classList.toggle('active', (tool === 'build' && g.build.active) || (tool === 'bike' && g.player && g.player.riding) || (this.panel && this.panel === tool));
     }
   }
 
@@ -278,6 +288,10 @@ export class UI {
         <li><span class="k">Cozinhar e comer</span><span>Cozinhe no fogão e sente-se à mesa para comer.</span></li>
         <li><span class="k">Trabalhar</span><span>Seg–sex, das 9h às 17h, no escritório, mercado, restaurante, hospital, escola ou fábrica.</span></li>
         <li><span class="k">Passear</span><span>Assista a um filme no cinema, corte o cabelo na barbearia, estude na escola ou na biblioteca, pinte no estúdio, treine na academia e ache presentes no parque.</span></li>
+        <li><span class="k">T</span><span>Mapa do bairro: vá a pé ou de táxi a qualquer lugar.</span></li>
+        <li><span class="k">X</span><span>Montar ou descer da bicicleta (compre uma na loja).</span></li>
+        <li><span class="k">Clima</span><span>O tempo muda: sol, nublado e chuva. Quando chove, clique no seu personagem para dançar na chuva.</span></li>
+        <li><span class="k">Pet</span><span>Adote um cachorro ou gato na loja e clique nele para acariciar, brincar e alimentar.</span></li>
       </ul>
       <p>As barras no canto são suas <b>necessidades</b>. Se caírem a zero, você passa mal — e o cristal sobre a cabeça mostra seu humor.</p>
       <div class="actions"><button class="btn primary" data-r="1">Vamos lá!</button></div></div>`;
@@ -382,11 +396,82 @@ export class UI {
       case 'music': st.settings.music = !st.settings.music; g.audio.init(); g.audio.setMusic(st.settings.music); this.refreshPanel(); break;
       case 'logout': g.logout(); break;
       case 'center': g.centerCamera(); break;
+      case 'buyBike': g.buyBike(); break;
+      case 'bike': g.toggleBike(); this.refreshPanel(); break;
+      case 'adopt': this.adoptPet(arg); break;
+      case 'petDo': g.petDo(arg); break;
+      case 'mapSel': this.mapSel = arg; g.audio.play('click'); this.refreshPanel(); break;
+      case 'walkTo': g.walkTo(arg); break;
+      case 'taxi': g.taxiTo(arg); break;
       default: break;
     }
   }
 
   openShop() { this.openPanel('shop'); }
+
+  /** Escurece a tela por um instante (viagem de táxi). */
+  fade(fn) {
+    const f = $('fade');
+    f.classList.add('on');
+    setTimeout(() => {
+      try { fn(); } finally { setTimeout(() => f.classList.remove('on'), 140); }
+    }, 260);
+  }
+
+  /** Modal para escolher o nome do pet e adotá-lo. */
+  adoptPet(kind) {
+    const def = PET_KINDS[kind], g = this.game, m = $('modal');
+    if (!def || g.state.pet) return;
+    m.innerHTML = `<div class="modal-card"><div class="big">${def.icon}</div><h2>Adotar um ${def.name.toLowerCase()}</h2><p>Ele vai morar na sua casa. Como vai se chamar?</p>
+      <input id="petName" type="text" maxlength="14" value="${def.defaultName}" autocomplete="off">
+      <div class="actions"><button class="btn" data-r="0">Cancelar</button><button class="btn primary" data-r="1">Adotar</button></div></div>`;
+    const inp = m.querySelector('#petName');
+    m.classList.remove('hidden');
+    setTimeout(() => { inp.focus(); inp.select(); }, 50);
+    const close = (ok) => {
+      m.classList.add('hidden'); m.onclick = null; inp.onkeydown = null;
+      if (ok) g.adoptPet(kind, inp.value);
+    };
+    m.onclick = (e) => {
+      const b = e.target.closest('[data-r]');
+      if (b) close(b.dataset.r === '1');
+      else if (e.target === m) close(false);
+    };
+    inp.onkeydown = (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); close(true); }
+      else if (e.key === 'Escape') close(false);
+      e.stopPropagation();
+    };
+  }
+}
+
+const LOT_ICONS = {
+  house: '🏠', park: '🌳', cafe: '☕', shop: '🎁', office: '🏢', barber: '💈', apartment: '🏬', cinema: '🎬',
+  market: '🛒', restaurant: '🍽️', hospital: '🏥', school: '🏫', factory: '🏭', studio: '🎨', gym: '🏋️', library: '📚',
+};
+const LOT_COLORS = {
+  house: '#f6e7c8', park: '#7ccf8a', cafe: '#e9d5bd', shop: '#fde8b8', office: '#cfdcea', barber: '#d5e3ee', apartment: '#d9c7b2',
+  cinema: '#b9a9d6', market: '#cfe6c8', restaurant: '#f3cfb6', hospital: '#d9eef0', school: '#f7e9c0', factory: '#c9ced3',
+  studio: '#e6d9f2', gym: '#d9d0ee', library: '#e8dcc6',
+};
+
+/** Mapa do bairro em SVG: ruas, lotes, o jogador, outros jogadores e os vizinhos. */
+function mapSVG(g, sel) {
+  const p = g.player;
+  let s = `<svg class="citymap" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mapa do bairro">`;
+  s += `<rect x="0" y="0" width="${W}" height="${H}" rx="2" fill="#9bd79a"/>`;
+  for (const x of STREETS_V) s += `<rect x="${x}" y="0" width="${STREET_W}" height="${H}" fill="#6b7280"/>`;
+  for (const z of STREETS_H) s += `<rect x="0" y="${z}" width="${W}" height="${STREET_W}" fill="#6b7280"/>`;
+  for (const lot of LOTS) {
+    const mine = lot.id === g.lotId, on = lot.id === sel;
+    s += `<g class="mlot${on ? ' sel' : ''}" data-act="mapSel" data-arg="${lot.id}"><title>${esc(lot.name)}</title>`
+      + `<rect x="${lot.x}" y="${lot.z}" width="${lot.w}" height="${lot.h}" rx="1.2" fill="${mine ? '#2ec27e' : LOT_COLORS[lot.type] || '#e5e7eb'}" stroke="${on ? '#17324a' : '#ffffff'}" stroke-width="${on ? 0.9 : 0.4}"/>`
+      + `<text x="${lot.x + lot.w / 2}" y="${lot.z + lot.h / 2 + 1.7}" font-size="4.4" text-anchor="middle" pointer-events="none">${LOT_ICONS[lot.type] || '📍'}</text></g>`;
+  }
+  for (const a of g.actors.npcs.values()) if (a.visible) s += `<circle cx="${a.x.toFixed(1)}" cy="${a.z.toFixed(1)}" r="0.7" fill="#334155" pointer-events="none"/>`;
+  for (const a of g.actors.players.values()) s += `<circle cx="${a.x.toFixed(1)}" cy="${a.z.toFixed(1)}" r="1.2" fill="#3d8bfd" stroke="#fff" stroke-width="0.4" pointer-events="none"/>`;
+  s += `<circle cx="${p.x.toFixed(1)}" cy="${p.z.toFixed(1)}" r="1.7" fill="#ff3b6b" stroke="#fff" stroke-width="0.6" pointer-events="none"/>`;
+  return s + '</svg>';
 }
 
 const meter = (v, cls = '') => `<div class="meter ${cls}"><i style="width:${clamp(v, 0, 100)}%"></i></div>`;
@@ -394,7 +479,7 @@ const meter = (v, cls = '') => `<div class="meter ${cls}"><i style="width:${clam
 const PANELS = {
   profile: {
     title: '👤 Perfil',
-    tabs: [['perfil', 'Perfil'], ['habilidades', 'Habilidades'], ['carreira', 'Carreira'], ['relacoes', 'Relações'], ['inventario', 'Presentes']],
+    tabs: [['perfil', 'Perfil'], ['habilidades', 'Habilidades'], ['carreira', 'Carreira'], ['relacoes', 'Relações'], ['inventario', 'Inventário']],
     render(g, tab) {
       const st = g.state;
       if (tab === 'perfil') {
@@ -447,7 +532,13 @@ const PANELS = {
       }
       // inventário
       const has = Object.entries(GIFTS).filter(([k]) => st.items[k] > 0);
-      return '<h3>Presentes</h3>' + (has.length
+      const riding = g.player && g.player.riding;
+      const bikeRow = st.items.bike > 0
+        ? `<div class="row"><span class="ico">🚲</span><div class="grow"><b>Bicicleta</b><small>${riding ? 'Você está pedalando' : 'Pronta para usar'}</small></div><button class="btn small" data-act="bike">${riding ? 'Descer' : 'Montar'}</button></div>` : '';
+      const petRow = st.pet
+        ? `<div class="row"><span class="ico">${PET_KINDS[st.pet.kind].icon}</span><div class="grow"><b>${esc(st.pet.name)}</b><small>${PET_KINDS[st.pet.kind].name} · fome ${Math.round(st.pet.hunger)} · carinho ${Math.round(st.pet.love)}</small>${meter(st.pet.hunger, 'gold')}${meter(st.pet.love, 'love')}</div></div>` : '';
+      return '<h3>Equipamentos e pet</h3>' + (bikeRow + petRow || '<div class="empty">Você não tem bicicleta nem pet.<br>Compre na Loja do bairro!</div>')
+        + '<h3>Presentes</h3>' + (has.length
         ? has.map(([k, it]) => `<div class="row"><span class="ico">${it.icon}</span><div class="grow"><b>${it.name}</b><small>Clique na pessoa e escolha "Dar presente"</small></div><span class="pill">× ${st.items[k]}</span></div>`).join('')
         : '<div class="empty">Você não tem presentes.<br>Compre na Loja do bairro!</div>');
     },
@@ -490,13 +581,42 @@ const PANELS = {
     },
   },
 
+  map: {
+    title: '🗺️ Mapa e táxi',
+    render(g, tab, ui) {
+      const p = g.player, st = g.state;
+      const sel = ui.mapSel && LOT_BY_ID[ui.mapSel] ? ui.mapSel : g.lotId;
+      const row = (l) => {
+        const d = Math.hypot(l.door.x - p.x, l.door.z - p.z), fare = taxiFare(d), near = d < 5;
+        return `<div class="row maprow${l.id === sel ? ' sel' : ''}"><span class="ico">${LOT_ICONS[l.type] || '📍'}</span><div class="grow"><b>${esc(l.name)}</b><small>${near ? 'Você está aqui' : Math.round(d) + ' m · táxi §' + fare}</small></div>
+          <button class="btn small" data-act="walkTo" data-arg="${l.id}" title="Ir a pé (ou de bicicleta)">🚶</button>
+          <button class="btn small ${!near && st.money >= fare ? 'gold' : ''}" data-act="taxi" data-arg="${l.id}" title="Ir de táxi" ${near || st.money < fare ? 'disabled' : ''}>🚕</button></div>`;
+      };
+      const places = LOTS.filter((l) => l.type !== 'house' || l.id === g.lotId);
+      const now = WEATHERS[g.weather] || WEATHERS.sun;
+      const next = WEATHERS[weatherAt(g.clock.gameTime + weatherChangesIn(g.clock.gameTime) + 1)];
+      return `<div class="mapbox">${mapSVG(g, sel)}</div>
+        <p class="maphint">Toque em um lugar no mapa ou na lista para ir a pé ou de táxi. <b>${now.icon} ${now.name}</b> agora · depois: ${next.icon} ${next.name}.</p>
+        <h3>Lugares</h3>${places.map(row).join('')}`;
+    },
+  },
+
   shop: {
     title: '🛍️ Loja de presentes',
     render(g) {
       const st = g.state;
+      const bike = st.items.bike > 0
+        ? `<div class="shop-item"><span class="ic">🚲</span><div class="grow"><b>Bicicleta</b><small>Você já tem uma. Tecla X ou botão 🚲 para montar.</small></div><span class="pill">Sua</span></div>`
+        : `<div class="shop-item"><span class="ic">🚲</span><div class="grow"><b>Bicicleta</b><small>Pedale pela cidade muito mais rápido.</small></div><button class="btn small ${st.money >= BIKE.price ? 'gold' : ''}" data-act="buyBike" ${st.money >= BIKE.price ? '' : 'disabled'}>§${BIKE.price}</button></div>`;
+      const pet = st.pet
+        ? `<div class="row"><span class="ico">${PET_KINDS[st.pet.kind].icon}</span><div class="grow"><b>${esc(st.pet.name)}</b><small>${PET_KINDS[st.pet.kind].name} · fome ${Math.round(st.pet.hunger)} · carinho ${Math.round(st.pet.love)}</small>${meter(st.pet.hunger, 'gold')}${meter(st.pet.love, 'love')}</div><button class="btn small" data-act="petDo" data-arg="feed" title="Alimentar (§5)">🥣</button></div>`
+        : `<div class="shop-item"><span class="ic">🐶</span><div class="grow"><b>Cachorro</b><small>Adote um amigo fiel para a sua casa.</small></div><button class="btn small" data-act="adopt" data-arg="dog">Adotar</button></div>
+          <div class="shop-item"><span class="ic">🐱</span><div class="grow"><b>Gato</b><small>Adote um companheiro tranquilo.</small></div><button class="btn small" data-act="adopt" data-arg="cat">Adotar</button></div>`;
       return `<p>Compre presentes e entregue a alguém para aumentar a amizade e o romance. <b>${fmtMoney(st.money)}</b></p>`
         + Object.entries(GIFTS).map(([k, it]) => `<div class="shop-item"><span class="ic">${it.icon}</span><div class="grow"><b>${it.name}</b><small>+${it.friend} amizade${it.romance ? ' · +' + it.romance + ' romance' : ''}${k === 'ring' ? ' · necessário para casar' : ''}</small></div>
           <button class="btn small ${it.price > st.money ? '' : 'gold'}" data-act="buy" data-arg="${k}" ${it.price > st.money ? 'disabled' : ''}>§${it.price}</button></div>`).join('')
+        + '<h3>Equipamentos</h3>' + bike
+        + '<h3>Adote um pet</h3>' + pet
         + '<h3>Você tem</h3>' + (Object.entries(GIFTS).some(([k]) => st.items[k] > 0)
           ? Object.entries(GIFTS).filter(([k]) => st.items[k] > 0).map(([k, it]) => `<div class="row"><span class="ico">${it.icon}</span><div class="grow"><b>${it.name}</b></div><span class="pill">× ${st.items[k]}</span></div>`).join('')
           : '<div class="empty">Nenhum presente ainda.</div>');

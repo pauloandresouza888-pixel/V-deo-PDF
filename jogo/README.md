@@ -43,8 +43,17 @@ e decora a casa — tudo no mesmo bairro que os outros jogadores estão usando.
   almoce no restaurante, descanse no hospital e ache caixas-surpresa no parque.
 - **Relacionamentos**: converse, elogie, conte piadas, paquere, beije, abrace, presenteie e case — com os
   16 vizinhos (NPCs) e com outros jogadores, que precisam aceitar o convite.
+- **Clima**: o tempo muda sozinho entre sol, nublado e chuva (o ícone fica ao lado do relógio). Quando chove
+  o bairro fica molhado, a chuva não entra nos prédios, o som fica abafado lá dentro e os vizinhos procuram
+  lugares cobertos. Ao ar livre, dá para **dançar na chuva**.
+- **Bicicleta**: compre a sua na loja (tecla `X` ou o botão da barra de ferramentas) e pedale pelo bairro —
+  é bem mais rápido que andar a pé.
+- **Mapa e táxi**: o mapa do bairro (tecla `T`) mostra onde você está, a distância até cada lugar e o preço
+  do táxi. Dá para ir a pé ou de táxi.
+- **Pet**: adote um cachorro ou um gato na loja e dê um nome. Clique nele para acariciar, brincar, alimentar
+  (§5), chamar ou pedir para ficar; ele segue você, passeia, dorme na caminha e passa fome e sono.
 - **Contas**: à meia-noite de cada dia são cobradas as contas da casa (aluguel + 2% do valor dos seus móveis).
-- **Metas**: 18 objetivos com recompensas em dinheiro.
+- **Metas**: 24 objetivos com recompensas em dinheiro.
 - **Multijogador**: veja os outros jogadores andando, converse no chat, use emotes, visite casas e dê presentes.
 - **Autonomia**: se você ficar parado, o personagem cuida das próprias necessidades (dá para desligar no perfil).
 
@@ -84,6 +93,8 @@ Vila Nova e Zona Sul. As ruas formam uma grade com avenidas e ruas locais, faixa
 | Modo construção | `B` (`R` gira, `Delete` vende, `Esc` cancela) |
 | Chat | `Enter` ou `C` (`/ajuda` mostra os comandos) |
 | Perfil / Jogadores online | `P` / `M` |
+| Mapa e táxi | `T` |
+| Montar / descer da bicicleta | `X` |
 | Ajuda | `H` ou o botão `?` |
 
 ## Desempenho
@@ -97,7 +108,7 @@ abra com `?q=N` na URL (`0` = qualidade completa … `5` = mínima), por exemplo
 ```
 jogo/
 ├── server.js            Servidor HTTP + WebSocket (salva em data/saves)
-├── shared/              Dados puros usados pelos dois lados (catálogo, mapa, rotas, NPCs)
+├── shared/              Dados puros usados pelos dois lados (catálogo, mapa, rotas, NPCs, clima)
 ├── public/              Cliente: index.html, style.css e js/ (Three.js em ES modules)
 └── tools/               Scripts internos de teste (não são necessários para jogar)
 ```

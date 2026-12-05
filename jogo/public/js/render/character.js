@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import {
-  mat, fabric, metal, wood as woodMat, add, rbox, rprism, box, ico, sphGeo, cylGeo, capGeo, torGeo, cached, mergeDeep,
+  mat, fabric, metal, wood as woodMat, add, rbox, rprism, box, ico, sphGeo, cylGeo, capGeo, torGeo, cached, mergeDeep, mergeStatic,
 } from './geo.js';
 
 export const SKIN = ['#fbdcc0', '#f1c27d', '#e0a96d', '#c68642', '#8d5524', '#5a3825'];
@@ -22,6 +22,8 @@ function shade(hex, k) {
   if (k >= 0) c.lerp(WHITE, k); else c.lerp(BLACK, -k);
   return c.getHex();
 }
+
+const _bikeUp = new THREE.Vector3(0, 1, 0), _bikeDir = new THREE.Vector3();
 
 const JOINT_KEYS = ['legL', 'legR', 'kneeL', 'kneeR', 'armL', 'armR', 'armLz', 'armRz', 'bodyY', 'bodyRx', 'bodyRz', 'headRx', 'headRy'];
 
@@ -59,6 +61,15 @@ function targets(pose, t, o) {
       o.armL = o.armR = -1.1; o.bodyY = -0.24; o.bodyRx = 0.14;
       break;
     }
+    // Pedalando na bicicleta: as pernas acompanham o círculo dos pedais (quadril a 0,63 m do chão)
+    case 'ride': {
+      const w = t * 9;
+      o.legL = -1.65 + s(w - 0.205) * 0.54; o.kneeL = 1.935 + s(w - 0.705) * 0.44;
+      o.legR = -1.65 - s(w - 0.205) * 0.54; o.kneeR = 1.935 - s(w - 0.705) * 0.44;
+      o.armL = o.armR = -1.1; o.armLz = 0.1; o.armRz = -0.1; o.bodyY = -0.18; o.bodyRx = 0.16;
+      break;
+    }
+    case 'rideStop': o.legL = -0.9; o.kneeL = 1.7; o.legR = -1.5; o.kneeR = 1.9; o.armL = o.armR = -1.0; o.armLz = 0.1; o.armRz = -0.1; o.bodyY = -0.2; o.bodyRx = 0.08; break;
     case 'sleep': o.bodyRx = -PI / 2; o.bodyY = 0.66; o.armLz = 0.12; o.armRz = -0.12; break;
     case 'faint': o.bodyRx = -PI / 2; o.bodyY = 0.15; o.armLz = 0.5; o.armRz = -0.5; break;
     case 'talk': o.armR = -0.95 + s(t * 5) * 0.3; o.armL = -0.15; o.headRx = s(t * 4) * 0.05; o.headRy = s(t * 1.7) * 0.12; break;
@@ -327,6 +338,47 @@ export class Avatar {
     mergeDeep(b);
     mergeDeep(eyes);
     this._makeBlanket();
+    this._makeBike(shirtC);
+  }
+
+  /** Bicicleta do personagem (aparece só nas poses "ride" e "rideStop"). */
+  _makeBike(color) {
+    if (this.bike) {
+      this.root.remove(this.bike);
+      this.bike.traverse((o) => { if (o.isMesh && o.userData.merged) o.geometry.dispose(); });
+      this.bike = null; this.crank = null;
+    }
+    const g = this.bike = new THREE.Group();
+    const frame = metal(shade(color, -0.08)), tire = mat(0x2b2d42, { roughness: 0.9 }), rim = metal(0xc9d1d9), dark = mat(0x22223b, { roughness: 0.6 });
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const tube = (a, b, r = 0.024) => {
+      const mesh = add(g, cylGeo(r, r, a.distanceTo(b), 6), frame, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+      mesh.quaternion.setFromUnitVectors(_bikeUp, _bikeDir.subVectors(b, a).normalize());
+    };
+    const A = V(0, 0.33, -0.42), F = V(0, 0.33, 0.8), B = V(0, 0.3, 0.42), S = V(0, 0.6, 0.12), Hd = V(0, 0.86, 0.74), Bar = V(0, 0.93, 0.8);
+    for (const c of [A, F]) {
+      add(g, torGeo(0.3, 0.03, PI * 2, 6, 16), tire, c.x, c.y, c.z).rotation.y = PI / 2;
+      add(g, torGeo(0.262, 0.012, PI * 2, 4, 16), rim, c.x, c.y, c.z).rotation.y = PI / 2;
+      for (const a of [0, PI / 2]) box(g, 0.012, 0.53, 0.012, rim, c.x, c.y, c.z).rotation.x = a;
+      add(g, cylGeo(0.03, 0.03, 0.09, 8), rim, c.x, c.y, c.z).rotation.z = PI / 2;
+    }
+    tube(A, B, 0.018); tube(A, S, 0.018); tube(B, S, 0.026); tube(B, Hd, 0.028); tube(S, Hd, 0.024); tube(Hd, F, 0.02); tube(Hd, Bar, 0.02);
+    rbox(g, 0.15, 0.05, 0.3, dark, 0, 0.62, 0.1, 0.02);                        // selim
+    box(g, 0.6, 0.035, 0.035, rim, 0, Bar.y, Bar.z);                           // guidão
+    for (const sx of [-1, 1]) rbox(g, 0.1, 0.05, 0.05, dark, sx * 0.27, Bar.y, Bar.z, 0.02);
+    mergeStatic(g);
+    // Pedivela e pedais giram junto com as pernas
+    const ck = this.crank = new THREE.Group();
+    ck.position.copy(B);
+    box(ck, 0.3, 0.02, 0.02, rim, 0, 0, 0);
+    for (const sx of [-1, 1]) {
+      box(ck, 0.02, 0.02, 0.15, rim, sx * 0.13, 0, sx * 0.075);
+      box(ck, 0.09, 0.02, 0.06, dark, sx * 0.16, 0, sx * 0.15);
+    }
+    mergeStatic(ck);
+    g.add(ck);
+    g.visible = this.pose === 'ride' || this.pose === 'rideStop';
+    this.root.add(g);
   }
 
   /** Manta que cobre o corpo quando o personagem dorme. */
@@ -386,6 +438,11 @@ export class Avatar {
     this.body.rotation.x = j.bodyRx; this.body.rotation.z = j.bodyRz;
     this.head.rotation.x = j.headRx; this.head.rotation.y = j.headRy;
     this.guitar.visible = pose === 'play';
+    if (this.bike) {
+      const riding = pose === 'ride' || pose === 'rideStop';
+      this.bike.visible = riding;
+      if (riding) this.crank.rotation.x = -(this.t * 9);
+    }
     // Piscada
     const blink = pose === 'sleep' ? 0.1 : ((this.t + this.blinkOff) % 3.6) < 0.12 ? 0.12 : 1;
     this.eyes.scale.y += (blink - this.eyes.scale.y) * Math.min(1, dt * 28);
@@ -397,6 +454,7 @@ export class Avatar {
 
   dispose() {
     this._disposeBody();
+    if (this.bike) this.bike.traverse((o) => { if (o.isMesh && o.userData.merged) o.geometry.dispose(); });
     if (this.gem) { this.gem.geometry.dispose(); this.gem.material.dispose(); }
   }
 }

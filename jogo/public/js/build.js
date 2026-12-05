@@ -32,6 +32,7 @@ export class BuildMode {
     const lot = this.lot;
     if (!lot || lot.type !== 'house') { g.ui.toast('Você só pode construir na sua casa.', '🏗️', 'bad'); return; }
     this.active = true;
+    g.dismount(true);
     g.runner.clear();
     g.ui.openPanel('build');
     g.ui.showBuildBar(true);

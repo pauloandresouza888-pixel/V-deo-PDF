@@ -54,6 +54,17 @@ export const GIFTS = {
   ring: { name: 'Anel', icon: '💍', price: 300, friend: 5, romance: 25 },
 };
 
+/** Equipamento do jogador (comprado na loja). */
+export const BIKE = { name: 'Bicicleta', icon: '🚲', price: 180 };
+
+/** Preço do táxi conforme a distância (em metros). */
+export const taxiFare = (d) => Math.max(5, Math.min(30, Math.round(5 + d * 0.07)));
+
+export const PET_KINDS = {
+  dog: { name: 'Cachorro', icon: '🐶', sound: 'bark', defaultName: 'Bolinha' },
+  cat: { name: 'Gato', icon: '🐱', sound: 'meow', defaultName: 'Mimi' },
+};
+
 export const GOALS = [
   { id: 'eat', icon: '🍔', text: 'Coma alguma coisa', reward: 20, test: (s) => s.stats.meals >= 1 },
   { id: 'sleep', icon: '😴', text: 'Durma na sua cama', reward: 20, test: (s) => s.stats.sleeps >= 1 },
@@ -73,6 +84,12 @@ export const GOALS = [
   { id: 'study', icon: '✏️', text: 'Estude na escola ou na biblioteca', reward: 60, test: (s) => s.stats.studies >= 1 },
   { id: 'haircut', icon: '💈', text: 'Corte o cabelo na barbearia', reward: 60, test: (s) => s.stats.haircuts >= 1 },
   { id: 'rich', icon: '💰', text: 'Tenha § 5.000', reward: 300, test: (s) => s.money >= 5000 },
+  { id: 'rain', icon: '🌧️', text: 'Dance na chuva', reward: 50, test: (s) => s.stats.rainDances >= 1 },
+  { id: 'bike', icon: '🚲', text: 'Compre uma bicicleta', reward: 40, test: (s) => s.items.bike >= 1 },
+  { id: 'ride', icon: '🚴', text: 'Pedale 300 metros', reward: 60, test: (s) => s.stats.bikeDist >= 300 },
+  { id: 'taxi', icon: '🚕', text: 'Pegue um táxi', reward: 30, test: (s) => s.stats.taxiRides >= 1 },
+  { id: 'pet', icon: '🐾', text: 'Adote um pet', reward: 40, test: (s) => !!s.pet },
+  { id: 'petplay', icon: '🎾', text: 'Brinque com seu pet 3 vezes', reward: 60, test: (s) => s.stats.petPlays >= 3 },
 ];
 
 export function skillLevelFromXp(xp) {
@@ -81,7 +98,10 @@ export function skillLevelFromXp(xp) {
   return lv;
 }
 
-const DEFAULT_STATS = { meals: 0, sleeps: 0, showers: 0, chats: 0, workHours: 0, workHoursToday: 0, workDay: 0, furnitureBought: 0, paintings: 0, workouts: 0, gifts: 0, kisses: 0, movies: 0, studies: 0, haircuts: 0 };
+const DEFAULT_STATS = {
+  meals: 0, sleeps: 0, showers: 0, chats: 0, workHours: 0, workHoursToday: 0, workDay: 0, furnitureBought: 0, paintings: 0,
+  workouts: 0, gifts: 0, kisses: 0, movies: 0, studies: 0, haircuts: 0, rainDances: 0, bikeDist: 0, taxiRides: 0, petPets: 0, petPlays: 0, petFeeds: 0,
+};
 
 export class PlayerState extends Emitter {
   constructor() {
@@ -97,7 +117,8 @@ export class PlayerState extends Emitter {
     this.job = { level: 0, xp: 0 };
     this.skills = { cooking: 0, charisma: 0, logic: 0, fitness: 0, creativity: 0 };
     this.rels = {};
-    this.items = { flowers: 0, chocolate: 0, teddy: 0, ring: 0 };
+    this.items = { flowers: 0, chocolate: 0, teddy: 0, ring: 0, bike: 0 };
+    this.pet = null;             // { kind: 'dog' | 'cat', name, hunger, love, energy, color }
     this.mealReady = false;      // há uma refeição cozida esperando para ser comida na mesa
     this.goals = {};
     this.stats = { ...DEFAULT_STATS };
@@ -138,6 +159,14 @@ export class PlayerState extends Emitter {
     if (s.items && typeof s.items === 'object') {
       for (const k of Object.keys(this.items)) if (Number.isFinite(s.items[k])) this.items[k] = Math.max(0, Math.floor(s.items[k]));
     }
+    if (s.pet && typeof s.pet === 'object' && PET_KINDS[s.pet.kind]) {
+      const p = s.pet;
+      this.pet = {
+        kind: p.kind, name: String(p.name || PET_KINDS[p.kind].defaultName).slice(0, 14),
+        hunger: clamp(Number(p.hunger) || 0, 0, 100), love: clamp(Number(p.love) || 0, 0, 100), energy: clamp(Number(p.energy) || 0, 0, 100),
+        color: ((p.color | 0) % 4 + 4) % 4,
+      };
+    } else this.pet = null;
     if (s.goals && typeof s.goals === 'object') this.goals = { ...s.goals };
     if (s.stats && typeof s.stats === 'object') {
       for (const k of Object.keys(DEFAULT_STATS)) if (Number.isFinite(s.stats[k])) this.stats[k] = s.stats[k];
@@ -151,7 +180,7 @@ export class PlayerState extends Emitter {
   toJSON() {
     return {
       name: this.name, look: this.look, needs: this.needs, money: this.money, job: this.job,
-      skills: this.skills, rels: this.rels, items: this.items, goals: this.goals, stats: this.stats,
+      skills: this.skills, rels: this.rels, items: this.items, pet: this.pet, goals: this.goals, stats: this.stats,
       autonomy: this.autonomy, lastBillDay: this.lastBillDay, settings: this.settings, tutorial: this.tutorial,
     };
   }

@@ -10,6 +10,7 @@ class AudioManager {
     this.master = null;
     this.musicTimer = null;
     this.step = 0;
+    this.rain = null;
   }
 
   /** Deve ser chamado após um gesto do usuário. */
@@ -27,7 +28,30 @@ class AudioManager {
 
   setEnabled(on) {
     this.enabled = !!on;
-    if (!on) this.setMusic(false);
+    if (!on) { this.setMusic(false); this.setRain(0); }
+  }
+
+  /** Chuva contínua (0 = silêncio). `muffled` abafa o som quando o jogador está em casa. */
+  setRain(level, muffled = false) {
+    if (!this.ctx || !this.enabled) level = 0;
+    if (!this.rain && level > 0.01 && this.ctx) {
+      const len = this.ctx.sampleRate * 2;
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf; src.loop = true;
+      const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 600;
+      const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3400;
+      const g = this.ctx.createGain(); g.gain.value = 0;
+      src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(this.master);
+      src.start();
+      this.rain = { src, lp, g };
+    }
+    if (!this.rain) return;
+    const t = this.ctx.currentTime;
+    this.rain.g.gain.setTargetAtTime(level * (muffled ? 0.03 : 0.085), t, 0.5);
+    this.rain.lp.frequency.setTargetAtTime(muffled ? 650 : 3400, t, 0.5);
   }
 
   setMusic(on) {
@@ -98,6 +122,18 @@ class AudioManager {
       case 'door': this._noise(0.12, { vol: 0.1, freq: 300 }); break;
       case 'place': this._tone(180, 0.09, { type: 'triangle', vol: 0.2, slide: 0.6 }); this._noise(0.05, { vol: 0.08, freq: 400 }); break;
       case 'sell': this._tone(N(12), 0.06, { type: 'square', vol: 0.07 }); this._tone(N(7), 0.12, { type: 'square', vol: 0.07, at: 0.06 }); break;
+      case 'bell': this._tone(1568, 0.12, { type: 'sine', vol: 0.12 }); this._tone(2093, 0.22, { type: 'sine', vol: 0.12, at: 0.09 }); break;
+      case 'car':
+        this._noise(0.5, { vol: 0.07, freq: 220 });
+        this._tone(440, 0.12, { type: 'square', vol: 0.06, at: 0.05 }); this._tone(554, 0.18, { type: 'square', vol: 0.06, at: 0.17 });
+        break;
+      case 'bark':
+        this._tone(420, 0.09, { type: 'sawtooth', vol: 0.11, slide: 0.55 }); this._noise(0.06, { vol: 0.05, freq: 900 });
+        this._tone(400, 0.1, { type: 'sawtooth', vol: 0.1, slide: 0.55, at: 0.15 });
+        break;
+      case 'meow':
+        this._tone(620, 0.18, { type: 'triangle', vol: 0.11, slide: 1.45 }); this._tone(900, 0.24, { type: 'triangle', vol: 0.1, at: 0.16, slide: 0.6 });
+        break;
       default: break;
     }
   }

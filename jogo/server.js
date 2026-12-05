@@ -13,6 +13,7 @@ import {
 } from './shared/world.js';
 import { PathFinder } from './shared/path.js';
 import { NPCS, npcPlan } from './shared/npcs.js';
+import { weatherAt } from './shared/weather.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -121,7 +122,7 @@ function writeSave(token, data) {
   fs.renameSync(tmp, f);
 }
 
-const STATE_KEYS = ['name', 'look', 'needs', 'money', 'job', 'skills', 'rels', 'items', 'goals', 'stats', 'autonomy', 'lastBillDay', 'settings', 'tutorial'];
+const STATE_KEYS = ['name', 'look', 'needs', 'money', 'job', 'skills', 'rels', 'items', 'pet', 'goals', 'stats', 'autonomy', 'lastBillDay', 'settings', 'tutorial'];
 function sanitizeState(s) {
   if (!s || typeof s !== 'object') return {};
   const out = {};
@@ -217,6 +218,9 @@ function chooseDest(n, plan) {
     n.dest = pickSeat(n, 'cafe') || workSpot(n);
   } else if (plan === 'work') {
     n.dest = workSpot(n);
+  } else if (weatherAt(gameTime()) === 'rain') {
+    // Chovendo: o lazer acontece em lugares cobertos
+    n.dest = pickSeat(n, 'cafe') || pickSeat(n, 'library') || workSpot(n);
   } else {
     const r = Math.random();
     n.dest = (r < 0.42 && pickSeat(n, 'park')) || (r < 0.68 && pickSeat(n, 'cafe'))

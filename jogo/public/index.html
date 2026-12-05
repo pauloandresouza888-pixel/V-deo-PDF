@@ -26,6 +26,7 @@
       <div class="chip money" title="Dinheiro"><span class="coin">§</span><b id="money">0</b></div>
       <div class="chip clock" title="Dia e hora">
         <span id="clockIcon">☀️</span>
+        <span id="weatherIcon" title="Clima">☀️</span>
         <span class="clock-text"><b id="clock">08:00</b><small id="dayName">Segunda</small></span>
       </div>
       <button class="chip online" id="onlineChip" title="Jogadores on-line">
@@ -34,6 +35,8 @@
     </header>
 
     <nav id="tools">
+      <button data-tool="map" title="Mapa e táxi (T)">🗺️</button>
+      <button data-tool="bike" title="Bicicleta (X)">🚲</button>
       <button data-tool="build" title="Construir e decorar (B)">🏗️</button>
       <button data-tool="goals" title="Metas">🎯</button>
       <button data-tool="profile" title="Perfil, habilidades e relacionamentos (P)">👤</button>
@@ -71,6 +74,7 @@
     <div id="daynight"></div>
   </div>
 
+  <div id="fade"></div>
   <div id="tooltip" class="hidden"></div>
   <div id="menu" class="hidden"></div>
   <aside id="panel" class="hidden"></aside>

@@ -64,6 +64,13 @@ export class LocalPlayer extends Actor {
     this.arrived = true;
     this.goal = null;
     this.stepT = 0;
+    this.riding = false;      // na bicicleta: anda mais rápido
+  }
+
+  setRiding(on) {
+    this.riding = !!on;
+    this.speed = this.riding ? 7.2 : 3.4;
+    if (this.riding && this.pose === 'idle') this.pose = 'rideStop';
   }
 
   /** Segue uma lista de pontos; ao chegar, assume a pose final. */
@@ -81,6 +88,7 @@ export class LocalPlayer extends Actor {
     this.arrived = true;
     this.moving = false;
     this.goal = null;
+    if (this.pose === 'walk' || this.pose === 'run' || this.pose === 'ride') this.pose = this.riding ? 'rideStop' : 'idle';
   }
 
   _arrive() {
@@ -92,6 +100,7 @@ export class LocalPlayer extends Actor {
       if (g.yaw != null) this.targetYaw = g.yaw;
       this.pose = g.pose || 'idle';
     }
+    if (this.riding && this.pose === 'idle') this.pose = 'rideStop';
     this.goal = null;
   }
 
@@ -115,9 +124,10 @@ export class LocalPlayer extends Actor {
         }
       }
       if (this.moving) {
-        this.pose = 'walk';
+        this.pose = this.riding ? 'ride' : 'walk';
         this.stepT += dt;
-        if (this.stepT > 0.34) { this.stepT = 0; this.game.audio.play('step'); }
+        if (this.stepT > 0.34) { this.stepT = 0; if (!this.riding) this.game.audio.play('step'); }
+        if (this.riding && this.game.state) this.game.state.stats.bikeDist = (this.game.state.stats.bikeDist || 0) + this.speed * dt;
       }
     }
     this.yaw = angleLerp(this.yaw, this.targetYaw, 1 - Math.exp(-dt * 12));

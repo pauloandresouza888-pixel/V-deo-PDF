@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from '/vendor/three/examples/jsm/environments/RoomEnvironment.js';
 import { clamp, angleDiff } from '../util.js';
-import { W, H, PREVIEW_SPOT } from '/shared/world.js';
+import { W, H, PREVIEW_SPOT, LOTS } from '/shared/world.js';
 import { icoGeo, mergeStatic } from './geo.js';
 
 // Tons do céu e da luz ao longo do dia (sky = horizonte, top = zênite, env = luz ambiente por reflexo)
@@ -92,6 +92,23 @@ function buildClouds() {
   group.position.set(W / 2, 0, H / 2);
   return mergeStatic(group);
 }
+/** Chuva: riscos que caem ao redor da câmera (não chove dentro dos prédios). */
+function buildRain(roof) {
+  const N = 1500;
+  const pos = new Float32Array(N * 6);
+  const d = new Float32Array(N * 4);       // x, y, z (x e z em [-1, 1], relativos ao alvo da câmera), velocidade
+  const rnd = lcg(4242);
+  for (let i = 0; i < N; i++) {
+    d[i * 4] = rnd() * 2 - 1; d[i * 4 + 1] = rnd() * 26; d[i * 4 + 2] = rnd() * 2 - 1; d[i * 4 + 3] = 20 + rnd() * 9;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.LineBasicMaterial({ color: 0xd7e6f5, transparent: true, opacity: 0, depthWrite: false, fog: false });
+  const lines = new THREE.LineSegments(geo, m);
+  lines.frustumCulled = false; lines.visible = false; lines.renderOrder = 6;
+  return { lines, pos, d, N, roof, h: 26 };
+}
+
 const _c1 = new THREE.Color(), _c2 = new THREE.Color();
 function lerpColor(out, a, b, t) {
   _c1.setHex(a); _c2.setHex(b);
@@ -142,6 +159,18 @@ export class Stage {
     this.scene.add(this.sky);
     this.clouds = buildClouds();
     this.scene.add(this.clouds);
+    this.cloudMat = null;
+    this.clouds.traverse((o) => { if (o.isMesh) this.cloudMat = o.material; });
+
+    // Clima: 'sun' | 'cloud' | 'rain' (os valores de nebulosidade e chuva são misturados aos poucos)
+    this.weather = 'sun'; this.overcast = 0; this.wet = 0;
+    const roof = new Uint8Array(W * H);
+    for (const lot of LOTS) {
+      if (!lot.shell) continue;
+      for (let z = lot.shell.z0; z <= lot.shell.z1; z++) for (let x = lot.shell.x0; x <= lot.shell.x1; x++) roof[x + z * W] = 1;
+    }
+    this.rain = buildRain(roof);
+    this.scene.add(this.rain.lines);
 
     this.sunDir = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
     this.hour = 12;
@@ -212,6 +241,35 @@ export class Stage {
     this.width = w; this.height = h;
   }
 
+  setWeather(kind) { this.weather = kind; }
+
+  _updateRain(dt) {
+    const r = this.rain;
+    if (this.wet < 0.02) { r.lines.visible = false; return; }
+    r.lines.visible = true;
+    const t = this.rig.target, R = clamp(this.rig.dist * 0.85, 30, 120);
+    const len = 0.55 + this.rig.dist * 0.012, sl = len * 0.12;
+    const d = r.d, pos = r.pos, roof = r.roof;
+    for (let i = 0, j = 0; i < r.N; i++, j += 4) {
+      let y = d[j + 1] - d[j + 3] * dt;
+      if (y < 0) { y = r.h * (0.55 + Math.random() * 0.45); d[j] = Math.random() * 2 - 1; d[j + 2] = Math.random() * 2 - 1; }
+      d[j + 1] = y;
+      const x = t.x + d[j] * R, z = t.z + d[j + 2] * R;
+      const cx = Math.floor(x), cz = Math.floor(z), k = i * 6;
+      if (cx < 0 || cz < 0 || cx >= W || cz >= H || roof[cx + cz * W]) {
+        pos[k] = pos[k + 3] = x; pos[k + 2] = pos[k + 5] = z;
+        pos[k + 1] = pos[k + 4] = -60;        // dentro de um prédio: o risco some
+      } else {
+        pos[k] = x; pos[k + 1] = y; pos[k + 2] = z;
+        pos[k + 3] = x + sl; pos[k + 4] = y + len; pos[k + 5] = z;
+      }
+    }
+    r.lines.geometry.attributes.position.needsUpdate = true;
+    r.lines.material.opacity = this.wet * 0.5;
+    const day = 1 - this.night;
+    r.lines.material.color.setRGB(0.12 + 0.72 * day, 0.16 + 0.74 * day, 0.23 + 0.72 * day);
+  }
+
   /** Atualiza a iluminação conforme a hora (0–24). */
   setHour(hour) {
     this.hour = ((hour % 24) + 24) % 24;
@@ -242,9 +300,39 @@ export class Stage {
     this.stars.material.opacity = this.night * 0.9;
     this.stars.visible = this.night > 0.02;
     this.clouds.visible = this.night < 0.9;
+    // Clima: céu acinzentado, menos sol, neblina mais próxima e nuvens escuras
+    const oc = this.overcast, wet = this.wet;
+    if (this.cloudMat) this.cloudMat.color.setRGB(1 - 0.42 * oc, 1 - 0.4 * oc, 1 - 0.36 * oc);
+    this.scene.fog.near = 150 - 70 * wet;
+    this.scene.fog.far = 430 - 210 * wet;
+    if (oc > 0.002 || wet > 0.002) {
+      _c1.setHex(0xb4c0cc).lerp(_c2.setHex(0x161c2a), this.night);
+      const k = Math.min(0.88, oc * 0.55 + wet * 0.3);
+      this.skyColor.lerp(_c1, k);
+      this.scene.background.copy(this.skyColor);
+      this.scene.fog.color.copy(this.skyColor);
+      u.horizon.value.lerp(_c1, k);
+      u.top.value.lerp(_c1, k * 0.92);
+      this.sun.color.lerp(_c2.setHex(0xdfe6ee), 0.5 * oc);
+      this.sun.intensity *= 1 - 0.5 * oc - 0.2 * wet;
+      this.hemi.intensity *= 1 - 0.14 * oc - 0.12 * wet;
+      this.scene.environmentIntensity *= 1 - 0.3 * oc;
+      u.glow.value *= 1 - 0.85 * oc;
+      this.stars.material.opacity *= 1 - oc;
+      this.stars.visible = this.stars.material.opacity > 0.02;
+    }
   }
 
   update(dt) {
+    const to = this.weather === 'rain' ? 1 : this.weather === 'cloud' ? 0.6 : 0;
+    const tr = this.weather === 'rain' ? 1 : 0;
+    if (Math.abs(to - this.overcast) > 0.0005 || Math.abs(tr - this.wet) > 0.0005) {
+      const k = 1 - Math.exp(-dt * 0.8);
+      this.overcast += (to - this.overcast) * k;
+      this.wet += (tr - this.wet) * k;
+      this.setHour(this.hour);
+    }
+    this._updateRain(dt);
     this.rig.update(dt);
     const t = this.rig.target;
     // Sombra: o volume acompanha a câmera e cresce com o zoom; o alvo é encaixado na grade de
