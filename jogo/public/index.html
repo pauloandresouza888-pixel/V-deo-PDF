@@ -8,11 +8,89 @@
   <title>Bairro Vivo — simule a sua vida</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 4 58 26v32H6V26z' fill='%232ec27e'/%3E%3Cpath d='M32 4 58 26H6z' fill='%231f9d63'/%3E%3Crect x='26' y='36' width='12' height='22' rx='2' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
+  <script>
+    // Rede de segurança: se o jogo não conseguir carregar, mostra um aviso com saída em vez de uma tela vazia.
+    (function () {
+      var shown = false;
+      function show(title, msg, detail) {
+        if (shown) return; shown = true;
+        var f = document.getElementById('fatal');
+        if (!f) { document.title = title; return; }
+        document.getElementById('fatalTitle').textContent = title;
+        document.getElementById('fatalMsg').textContent = msg;
+        var d = document.getElementById('fatalDetail');
+        if (detail) d.textContent = String(detail).slice(0, 240); else d.classList.add('hidden');
+        f.classList.remove('hidden');
+        var b = document.getElementById('boot'); if (b) b.classList.add('hidden');
+      }
+      function report(title, msg, detail) {
+        if (window.__bvReport) window.__bvReport(title, msg, detail); else show(title, msg, detail);
+      }
+      window.addEventListener('error', function (e) {
+        var t = e && e.target;
+        if (t && t !== window && (t.tagName === 'SCRIPT' || t.tagName === 'LINK')) {
+          report('Não foi possível carregar o jogo', 'Alguns arquivos do jogo não foram baixados. Verifique a conexão e recarregue a página.', t.src || t.href);
+        } else if (e && e.message) {
+          report('Não foi possível iniciar o jogo', 'Ocorreu um erro ao preparar o bairro. Recarregue a página para tentar de novo.', e.message);
+        }
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) {
+        var r = e && e.reason;
+        report('Não foi possível iniciar o jogo', 'Ocorreu um erro ao preparar o bairro. Recarregue a página para tentar de novo.', r && (r.message || r));
+      });
+      window.__bvSafe = function () {
+        try { localStorage.setItem('bv_gfx', '"low"'); } catch (err) { /* sem armazenamento */ }
+        location.href = location.pathname + '?q=5';
+      };
+      window.__bvReload = function () { location.reload(); };
+      document.addEventListener('DOMContentLoaded', function () {
+        document.getElementById('btnReload').onclick = window.__bvReload;
+        document.getElementById('btnSafe').onclick = window.__bvSafe;
+        var tips = [
+          'Dica: clique no chão para andar e nos objetos para interagir.',
+          'Dica: a balsa e o metrô levam você para as outras ilhas.',
+          'Dica: você pode visitar a casa dos outros moradores.',
+          'Dica: trabalhe das 9h às 17h para ganhar dinheiro.',
+          'Dica: no modo construção (B) você decora a sua casa.',
+          'Dica: clique nas pessoas para conversar e fazer amigos.',
+        ];
+        document.getElementById('bootTip').textContent = tips[Math.floor(Math.random() * tips.length)];
+      });
+    })();
+  </script>
   <script type="importmap">
     { "imports": { "three": "/vendor/three/build/three.module.js" } }
   </script>
 </head>
 <body>
+  <!-- Ícones (SVG, para não depender de fontes de emoji) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="bvLogoBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#46dd9b"/><stop offset="1" stop-color="#1f9d63"/></linearGradient>
+      <symbol id="i-logo" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="18" fill="url(#bvLogoBg)"/>
+        <path d="M32 12 52 29.5V49a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3V29.5z" fill="#fff"/>
+        <path d="M32 12 52 29.5H12z" fill="#d9fbea"/>
+        <rect x="26.5" y="35" width="11" height="17" rx="3" fill="#2ec27e"/>
+        <circle cx="32" cy="24.5" r="3.2" fill="#2ec27e"/>
+      </symbol>
+      <symbol id="i-how" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.6a2.7 2.7 0 1 1 3.9 2.4c-.8.4-1.3 1-1.3 1.9"/><circle cx="12" cy="17" r=".9" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-gfx" viewBox="0 0 24 24"><path d="M11 3.5 12.9 8.6 18 10.5 12.9 12.4 11 17.5 9.1 12.4 4 10.5 9.1 8.6z"/><path d="M18 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></symbol>
+      <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.6 7.6 0 0 1 0 11"/></symbol>
+      <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
+      <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="9" cy="9" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="9" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="9" cy="15" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r="1.1" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a.6.6 0 0 0 .9.5l11-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3"/><path d="M3 19c.5-3.2 2.8-5 6-5s5.5 1.8 6 5"/><path d="M15.5 5.8a3 3 0 0 1 0 5.4M17.5 14.4c1.9.7 3.1 2.2 3.5 4.6"/></symbol>
+      <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.2" r=".9" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></symbol>
+    </defs>
+  </svg>
+
   <canvas id="game"></canvas>
   <div id="labels"></div>
 
@@ -80,52 +158,113 @@
   <aside id="panel" class="hidden"></aside>
   <div id="modal" class="hidden"></div>
 
-  <!-- Tela inicial -->
-  <div id="start">
-    <div class="start-card">
-      <div class="logo">
-        <span class="logo-icon">🏘️</span>
-        <div>
-          <h1>Bairro Vivo</h1>
-          <p>Construa a sua vida, faça amigos e decore a sua casa — junto com os vizinhos.</p>
-        </div>
-      </div>
-
-      <div class="start-panel">
-        <div class="pick">
-          <div class="pick-head"><h2>Onde você quer morar?</h2><span id="islandOnline"></span></div>
-          <div id="islandList" class="islands" role="radiogroup" aria-label="Escolha a ilha"></div>
-          <div id="islandDesc" class="island-desc"></div>
-        </div>
-
-        <div id="welcomeBack" class="hidden">
-          <button id="btnContinue" class="btn primary">Continuar como <b id="savedName"></b></button>
-          <button id="btnNew" class="btn ghost">Criar novo morador</button>
-          <p class="fine">Mudar de ilha mantém seu personagem, mas você ganha uma casa nova por lá.</p>
-        </div>
-
-      <form id="createForm" class="hidden">
-        <label class="field">
-          <span>Como você quer ser chamado?</span>
-          <input id="nameInput" type="text" maxlength="16" placeholder="Seu nome" required>
-        </label>
-
-        <div class="field row"><span>Pele</span><div class="swatches" data-look="skin"></div></div>
-        <div class="field row"><span>Cabelo</span><div class="pills" data-look="hair"></div></div>
-        <div class="field row"><span>Cor do cabelo</span><div class="swatches" data-look="hairColor"></div></div>
-        <div class="field row"><span>Blusa</span><div class="swatches" data-look="shirt"></div></div>
-        <div class="field row"><span>Calça</span><div class="swatches" data-look="pants"></div></div>
-        <label class="check"><input type="checkbox" data-look="glasses"> Usar óculos</label>
-
-        <button type="submit" class="btn primary" id="btnPlay">Entrar no bairro ▶</button>
-        <p class="fine">Todos jogam no mesmo mundo e podem visitar a casa uns dos outros.</p>
-      </form>
-      </div>
+  <!-- Tela de carregamento (aparece antes de o bairro ser montado) -->
+  <div id="boot">
+    <div class="boot-box">
+      <svg class="boot-logo" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-logo"/></svg>
+      <h1>Bairro Vivo</h1>
+      <p class="boot-sub">Simulador de vida em 3D para jogar com os vizinhos</p>
+      <div class="boot-bar" role="progressbar" aria-label="Carregamento do jogo"><i id="bootBar"></i></div>
+      <p id="bootStatus" class="boot-status">Carregando…</p>
+      <p id="bootTip" class="boot-tip"></p>
     </div>
   </div>
 
-  <div id="loading" class="hidden"><div class="spinner"></div><span>Carregando o bairro…</span></div>
-  <div id="fatal" class="hidden"></div>
+  <!-- Menu inicial -->
+  <div id="start" class="hidden">
+    <div class="menu">
+      <header class="brand">
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><use href="#i-logo"/></svg>
+        <div class="brand-text">
+          <h1>Bairro Vivo</h1>
+          <p>Construa a sua vida, faça amigos e decore a sua casa.</p>
+        </div>
+      </header>
+
+      <div class="panel">
+        <div class="steps" role="tablist" aria-label="Passos para entrar">
+          <button type="button" class="step on" id="tabIsland" role="tab" aria-selected="true" aria-controls="paneIsland"><span class="num">1</span>Onde morar</button>
+          <span class="step-line" aria-hidden="true"></span>
+          <button type="button" class="step" id="tabResident" role="tab" aria-selected="false" aria-controls="paneResident"><span class="num">2</span>Seu morador</button>
+        </div>
+
+        <section class="pane on" id="paneIsland" role="tabpanel" aria-labelledby="tabIsland">
+          <div id="welcomeBack" class="welcome hidden">
+            <div class="welcome-text">
+              <b>Bem-vindo de volta, <span id="savedName"></span>!</b>
+              <small id="savedInfo"></small>
+            </div>
+            <div class="welcome-actions">
+              <button type="button" id="btnContinue" class="btn primary"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg>Continuar como <b id="savedName2"></b></button>
+              <button type="button" id="btnNew" class="btn ghost">Novo morador</button>
+            </div>
+          </div>
+
+          <h2 class="pane-title" id="islandTitle">Escolha a sua ilha</h2>
+          <div id="islandList" class="islands" role="radiogroup" aria-label="Escolha a ilha"></div>
+          <div id="islandDesc" class="island-desc"></div>
+
+          <div class="pane-actions" id="islandActions">
+            <p class="fine" id="islandHint">Mude de ilha depois, de balsa ou de metrô.</p>
+            <button type="button" id="btnNext" class="btn primary">Continuar<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          </div>
+        </section>
+
+        <section class="pane" id="paneResident" role="tabpanel" aria-labelledby="tabResident">
+          <form id="createForm" autocomplete="off">
+            <div class="pane-head">
+              <h2 class="pane-title">Crie o seu morador</h2>
+              <button type="button" id="btnRandom" class="link"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-dice"/></svg>Sortear visual</button>
+            </div>
+            <label class="field">
+              <span>Como você quer ser chamado?</span>
+              <input id="nameInput" type="text" maxlength="16" placeholder="Seu nome" required>
+            </label>
+
+            <div class="field row"><span>Pele</span><div class="swatches" data-look="skin"></div></div>
+            <div class="field row"><span>Cabelo</span><div class="pills" data-look="hair"></div></div>
+            <div class="field row"><span>Cor do cabelo</span><div class="swatches" data-look="hairColor"></div></div>
+            <div class="field row"><span>Blusa</span><div class="swatches" data-look="shirt"></div></div>
+            <div class="field row"><span>Calça</span><div class="swatches" data-look="pants"></div></div>
+            <label class="check"><input type="checkbox" data-look="glasses"> Usar óculos</label>
+
+            <div class="pane-actions">
+              <button type="button" id="btnBack" class="btn ghost"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-back"/></svg>Voltar</button>
+              <button type="submit" class="btn primary" id="btnPlay"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg>Entrar no bairro</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <footer class="menu-foot">
+        <span class="status" id="serverStatus"><i class="dot"></i><span id="serverText">Conectando ao servidor…</span></span>
+        <span class="foot-btns">
+          <button type="button" class="foot-btn" id="btnHow"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-how"/></svg>Como jogar</button>
+          <button type="button" class="foot-btn" id="btnGfx"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-gfx"/></svg>Gráficos: <b id="gfxLabel">Automático</b></button>
+          <button type="button" class="foot-btn" id="btnSound"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use id="soundIcon" href="#i-sound"/></svg>Som: <b id="soundLabel">Ligado</b></button>
+        </span>
+      </footer>
+    </div>
+    <p class="notice hidden" id="softNotice"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bolt"/></svg><span class="long">Sem aceleração gráfica neste aparelho: o jogo está no modo mais leve e pode ficar lento. Ative a aceleração de hardware do navegador para jogar melhor.</span><span class="short">Sem aceleração gráfica: modo leve ativado.</span></p>
+    <div id="previewTag" class="preview-tag hidden" aria-hidden="true"><b id="previewName"></b><small id="previewIsland"></small></div>
+  </div>
+
+  <div id="loading" class="hidden"><div class="spinner"></div><span>Carregando o bairro…</span><button type="button" id="btnCancel" class="btn ghost hidden">Voltar ao menu</button></div>
+
+  <!-- Aviso de erro (nada de tela em branco) -->
+  <div id="fatal" class="hidden" role="alert">
+    <div class="fatal-card">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-warn"/></svg>
+      <h2 id="fatalTitle">Não foi possível iniciar o jogo</h2>
+      <p id="fatalMsg"></p>
+      <code id="fatalDetail" class="hidden"></code>
+      <div class="fatal-actions">
+        <button type="button" id="btnReload" class="btn primary"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-reload"/></svg>Recarregar</button>
+        <button type="button" id="btnSafe" class="btn"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bolt"/></svg>Abrir em modo leve</button>
+      </div>
+    </div>
+  </div>
+  <noscript><div class="noscript">O Bairro Vivo precisa de JavaScript para funcionar. Ative o JavaScript e recarregue a página.</div></noscript>
 
   <script type="module" src="/js/main.js"></script>
 </body>

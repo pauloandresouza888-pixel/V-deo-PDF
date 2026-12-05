@@ -18,6 +18,11 @@ e decora a casa — em quatro ilhas que os outros jogadores estão usando.
    Para jogar com amigos na mesma rede, use o IP do computador onde o servidor está rodando
    (`http://SEU_IP:3000`). A porta pode ser trocada com `PORT=8080 npm start`.
 
+3. O jogo abre com uma tela de carregamento e depois o **menu inicial**, em dois passos:
+   **1 · Onde morar** (escolha a ilha, com a descrição e o número de moradores on-line) e
+   **2 · Seu morador** (nome e visual, com o personagem aparecendo ao vivo). Quem já jogou vê
+   **Continuar como…** e pode trocar de ilha. No rodapé ficam *Como jogar*, *Gráficos* e *Som*.
+
 ## O que dá para fazer
 
 - **Necessidades**: fome, energia, higiene, bexiga, diversão e social. Se ficarem no fim, o personagem passa mal.
@@ -106,9 +111,16 @@ Metrópole e a igreja, de Porto Azul.
   prédios fica iluminado.
 - **Chuva**: piso molhado e escurecido, poças com reflexo e ondulações das gotas.
 
-Em **Configurações → Gráficos** dá para escolher entre Automático, Alto, Médio e Baixo. No modo
-Automático o jogo começa na qualidade completa e reduz sozinho se os quadros ficarem lentos. Para fixar
-um nível pela URL, use `?q=N` (`0` = completo … `5` = mínimo), por exemplo `http://localhost:3000/?q=3`.
+Em **Configurações → Gráficos** (ou no rodapé do menu inicial) dá para escolher entre Automático, Alto,
+Médio e Baixo. No modo Automático o jogo começa num nível intermediário, sobe um nível de cada vez
+enquanto os quadros forem rápidos e desce assim que ficarem lentos, sem voltar ao nível que ficou
+pesado demais. Para fixar um nível pela URL, use `?q=N` (`0` = completo … `5` = mínimo), por exemplo
+`http://localhost:3000/?q=3`.
+
+Sem aceleração de hardware (WebGL por software, como no SwiftShader) o jogo abre direto no nível
+mínimo, com meia resolução, e avisa no menu. Se a imagem cair (perda de contexto WebGL) o jogo tenta
+retomar sozinho; se não conseguir, mostra um aviso com os botões **Recarregar** e **Abrir em modo
+leve** (`?q=5`). Erros de carregamento também aparecem como aviso, nunca como tela em branco.
 
 ## Estrutura
 

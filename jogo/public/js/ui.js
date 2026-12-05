@@ -10,7 +10,6 @@ import { SKIN, HAIR_COLORS, SHIRTS, PANTS, HAIR_STYLES } from './render/characte
 
 const $ = (id) => document.getElementById(id);
 const GFX = [['auto', 'Automático'], ['high', 'Alto'], ['medium', 'Médio'], ['low', 'Baixo']];
-const GFX_LEVEL = { high: 0, medium: 2, low: 4 };
 
 export function lookEditorHTML() {
   return `
@@ -394,13 +393,11 @@ export class UI {
       case 'buy': g.buyGift(arg); this.refreshPanel(); break;
       case 'wave': g.enqueue('wave', { kind: 'actor', actor: g.actors.getPlayer(arg) }); this.closePanel(); break;
       case 'visit': g.visit(arg); this.closePanel(); break;
-      case 'sound': st.settings.sound = !st.settings.sound; g.audio.setEnabled(st.settings.sound); g.audio.play('click'); this.refreshPanel(); break;
+      case 'sound': st.settings.sound = !st.settings.sound; store.set('bv_sound', st.settings.sound); g.audio.setEnabled(st.settings.sound); g.audio.play('click'); this.refreshPanel(); break;
       case 'music': st.settings.music = !st.settings.music; g.audio.init(); g.audio.setMusic(st.settings.music); this.refreshPanel(); break;
       case 'gfx': {
         const next = GFX[(GFX.findIndex((x) => x[0] === store.get('bv_gfx', 'auto')) + 1) % GFX.length][0];
-        store.set('bv_gfx', next);
-        g.stage.adaptive = next === 'auto';
-        g.stage.applyQuality(next in GFX_LEVEL ? GFX_LEVEL[next] : 0);
+        g.stage.setGfx(next);
         g.audio.play('click'); this.refreshPanel(); break;
       }
       case 'logout': g.logout(); break;

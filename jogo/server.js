@@ -520,98 +520,101 @@ wss.on('connection', (ws) => {
   ws.on('pong', () => { ws.isAlive = true; });
 
   ws.on('message', (raw) => {
-    let m;
-    try { m = JSON.parse(raw); } catch { return; }
-    if (!m || typeof m.t !== 'string') return;
-    if (m.t === 'hello') { handleHello(ws, m); return; }
-    const p = ws.player;
-    if (!p) return;
-    switch (m.t) {
-      case 'p': {
-        p.x = Math.min(W - 1.01, Math.max(1, num(m.x, p.x)));
-        p.z = Math.min(H - 1.01, Math.max(1, num(m.z, p.z)));
-        p.yaw = num(m.yaw, p.yaw);
-        p.pose = typeof m.pose === 'string' ? m.pose.slice(0, 16) : 'idle';
-        p.mood = Math.min(1, Math.max(0, num(m.mood, p.mood)));
-        break;
-      }
-      case 'save': {
-        if (m.state && typeof m.state === 'object') {
-          p.state = sanitizeState(m.state);
-          p.dirty = true;
+    // Um erro ao tratar uma mensagem não pode derrubar o servidor (o jogo continuaria sem conexão)
+    try {
+      let m;
+      try { m = JSON.parse(raw); } catch { return; }
+      if (!m || typeof m.t !== 'string') return;
+      if (m.t === 'hello') { handleHello(ws, m); return; }
+      const p = ws.player;
+      if (!p) return;
+      switch (m.t) {
+        case 'p': {
+          p.x = Math.min(W - 1.01, Math.max(1, num(m.x, p.x)));
+          p.z = Math.min(H - 1.01, Math.max(1, num(m.z, p.z)));
+          p.yaw = num(m.yaw, p.yaw);
+          p.pose = typeof m.pose === 'string' ? m.pose.slice(0, 16) : 'idle';
+          p.mood = Math.min(1, Math.max(0, num(m.mood, p.mood)));
+          break;
         }
-        break;
+        case 'save': {
+          if (m.state && typeof m.state === 'object') {
+            p.state = sanitizeState(m.state);
+            p.dirty = true;
+          }
+          break;
+        }
+        case 'profile': {
+          if (m.name) p.name = cleanName(m.name);
+          if (m.look && typeof m.look === 'object') p.look = m.look;
+          broadcast({ t: 'profile', uid: p.uid, name: p.name, look: p.look });
+          break;
+        }
+        case 'chat': {
+          const now = Date.now();
+          if (now - p.lastChat < 450) break;
+          const text = cleanText(m.text);
+          if (!text) break;
+          p.lastChat = now;
+          broadcast({ t: 'chat', uid: p.uid, name: p.name, text });
+          break;
+        }
+        case 'emote': {
+          if (typeof m.kind !== 'string') break;
+          broadcast({ t: 'emote', uid: p.uid, kind: m.kind.slice(0, 12), to: typeof m.to === 'string' ? m.to : null, act: typeof m.act === 'string' ? m.act.slice(0, 16) : null }, p.uid);
+          break;
+        }
+        case 'invite': {
+          const target = players.get(m.to);
+          if (!target || target === p) break;
+          send(target.ws, { t: 'invite', from: p.uid, name: p.name, kind: String(m.kind || '').slice(0, 16), gift: typeof m.gift === 'string' ? m.gift.slice(0, 16) : null });
+          break;
+        }
+        case 'invReply': {
+          const target = players.get(m.to);
+          if (!target || target === p) break;
+          send(target.ws, { t: 'invReply', from: p.uid, ok: !!m.ok, kind: String(m.kind || '').slice(0, 16) });
+          break;
+        }
+        case 'npc': {
+          const n = npcs.find((q) => q.id === m.id);
+          if (!n) break;
+          const dur = Math.min(15, Math.max(1, num(m.dur, 4)));
+          n.holdUntil = Date.now() + dur * 1000;
+          n.holdYaw = Math.atan2(num(m.x, n.x) - n.x, num(m.z, n.z) - n.z);
+          if (m.emote && typeof m.emote === 'string') n.holdEmote = m.emote.slice(0, 12);
+          break;
+        }
+        case 'lot': {
+          if (!HOUSE_IDS.includes(p.lotId) || !Array.isArray(m.furniture)) break;
+          const lot = LOT_BY_ID[p.lotId];
+          const list = m.furniture.slice(0, 200).filter((f) => f && typeof f.type === 'string' && CATALOG[f.type] && CATALOG[f.type].build
+            && Number.isInteger(f.x) && Number.isInteger(f.z) && f.x >= lot.x && f.z >= lot.z && f.x < lot.x + lot.w && f.z < lot.z + lot.h).map((f) => ({
+            type: f.type, x: f.x, z: f.z, rot: (((f.rot | 0) % 4) + 4) % 4,
+          }));
+          lotData.furniture[p.lotId] = list;
+          lotsDirty = true;
+          broadcast({ t: 'lot', lotId: p.lotId, furniture: list, uid: p.uid }, p.uid);
+          break;
+        }
+        case 'lootOpen': {
+          let found = null;
+          for (const [isl, box] of loot) if (box.id === m.id) found = isl;
+          if (!found) break;
+          const prize = rollPrize();
+          loot.delete(found);
+          nextLootAt.set(found, Date.now() + (150 + Math.random() * 90) * 1000);
+          broadcast({ t: 'lootGone', id: m.id, island: found });
+          send(p.ws, { t: 'lootWon', prize });
+          break;
+        }
+        case 'ping': {
+          send(ws, { t: 'pong', ts: m.ts });
+          break;
+        }
+        default: break;
       }
-      case 'profile': {
-        if (m.name) p.name = cleanName(m.name);
-        if (m.look && typeof m.look === 'object') p.look = m.look;
-        broadcast({ t: 'profile', uid: p.uid, name: p.name, look: p.look });
-        break;
-      }
-      case 'chat': {
-        const now = Date.now();
-        if (now - p.lastChat < 450) break;
-        const text = cleanText(m.text);
-        if (!text) break;
-        p.lastChat = now;
-        broadcast({ t: 'chat', uid: p.uid, name: p.name, text });
-        break;
-      }
-      case 'emote': {
-        if (typeof m.kind !== 'string') break;
-        broadcast({ t: 'emote', uid: p.uid, kind: m.kind.slice(0, 12), to: typeof m.to === 'string' ? m.to : null, act: typeof m.act === 'string' ? m.act.slice(0, 16) : null }, p.uid);
-        break;
-      }
-      case 'invite': {
-        const target = players.get(m.to);
-        if (!target || target === p) break;
-        send(target.ws, { t: 'invite', from: p.uid, name: p.name, kind: String(m.kind || '').slice(0, 16), gift: typeof m.gift === 'string' ? m.gift.slice(0, 16) : null });
-        break;
-      }
-      case 'invReply': {
-        const target = players.get(m.to);
-        if (!target || target === p) break;
-        send(target.ws, { t: 'invReply', from: p.uid, ok: !!m.ok, kind: String(m.kind || '').slice(0, 16) });
-        break;
-      }
-      case 'npc': {
-        const n = npcs.find((q) => q.id === m.id);
-        if (!n) break;
-        const dur = Math.min(15, Math.max(1, num(m.dur, 4)));
-        n.holdUntil = Date.now() + dur * 1000;
-        n.holdYaw = Math.atan2(num(m.x, n.x) - n.x, num(m.z, n.z) - n.z);
-        if (m.emote && typeof m.emote === 'string') n.holdEmote = m.emote.slice(0, 12);
-        break;
-      }
-      case 'lot': {
-        if (!HOUSE_IDS.includes(p.lotId) || !Array.isArray(m.furniture)) break;
-        const lot = LOT_BY_ID[p.lotId];
-        const list = m.furniture.slice(0, 200).filter((f) => f && typeof f.type === 'string' && CATALOG[f.type] && CATALOG[f.type].build
-          && Number.isInteger(f.x) && Number.isInteger(f.z) && f.x >= lot.x && f.z >= lot.z && f.x < lot.x + lot.w && f.z < lot.z + lot.h).map((f) => ({
-          type: f.type, x: f.x, z: f.z, rot: (((f.rot | 0) % 4) + 4) % 4,
-        }));
-        lotData.furniture[p.lotId] = list;
-        lotsDirty = true;
-        broadcast({ t: 'lot', lotId: p.lotId, furniture: list, uid: p.uid }, p.uid);
-        break;
-      }
-      case 'lootOpen': {
-        let found = null;
-        for (const [isl, box] of loot) if (box.id === m.id) found = isl;
-        if (!found) break;
-        const prize = rollPrize();
-        loot.delete(found);
-        nextLootAt.set(found, Date.now() + (150 + Math.random() * 90) * 1000);
-        broadcast({ t: 'lootGone', id: m.id, island: found });
-        send(p.ws, { t: 'lootWon', prize });
-        break;
-      }
-      case 'ping': {
-        send(ws, { t: 'pong', ts: m.ts });
-        break;
-      }
-      default: break;
-    }
+    } catch (e) { console.error('[erro ao processar mensagem]', (e && e.stack) || e); }
   });
 
   ws.on('close', () => handleDisconnect(ws));
@@ -683,6 +686,9 @@ function flushAll() {
   }
   if (lotsDirty) { try { saveLots(); } catch { /* ok */ } }
 }
+// Erros inesperados são registrados, mas não derrubam o servidor
+process.on('uncaughtException', (e) => { console.error('[erro não tratado]', (e && e.stack) || e); });
+process.on('unhandledRejection', (e) => { console.error('[promessa rejeitada]', (e && e.stack) || e); });
 process.on('SIGINT', () => { flushAll(); process.exit(0); });
 process.on('SIGTERM', () => { flushAll(); process.exit(0); });
 

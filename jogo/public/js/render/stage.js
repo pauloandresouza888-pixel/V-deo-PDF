@@ -114,12 +114,30 @@ function lerpColor(out, a, b, t) {
   return out.copy(_c1).lerp(_c2, t);
 }
 const GFX_LEVELS = { high: 0, medium: 2, low: 4 };
+const avgOf = (s) => s._acc / Math.max(1, s._cnt);
 
 export class Stage {
   constructor(canvas) {
     this.canvas = canvas;
     const renderer = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+    // Identificação da GPU: sem aceleração (SwiftShader, llvmpipe…) o jogo começa no nível mínimo,
+    // porque um único quadro completo pode levar segundos e derrubar a aba.
+    this.gpuName = ''; this.software = false;
+    try {
+      const gl = renderer.getContext();
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      this.gpuName = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+      this.software = /swiftshader|llvmpipe|softpipe|lavapipe|software|basic render/i.test(this.gpuName);
+    } catch (e) { /* sem informação da GPU: segue com a heurística de desempenho */ }
+
+    // Perda de contexto (GPU reiniciada, memória gráfica esgotada, aba descartada): pausa e tenta retomar.
+    this.lost = false; this.onLost = null; this.onRestored = null;
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; if (this.onLost) this.onLost(); });
+    canvas.addEventListener('webglcontextrestored', () => this._restore());
+    // Trocar de aba não conta como quadro lento
+    document.addEventListener('visibilitychange', () => { this._last = 0; this._acc = 0; this._cnt = 0; });
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -191,22 +209,49 @@ export class Stage {
     // Sem suporte a renderização em ponto flutuante, o pós-processamento fica desligado
     this.noPost = !(renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
     this.rig = new CameraRig(this);
-    // Qualidade: "auto" começa no nível completo e desce se os quadros ficarem lentos.
-    // "bv_gfx" (localStorage) ou "?q=N" na URL fixam um nível (0 = completo … 5 = mínimo).
-    const params = new URLSearchParams(location.search);
-    const pref = store.get('bv_gfx', 'auto');
-    const forced = params.has('q') ? clamp(Math.round(Number(params.get('q')) || 0), 0, 5) : (pref in GFX_LEVELS ? GFX_LEVELS[pref] : -1);
-    this.adaptive = forced < 0 && (params.has('adaptive') || !navigator.webdriver);
-    this.q = 0; this._last = 0; this._acc = 0; this._cnt = 0; this._warm = 12; this._long = 0;
-    this.applyQuality(forced < 0 ? 0 : forced);
+    // Qualidade: "auto" começa num nível intermediário, sobe se os quadros forem rápidos e desce se
+    // ficarem lentos. "bv_gfx" (localStorage) ou "?q=N" na URL fixam um nível (0 = completo … 5 = mínimo).
+    this.q = 0; this._last = 0; this._acc = 0; this._cnt = 0; this._warm = 12; this._best = 0; this._trial = null;
+    this.auto = true; this.adaptive = false;
+    this.setPref(store.get('bv_gfx', 'auto'));
     window.addEventListener('resize', () => this.resize());
+  }
+
+  /** Nível inicial do modo automático: mínimo sem aceleração, médio em aparelhos modestos. */
+  _startTier() {
+    if (this.software) return 5;
+    const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 8;
+    const mobile = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
+    return cores <= 2 || mem <= 2 || mobile ? 3 : 2;
+  }
+
+  /** Define a preferência de gráficos ('auto' | 'high' | 'medium' | 'low') e reinicia a adaptação. */
+  setPref(pref) {
+    const params = new URLSearchParams(location.search);
+    const forced = params.has('q') ? clamp(Math.round(Number(params.get('q')) || 0), 0, 5) : (pref in GFX_LEVELS ? GFX_LEVELS[pref] : -1);
+    this.auto = forced < 0;
+    this.adaptive = this.auto && (params.has('adaptive') || !navigator.webdriver);
+    this._best = 0; this._trial = null;
+    this.applyQuality(forced < 0 ? this._startTier() : forced);
+  }
+
+  /** Troca a preferência de gráficos a partir da interface (o "?q=" da URL é descartado). */
+  setGfx(pref) {
+    store.set('bv_gfx', pref);
+    const params = new URLSearchParams(location.search);
+    if (params.has('q')) {
+      params.delete('q');
+      history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params.toString() : ''));
+    }
+    this.setPref(pref);
   }
 
   /** Aplica um nível de qualidade (0 = completo … 5 = mínimo). */
   applyQuality(n) {
     this.q = clamp(n, 0, 5);
     const r = this.renderer;
-    r.setPixelRatio(this.q >= 5 ? 0.75 : this.q >= 1 ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    r.setPixelRatio(this.q >= 5 ? (this.software ? 0.5 : 0.75) : this.q >= 1 ? Math.min(dpr, 1) : dpr);
     this.post.setLevel(this.noPost ? 4 : this.q);
     const size = this.q < 3 ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== size) {
@@ -225,30 +270,77 @@ export class Stage {
     this._warm = 10; this._acc = 0; this._cnt = 0;
   }
 
+  /**
+   * Ajuste automático: mede o tempo médio dos quadros e troca de nível. Sobe um nível de cada vez
+   * enquanto os quadros forem rápidos e desce assim que ficarem lentos, sem voltar ao nível que
+   * ficou pesado demais. Quadros de mais de 1,5 s derrubam o nível na hora.
+   */
   _adapt() {
     const now = performance.now();
     const dt = now - this._last;
     this._last = now;
-    if (dt <= 0) return;
+    if (dt <= 0) return;                                          // primeira medição ou volta de uma pausa
     if (this._warm > 0) { this._warm--; return; }                 // primeiros quadros: compilação de shaders
-    if (dt > 1000) {
-      // Pausa longa (troca de aba) ou máquina muito lenta: só conta se persistir
-      if (++this._long < 3) { this._acc = 0; this._cnt = 0; return; }
-    } else this._long = 0;
+    const q = this.q;
+    if (dt > 1500) {
+      // Quadro absurdamente lento: desce dois níveis; se persistir, vai ao mínimo e para de ajustar
+      this._slowN = (this._slowN || 0) + 1;
+      this._trial = null;
+      if (this._slowN >= 2 || q >= 4) { this._best = 5; this.adaptive = false; this.applyQuality(5); }
+      else { this._best = Math.max(this._best, q + 1); this.applyQuality(Math.min(5, q + 2)); }
+      return;
+    }
+    this._slowN = 0;
     this._acc += dt; this._cnt++;
-    if (this._cnt < 3 || (this._cnt < 45 && this._acc < 1600)) return;
-    const avg = this._acc / this._cnt;
+    // Janela curta para decidir rápido quando está lento; janela longa para só subir com folga
+    if (!((this._cnt >= 6 && this._acc >= 900) || this._cnt >= 40)) return;
+    const avg = avgOf(this);
     this._acc = 0; this._cnt = 0;
-    if (avg < 30 || this.q >= 5) return;                          // ~33 fps ou mais: mantém
-    this.applyQuality(this.q + (avg > 90 ? 2 : 1));
-    if (this.q >= 5) this.adaptive = false;
+    if (this._trial) {
+      // Acabou de trocar de nível: confere se a troca teve efeito
+      const t = this._trial; this._trial = null;
+      if (t.dir < 0 && avg > 26) {                                // promoção que não se pagou: desfaz
+        this._best = Math.max(this._best, q + 1);
+        this.applyQuality(q + 1);
+        return;
+      }
+      if (t.dir > 0 && avg > t.from * 0.9) {
+        // Rebaixar não ajudou: o limite não é a carga gráfica (tela de 30 Hz, CPU…). Se o jogo já
+        // estava rápido, volta ao nível anterior; se estava lento, fica no nível leve e para de ajustar.
+        this.adaptive = false;
+        if (avg < 45) this.applyQuality(t.q);
+        return;
+      }
+    }
+    if (avg > 30 && q < 5) {                                      // menos de ~33 fps: desce
+      this._best = Math.max(this._best, q + 1);
+      this._trial = { dir: 1, from: avg, q };
+      this.applyQuality(Math.min(5, q + (avg > 70 ? 2 : 1)));
+    } else if (avg < 19 && q > this._best) {                      // mais de ~50 fps: sobe um nível
+      this._trial = { dir: -1, from: avg, q };
+      this.applyQuality(q - 1);
+    }
+  }
+
+  /** Recria os recursos de vídeo depois que o contexto WebGL é restaurado. */
+  _restore() {
+    this.lost = false;
+    try {
+      const m = this.sun.shadow.map;
+      if (m) { m.dispose(); this.sun.shadow.map = null; }
+      if (this.post.enabled) { this.post._dispose(); this.post._alloc(); }
+      this.applyQuality(this.q);
+    } catch (e) { console.error(e); }
+    if (this.onRestored) this.onRestored();
   }
 
   /** Regera o mapa de ambiente a partir do céu quando ele muda o bastante. */
   _updateEnv(force) {
     const now = performance.now();
     if (!force && now - this._envAt < 2500) return;
-    const key = this.hour.toFixed(1) + '|' + this.overcast.toFixed(1);
+    // A chave muda a cada décimo de hora no nível completo e a cada meia hora nos níveis mais leves
+    const step = this.q === 0 ? 10 : 2;
+    const key = Math.round(this.hour * step) / step + '|' + this.overcast.toFixed(1);
     if (!force && key === this._envKey) return;
     this._envAt = now; this._envKey = key;
     const rt = this.pmrem.fromScene(this.envScene, 0.03, 0.1, 100);
@@ -421,6 +513,7 @@ export class Stage {
   }
 
   render() {
+    if (this.lost) return;
     this.post.render(this.time);
     if (this.adaptive) this._adapt();
   }
@@ -444,6 +537,7 @@ export class CameraRig {
     this.orbitCenter = new THREE.Vector3(PREVIEW_SPOT.x, 0, PREVIEW_SPOT.z);
     this.orbitOffset = { x: 0, z: 0 };
     this.orbitDist = 6.6;
+    this.orbitPitch = 0.3; this.orbitLook = 1.05;   // enquadramento da tela inicial (varia com o tamanho da tela)
     this.t = 0;
     this.lookHeight = 0.9;
   }
@@ -455,10 +549,17 @@ export class CameraRig {
     if (instant) { this.yaw = yaw; this.pitch = pitch; this.dist = dist; this.target.set(x, 0, z); }
   }
 
-  setOrbit(x, z, offset = { x: 0, z: 0 }) {
+  setOrbit(x, z, offset = { x: 0, z: 0 }, instant = false) {
     this.mode = 'orbit';
     this.orbitCenter.set(x, 0, z);
     this.orbitOffset = offset;
+    if (instant) {
+      // Primeira vez: a câmera já começa enquadrando o personagem (sem viagem desde o centro do mapa)
+      this.yaw = 0; this.pitch = this.orbitPitch; this.dist = this.orbitDist;
+      this.goalYaw = 0; this.goalPitch = this.orbitPitch; this.goalDist = this.orbitDist;
+      this.target.set(x + offset.x, 0, z - offset.z);
+      this.lookHeight = this.orbitLook;
+    }
   }
 
   update(dt) {
@@ -467,7 +568,7 @@ export class CameraRig {
     const k = 1 - Math.exp(-dt * 9);
     if (this.mode === 'orbit') {
       const yaw = Math.sin(this.t * 0.35) * 0.55;
-      const pitch = 0.3, dist = this.orbitDist;
+      const pitch = this.orbitPitch, dist = this.orbitDist;
       this.yaw += angleDiff(this.yaw, yaw) * (1 - Math.exp(-dt * 3));
       this.pitch += (pitch - this.pitch) * (1 - Math.exp(-dt * 3));
       this.dist += (dist - this.dist) * (1 - Math.exp(-dt * 3));
@@ -475,7 +576,7 @@ export class CameraRig {
       const right = this.orbitOffset.x, fwd = this.orbitOffset.z;
       _v.set(this.orbitCenter.x + Math.cos(this.yaw) * right - Math.sin(this.yaw) * fwd, 0, this.orbitCenter.z - Math.sin(this.yaw) * right - Math.cos(this.yaw) * fwd);
       this.target.lerp(_v, 1 - Math.exp(-dt * 5));
-      this.lookHeight = 1.05;
+      this.lookHeight = this.orbitLook;
     } else {
       this.yaw += angleDiff(this.yaw, this.goalYaw) * k;
       this.pitch += (this.goalPitch - this.pitch) * k;

@@ -59,42 +59,83 @@ export class Game {
     this.onStarted = null;
     this.THREE = THREE;
 
+    this.frames = 0; this.errN = 0; this.ready = false; this.frozen = false;
+    this.onFatal = null;
+  }
+
+  /**
+   * Prepara o mundo em etapas (a tela de carregamento mostra o progresso entre elas) e liga o laço
+   * principal. Chamar uma única vez, logo depois do construtor.
+   */
+  async init(progress = async () => {}) {
+    await progress(0.3, 'Construindo as ilhas…');
     this.world.build(Object.fromEntries(HOUSE_IDS.map((id) => [id, defaultHouseFurniture(id)])));
     this.stage.setLamps(this.world.lampSpots());
+    await progress(0.62, 'Acordando os vizinhos…');
     for (const def of NPCS) this.actors.addNpc(def);
+    await progress(0.8, 'Ligando os semáforos…');
     this._bindState();
     this._bindNet();
     window.addEventListener('pagehide', () => this._flush());
     window.addEventListener('beforeunload', () => this._flush());
     this._loop = this._loop.bind(this);
+    this.last = performance.now();
     requestAnimationFrame(this._loop);
+    this.ready = true;
+    await progress(0.9, 'Aquecendo os motores…');
+    await this.firstFrames(2, 25000);
+  }
+
+  /** Resolve depois de n quadros desenhados (ou depois do tempo limite, para a abertura nunca travar). */
+  firstFrames(n = 2, limit = 25000) {
+    const f0 = this.frames, t0 = performance.now();
+    return new Promise((res) => {
+      const tick = () => (this.frames >= f0 + n || performance.now() - t0 > limit ? res() : setTimeout(tick, 60));
+      tick();
+    });
   }
 
   // ───────────────────────── Tela inicial
   setPreview(look, islandId) {
     if (!this.preview) {
-      this.preview = new Avatar(look);
+      this.preview = new Avatar(look, { gem: false });      // na tela inicial o nome fica no lugar do cristal
       this.stage.scene.add(this.preview.root);
     } else this.preview.setLook(look);
     const isl = ISLAND_BY_ID[islandId] || ISLAND_BY_ID.paraiso;
     const sp = isl.preview || PREVIEW_SPOT;
     this.previewIsland = isl.id;
+    // Em telas largas o personagem fica à direita do menu; em telas em pé, no alto (acima da folha do menu)
     const wide = window.innerWidth >= 760;
+    const rig = this.stage.rig;
     this.preview.root.position.set(sp.x, 0, sp.z);
-    this.stage.rig.orbitDist = wide ? 6.6 : 9.5;
-    this.stage.rig.setOrbit(sp.x, sp.z, wide ? { x: -1.25, z: 0 } : { x: 0, z: -1.6 });
+    rig.orbitDist = wide ? 6.6 : 10;
+    rig.orbitPitch = wide ? 0.3 : 0.6;
+    rig.orbitLook = wide ? 1.05 : 0;
+    rig.setOrbit(sp.x, sp.z, wide ? { x: -1.25, z: 0 } : { x: 0, z: -5 }, !this._previewed);
+    this._previewed = true;
   }
 
   /** Conecta ao servidor e entra no bairro. */
   start({ name, look, token, island, move }) {
     this.net.connect({ token: token || null, name, look, island: island || null, move: !!move });
-    setTimeout(() => {
-      if (!this.started) {
-        const l = document.getElementById('loading');
-        l.querySelector('span').textContent = 'Não foi possível conectar ao servidor. Verifique a conexão e recarregue a página.';
-        l.querySelector('.spinner').style.display = 'none';
-      }
+    clearTimeout(this._startTimer);
+    this._startTimer = setTimeout(() => {
+      if (this.started) return;
+      const l = document.getElementById('loading');
+      l.querySelector('span').textContent = 'Não foi possível conectar ao servidor. Verifique a conexão e tente de novo.';
+      l.querySelector('.spinner').style.display = 'none';
+      l.querySelector('button').classList.remove('hidden');
     }, 9000);
+  }
+
+  /** Desiste da conexão e devolve o controle para o menu inicial. */
+  cancelStart() {
+    clearTimeout(this._startTimer);
+    this.net.close();
+    const l = document.getElementById('loading');
+    l.querySelector('span').textContent = 'Carregando o bairro…';
+    l.querySelector('.spinner').style.display = '';
+    l.querySelector('button').classList.add('hidden');
   }
 
   // ───────────────────────── Estado
@@ -220,6 +261,8 @@ export class Game {
     st.name = m.name; st.look = m.look;
     st.lastBillDay = Math.max(st.lastBillDay || 1, this.clock.day);
     if (st.stats.workDay !== this.clock.day) { st.stats.workDay = this.clock.day; st.stats.workHoursToday = 0; }
+    const snd = store.get('bv_sound', null);          // preferência escolhida no menu inicial
+    if (snd !== null) st.settings.sound = !!snd;
     audio.setEnabled(st.settings.sound !== false);
 
     for (const id of Object.keys(m.lots)) this.world.setLotFurniture(id, m.lots[id], false);
@@ -274,11 +317,16 @@ export class Game {
     if (dt > 0.1) dt = 0.1;
     try {
       this.update(dt);
-      this.stage.render();
+      if (!this.frozen) this.stage.render();      // "frozen" é usado nas capturas de tela
+      this.frames++;
+      this.errN = 0;
     } catch (e) {
       console.error(e);
+      this.errN++;
       this.errT -= dt;
       if (this.errT <= 0) { this.errT = 8; if (this.started) this.ui.toast('Ocorreu um erro interno. Se o jogo travar, recarregue a página.', '⚠️', 'bad'); }
+      // Erros seguidos em todos os quadros: o jogo não tem como continuar sozinho
+      if (this.errN >= 20 && this.onFatal) { const f = this.onFatal; this.onFatal = null; f(e); }
     }
   }
 
