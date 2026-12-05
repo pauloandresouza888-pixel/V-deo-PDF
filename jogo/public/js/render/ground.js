@@ -1,12 +1,39 @@
 // Chão do bairro: textura pintada em canvas (grama, ruas, calçadas, caminhos) + cenário ao redor.
 
 import * as THREE from 'three';
-import { W, H, LOTS, HOUSE_STYLES, STREETS_V, STREETS_H, STREET_W, streetKind } from '/shared/world.js';
+import {
+  W, H, LOTS, HOUSE_STYLES, STREETS_V, STREETS_H, STREET_W, streetKind,
+} from '/shared/world.js';
 import { mat, rbox, box, mergeStatic, icoGeo } from './geo.js';
 
-const S = 24; // pixels por célula
+const S = 20; // pixels por célula
+const U = S / 24; // fator para detalhes desenhados em pixels
 const GRASS = ['#86cf74', '#73bd63', '#8ad47a', '#6fb85f', '#7cc66b'];
 const FLOWERS = [0xff6b9d, 0xffd23f, 0xff4d4d, 0xffffff, 0xb388ff, 0xff9f1c];
+const DISTRICT_FLOWERS = {
+  flores: ['#ff6b9d', '#ff9ec4', '#ffffff', '#ff4d6d'],
+  ipe: ['#ffd23f', '#ffe680', '#ffb703', '#ffffff'],
+  acacias: ['#ff9f1c', '#ffbf69', '#ffffff', '#ff7b00'],
+  vila: ['#4fd1c5', '#81e6d9', '#ffffff', '#b388ff'],
+  sul: ['#ffffff', '#cbd5e1', '#ffd23f'],
+};
+
+// Piso externo dos lotes públicos (o interior é desenhado pelos prédios)
+const YARD = {
+  cafe: ['#d8a47f', 'rgba(110,60,30,0.28)'],
+  office: ['#cfd3d6', 'rgba(70,80,90,0.25)'],
+  gym: ['#aab3c2', 'rgba(60,70,90,0.2)'],
+  shop: ['#e6dcc8', 'rgba(120,100,70,0.22)'],
+  barber: ['#d5e3ea', 'rgba(60,90,110,0.2)'],
+  cinema: ['#8f86a8', 'rgba(40,30,60,0.25)'],
+  market: ['#dfe8d8', 'rgba(70,100,70,0.2)'],
+  restaurant: ['#e2c9a6', 'rgba(110,70,40,0.22)'],
+  hospital: ['#e9eef0', 'rgba(80,110,120,0.2)'],
+  school: ['#e8dcc0', 'rgba(120,100,60,0.2)'],
+  factory: ['#b9bec4', 'rgba(50,55,60,0.25)'],
+  studio: ['#e3d3bb', 'rgba(110,90,60,0.2)'],
+  library: ['#d9cdb8', 'rgba(100,85,60,0.2)'],
+};
 
 function lcg(seed) {
   let s = seed >>> 0;
@@ -23,13 +50,13 @@ function paintGround() {
   // Grama
   c.fillStyle = '#7cc66b';
   c.fillRect(0, 0, cv.width, cv.height);
-  for (let i = 0; i < 30000; i++) {
+  for (let i = 0; i < 70000; i++) {
     c.fillStyle = GRASS[Math.floor(rnd() * GRASS.length)];
     const s = 1 + Math.floor(rnd() * 3);
     c.fillRect(R(0, cv.width), R(0, cv.height), s, s);
   }
   // Manchas suaves
-  for (let i = 0; i < 240; i++) {
+  for (let i = 0; i < 520; i++) {
     c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,60,0,0.045)';
     c.beginPath(); c.ellipse(R(0, cv.width), R(0, cv.height), R(24, 90), R(14, 50), R(0, 3), 0, 7); c.fill();
   }
@@ -52,69 +79,77 @@ function paintGround() {
   // Lotes
   for (const lot of LOTS) {
     const { x, z, w, h } = lot;
+    const flowers = DISTRICT_FLOWERS[lot.district] || DISTRICT_FLOWERS.flores;
     if (lot.type === 'house') {
       cell(x, z, w, h, '#86cf76');
       // Faixas de corte
       for (let j = 0; j < h; j++) if (j % 2) { c.fillStyle = 'rgba(255,255,255,0.05)'; c.fillRect(x * S, (z + j) * S, w * S, S); }
-      speckle(x, z, w, h, 900, ['#92d982', '#7cc46c', '#9add8a']);
+      speckle(x, z, w, h, 1300, ['#92d982', '#7cc46c', '#9add8a']);
       // Caminho de pedras da porta até a calçada
       const s = lot.shell;
       const dx = s.doors[0].cells[0];
-      const pz0 = lot.face === 'S' ? s.z1 + 1 : z;
-      const ph = lot.face === 'S' ? (z + h) - (s.z1 + 1) : s.z0 - z;
+      const reach = lot.face === 'S' ? z + h + 1 : z - 1;
+      const pz0 = lot.face === 'S' ? s.z1 + 1 : reach;
+      const ph = lot.face === 'S' ? reach - pz0 : s.z0 - reach;
       cell(dx, pz0, 1, ph, '#cdbf9f');
       for (let j = 0; j < ph * 2; j++) {
         c.fillStyle = j % 2 ? '#e3d7bd' : '#d8caa9';
-        c.fillRect(dx * S + 2, pz0 * S + j * 12 + 1, S - 4, 10);
+        c.fillRect(dx * S + 2, pz0 * S + j * (S / 2) + 1, S - 4, S / 2 - 2);
       }
       // Canteiro na frente da casa
       const bz = lot.face === 'S' ? (s.z1 + 1) * S : s.z0 * S - 9;
       c.fillStyle = '#6b4a34';
       c.fillRect(s.x0 * S, bz, (s.x1 - s.x0 + 1) * S, 9);
-      for (let i = 0; i < 60; i++) {
-        c.fillStyle = ['#ff6b9d', '#ffd23f', '#ffffff', '#b388ff', '#ff9f1c'][Math.floor(rnd() * 5)];
+      for (let i = 0; i < 90; i++) {
+        c.fillStyle = flowers[Math.floor(rnd() * flowers.length)];
         c.fillRect(R(s.x0 * S, (s.x1 + 1) * S), bz + R(1, 6), 3, 3);
       }
-      for (let i = 0; i < 40; i++) { c.fillStyle = '#4fae5a'; c.fillRect(R(s.x0 * S, (s.x1 + 1) * S), bz + R(1, 6), 3, 3); }
+      for (let i = 0; i < 60; i++) { c.fillStyle = '#4fae5a'; c.fillRect(R(s.x0 * S, (s.x1 + 1) * S), bz + R(1, 6), 3, 3); }
+      // Flores do bairro espalhadas pelo jardim
+      for (let i = 0; i < 26; i++) {
+        const fx = R(x * S, (x + w) * S), fz = R(z * S, (z + h) * S);
+        const inside = fx > s.x0 * S && fx < (s.x1 + 1) * S && fz > s.z0 * S && fz < (s.z1 + 1) * S;
+        if (inside) continue;
+        c.fillStyle = flowers[Math.floor(rnd() * flowers.length)];
+        c.fillRect(fx, fz, 2, 2);
+        c.fillRect(fx + 3, fz + 1, 2, 2);
+      }
     } else if (lot.type === 'park') {
+      const cx = x + w / 2, cz = z + h / 2;
       cell(x, z, w, h, '#76c466');
-      speckle(x, z, w, h, 1500, ['#82cf72', '#6cb85c', '#8ed67e']);
+      speckle(x, z, w, h, 2400, ['#82cf72', '#6cb85c', '#8ed67e']);
       // Caminhos de areia
       c.strokeStyle = '#d9c48f'; c.lineCap = 'round'; c.lineWidth = 2 * S + 2;
       const path = () => {
-        c.beginPath(); c.moveTo(12 * S, (z + h) * S + 6); c.lineTo(12 * S, (z + 6) * S); c.stroke();
-        c.beginPath(); c.moveTo(12 * S, (z - 1) * S); c.lineTo(12 * S, (z + 4.5) * S); c.stroke();
-        c.beginPath(); c.moveTo(x * S - 6, (z + 5.5) * S); c.lineTo((x + w) * S + 6, (z + 5.5) * S); c.stroke();
+        c.beginPath(); c.moveTo(cx * S, (z + h) * S + 6); c.lineTo(cx * S, cz * S); c.stroke();
+        c.beginPath(); c.moveTo(cx * S, (z - 1) * S); c.lineTo(cx * S, cz * S); c.stroke();
+        c.beginPath(); c.moveTo(x * S - 6, cz * S); c.lineTo((x + w) * S + 6, cz * S); c.stroke();
       };
       path();
       c.strokeStyle = '#e9d7a8'; c.lineWidth = 2 * S - 6;
       path();
       c.fillStyle = '#e9d7a8';
-      c.beginPath(); c.arc(12 * S, (z + 5.5) * S, 3.1 * S, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = '#d9c48f'; c.lineWidth = 2; c.beginPath(); c.arc(12 * S, (z + 5.5) * S, 3.1 * S + 1, 0, Math.PI * 2); c.stroke();
-      speckle(x, z, w, h, 500, ['rgba(255,255,255,0.14)', 'rgba(120,90,40,0.12)']);
-    } else if (lot.type === 'cafe') {
-      tiles(x, z, w, h, '#d8a47f', 'rgba(110,60,30,0.28)', 0.5);
-      speckle(x, z, w, h, 900, ['rgba(255,255,255,0.12)', 'rgba(90,50,20,0.10)']);
-    } else if (lot.type === 'office') {
-      tiles(x, z, w, h, '#cfd3d6', 'rgba(70,80,90,0.25)', 1);
-      speckle(x, z, w, h, 900, ['rgba(255,255,255,0.16)', 'rgba(60,70,80,0.08)']);
-    } else if (lot.type === 'gym') {
-      cell(x, z, w, h, '#8d99ae');
-      speckle(x, z, w, h, 2600, ['rgba(255,255,255,0.12)', 'rgba(0,0,0,0.10)', 'rgba(120,200,255,0.16)']);
-      c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 3;
-      c.strokeRect((x + 0.6) * S, (z + 0.6) * S, (w - 1.2) * S, (h - 1.2) * S);
-    } else if (lot.type === 'shop') {
-      tiles(x, z, w, h, '#e6dcc8', 'rgba(120,100,70,0.22)', 0.5);
-      speckle(x, z, w, h, 500, ['rgba(255,255,255,0.16)', 'rgba(90,80,60,0.08)']);
+      c.beginPath(); c.arc(cx * S, cz * S, 3.6 * S, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#d9c48f'; c.lineWidth = 2; c.beginPath(); c.arc(cx * S, cz * S, 3.6 * S + 1, 0, Math.PI * 2); c.stroke();
+      speckle(x, z, w, h, 800, ['rgba(255,255,255,0.14)', 'rgba(120,90,40,0.12)']);
     } else if (lot.type === 'apartment') {
-      cell(x, z, w, h, '#5b6068');
-      speckle(x, z, w, h, 1400, ['rgba(255,255,255,0.06)', 'rgba(0,0,0,0.09)']);
+      tiles(x, z, w, h, '#c9ccd1', 'rgba(60,65,75,0.2)', 1);
+      speckle(x, z, w, h, 700, ['rgba(255,255,255,0.12)', 'rgba(0,0,0,0.07)']);
+      // Vagas de estacionamento na frente do prédio
       c.strokeStyle = 'rgba(244,241,230,0.85)'; c.lineWidth = 3;
-      for (let i = 0; i <= 5; i++) { c.beginPath(); c.moveTo((x + 0.4 + i * 1.85) * S, (z + 0.3) * S); c.lineTo((x + 0.4 + i * 1.85) * S, (z + 2.6) * S); c.stroke(); }
+      for (let i = 0; i <= 3; i++) { c.beginPath(); c.moveTo((x + 0.4 + i * 1.6) * S, (z + h - 2.4) * S); c.lineTo((x + 0.4 + i * 1.6) * S, (z + h - 0.3) * S); c.stroke(); }
     } else {
-      tiles(x, z, w, h, '#e0d9cb', 'rgba(120,105,80,0.16)');
-      speckle(x, z, w, h, 600, ['rgba(255,255,255,0.18)', 'rgba(90,80,60,0.10)']);
+      const [base, line] = YARD[lot.type] || ['#e0d9cb', 'rgba(120,105,80,0.16)'];
+      tiles(x, z, w, h, base, line, 1);
+      speckle(x, z, w, h, Math.round(w * h * 4), ['rgba(255,255,255,0.16)', 'rgba(60,60,60,0.08)']);
+      // Faixa de boas-vindas na frente da porta
+      const s = lot.shell;
+      if (s) {
+        const d = s.doors[0];
+        const n = d.cells.length;
+        if (lot.face === 'S') cell(d.cells[0], s.z1 + 1, n, z + h - (s.z1 + 1), 'rgba(255,255,255,0.22)');
+        else if (lot.face === 'N') cell(d.cells[0], z, n, s.z0 - z, 'rgba(255,255,255,0.22)');
+      }
     }
   }
 
@@ -132,21 +167,22 @@ function paintGround() {
     if (k === 1) {
       c.strokeStyle = 'rgba(90,80,60,0.2)'; c.lineWidth = 1;
       c.strokeRect(x * S + 0.5, z * S + 0.5, S - 1, S - 1);
-      for (let i = 0; i < 4; i++) { c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.05)'; c.fillRect(x * S + R(0, S - 2), z * S + R(0, S - 2), 2, 2); }
+      for (let i = 0; i < 3; i++) { c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.05)'; c.fillRect(x * S + R(0, S - 2), z * S + R(0, S - 2), 2, 2); }
     } else if (k === 2) {
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < 5; i++) {
         c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
         c.fillRect(x * S + R(0, S - 2), z * S + R(0, S - 2), 2, 2);
       }
       c.fillStyle = '#3d4148';
-      if (streetKind(x - 1, z) === 1) c.fillRect(x * S, z * S, 3, S);
-      if (streetKind(x + 1, z) === 1) c.fillRect((x + 1) * S - 3, z * S, 3, S);
-      if (streetKind(x, z - 1) === 1) c.fillRect(x * S, z * S, S, 3);
-      if (streetKind(x, z + 1) === 1) c.fillRect(x * S, (z + 1) * S - 3, S, 3);
+      const e = Math.max(2, Math.round(3 * U));
+      if (streetKind(x - 1, z) === 1) c.fillRect(x * S, z * S, e, S);
+      if (streetKind(x + 1, z) === 1) c.fillRect((x + 1) * S - e, z * S, e, S);
+      if (streetKind(x, z - 1) === 1) c.fillRect(x * S, z * S, S, e);
+      if (streetKind(x, z + 1) === 1) c.fillRect(x * S, (z + 1) * S - e, S, e);
     }
   }
   // Faixas centrais
-  c.strokeStyle = '#f3e6b3'; c.lineWidth = 3; c.setLineDash([14, 12]);
+  c.strokeStyle = '#f3e6b3'; c.lineWidth = Math.max(2, 3 * U); c.setLineDash([14 * U, 12 * U]);
   for (const sx of STREETS_V) {
     for (let z = 0; z < H; z++) {
       if (STREETS_H.some((sz) => z >= sz && z < sz + STREET_W)) continue;
@@ -162,13 +198,14 @@ function paintGround() {
   c.setLineDash([]);
   // Faixas de pedestres nos cruzamentos
   c.fillStyle = '#f4f1e6';
+  const step = S / 2, stripe = S / 3;
   for (const sx of STREETS_V) for (const sz of STREETS_H) {
     for (let i = 0; i < 6; i++) {
-      const o = i * 12 + 2;
-      c.fillRect(sx * S + 2, (sz + 1) * S + o, S - 4, 8);             // atravessa a rua horizontal
-      c.fillRect((sx + 4) * S + 2, (sz + 1) * S + o, S - 4, 8);
-      c.fillRect((sx + 1) * S + o, sz * S + 2, 8, S - 4);             // atravessa a rua vertical
-      c.fillRect((sx + 1) * S + o, (sz + 4) * S + 2, 8, S - 4);
+      const o = i * step + 2;
+      c.fillRect(sx * S + 2, (sz + 1) * S + o, S - 4, stripe);             // atravessa a rua horizontal
+      c.fillRect((sx + 4) * S + 2, (sz + 1) * S + o, S - 4, stripe);
+      c.fillRect((sx + 1) * S + o, sz * S + 2, stripe, S - 4);             // atravessa a rua vertical
+      c.fillRect((sx + 1) * S + o, (sz + 4) * S + 2, stripe, S - 4);
     }
   }
 
@@ -192,7 +229,7 @@ export function buildGround(stage) {
 
   // Gramado externo (some na neblina)
   const outer = new THREE.Mesh(
-    new THREE.PlaneGeometry(900, 900),
+    new THREE.PlaneGeometry(1600, 1600),
     new THREE.MeshStandardMaterial({ color: 0x6fb860, roughness: 1 }),
   );
   outer.rotation.x = -Math.PI / 2;
@@ -214,9 +251,9 @@ export function buildGround(stage) {
   // Árvores ao redor do mapa (instanciadas)
   const spots = [];
   const add = (x, z) => { if (Math.hypot(x - W / 2, z - H / 2) > 0) spots.push([x, z]); };
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 330; i++) {
     const side = Math.floor(rnd() * 4);
-    const d = 1.5 + rnd() * 22;
+    const d = 1.5 + rnd() * 26;
     const along = rnd();
     if (side === 0) add(along * W, -d);
     else if (side === 1) add(along * W, H + d);
@@ -263,8 +300,11 @@ export function buildGround(stage) {
       const bz = lot.face === 'S' ? lot.z + 0.5 : lot.z + lot.h - 0.5;
       bushes.push([lot.x + 0.5, fz, 0.5], [lot.x + lot.w - 0.5, fz, 0.5], [lot.x + 0.45, bz, 0.42], [lot.x + lot.w - 0.45, bz, 0.42]);
     } else if (lot.type === 'park') {
-      for (const bx of [3, 5.6, 8.2, 15.8, 18.4, 21]) bushes.push([bx, lot.z + 0.5, 0.55]);
-      for (const bx of [3, 6, 9, 15, 18, 21]) bushes.push([bx, lot.z + lot.h - 0.5, 0.55]);
+      const cx = lot.x + lot.w / 2;
+      for (const off of [-13, -10, -7, -4.2, -1.7, 1.7, 4.2, 7, 10, 13]) {
+        bushes.push([cx + off, lot.z + 0.5, 0.55]);
+        bushes.push([cx + off, lot.z + lot.h - 0.5, 0.55]);
+      }
     }
   }
   const bushMesh = new THREE.InstancedMesh(icoGeo(1, 1), leafMat, bushes.length * 2);
@@ -288,7 +328,7 @@ export function buildGround(stage) {
   const park = LOTS.find((l) => l.type === 'park');
   if (park) {
     const fl = [];
-    for (let i = 0; i < 900 && fl.length < 160; i++) {
+    for (let i = 0; i < 2400 && fl.length < 260; i++) {
       const x = park.x + 0.3 + rnd() * (park.w - 0.6), z = park.z + 0.3 + rnd() * (park.h - 0.6);
       if (isGrass(x, z)) fl.push([x, z]);
     }

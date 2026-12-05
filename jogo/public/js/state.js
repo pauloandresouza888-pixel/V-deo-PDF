@@ -32,6 +32,21 @@ export const CAREER = [
   { title: 'Presidente', wage: 100, xp: 2500 },
 ];
 
+/**
+ * Locais de trabalho. O salário por hora é o do cargo × multiplicador do lugar × desempenho
+ * (humor + habilidade do lugar).
+ */
+export const JOBS = {
+  escritorio: { name: 'Escritório', icon: '🏢', skill: 'logic', mult: 1.0 },
+  mercado: { name: 'Mercado', icon: '🛒', skill: 'charisma', mult: 0.9 },
+  restaurante: { name: 'Restaurante', icon: '🍽️', skill: 'cooking', mult: 1.0 },
+  hospital: { name: 'Hospital', icon: '🏥', skill: 'logic', mult: 1.25 },
+  escola: { name: 'Escola', icon: '🏫', skill: 'creativity', mult: 1.1 },
+  fabrica: { name: 'Fábrica', icon: '🏭', skill: 'fitness', mult: 1.0 },
+};
+/** Local de trabalho de um objeto (o campo `job` do item ou o lote onde ele está). */
+export const jobOf = (inst) => JOBS[(inst && inst.item && inst.item.job) || (inst && inst.lot)] || JOBS.escritorio;
+
 export const GIFTS = {
   flowers: { name: 'Flores', icon: '💐', price: 20, friend: 8, romance: 6 },
   chocolate: { name: 'Chocolate', icon: '🍫', price: 15, friend: 6, romance: 3 },
@@ -54,6 +69,9 @@ export const GOALS = [
   { id: 'promo', icon: '📈', text: 'Consiga uma promoção no trabalho', reward: 150, test: (s) => s.job.level >= 1 },
   { id: 'house', icon: '🏡', text: 'Tenha 15 móveis na sua casa', reward: 150, test: (s, ctx) => (ctx.furnitureCount || 0) >= 15 },
   { id: 'love', icon: '💘', text: 'Comece a namorar', reward: 200, test: (s) => Object.values(s.rels).some((r) => r.status === 'dating' || r.status === 'married') },
+  { id: 'movie', icon: '🎬', text: 'Assista a um filme no cinema', reward: 60, test: (s) => s.stats.movies >= 1 },
+  { id: 'study', icon: '✏️', text: 'Estude na escola ou na biblioteca', reward: 60, test: (s) => s.stats.studies >= 1 },
+  { id: 'haircut', icon: '💈', text: 'Corte o cabelo na barbearia', reward: 60, test: (s) => s.stats.haircuts >= 1 },
   { id: 'rich', icon: '💰', text: 'Tenha § 5.000', reward: 300, test: (s) => s.money >= 5000 },
 ];
 
@@ -63,7 +81,7 @@ export function skillLevelFromXp(xp) {
   return lv;
 }
 
-const DEFAULT_STATS = { meals: 0, sleeps: 0, showers: 0, chats: 0, workHours: 0, workHoursToday: 0, workDay: 0, furnitureBought: 0, paintings: 0, workouts: 0, gifts: 0, kisses: 0 };
+const DEFAULT_STATS = { meals: 0, sleeps: 0, showers: 0, chats: 0, workHours: 0, workHoursToday: 0, workDay: 0, furnitureBought: 0, paintings: 0, workouts: 0, gifts: 0, kisses: 0, movies: 0, studies: 0, haircuts: 0 };
 
 export class PlayerState extends Emitter {
   constructor() {
@@ -80,6 +98,7 @@ export class PlayerState extends Emitter {
     this.skills = { cooking: 0, charisma: 0, logic: 0, fitness: 0, creativity: 0 };
     this.rels = {};
     this.items = { flowers: 0, chocolate: 0, teddy: 0, ring: 0 };
+    this.mealReady = false;      // há uma refeição cozida esperando para ser comida na mesa
     this.goals = {};
     this.stats = { ...DEFAULT_STATS };
     this.autonomy = 1;

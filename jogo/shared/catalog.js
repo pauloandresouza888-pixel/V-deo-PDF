@@ -31,6 +31,17 @@ export const CATALOG = {
     slots: [{ x: 1.0, z: 1.5, yaw: SOUTH, pose: 'sleep' }],
     actions: ['sleep', 'nap'],
   },
+  nightstand: {
+    name: 'Criado-mudo', icon: '🕯️', cat: 'quarto', price: 90, w: 1, d: 1, build: true,
+    desc: 'Mesa de cabeceira com luminária.',
+    slots: [], actions: [],
+  },
+  wardrobe: {
+    name: 'Guarda-roupa', icon: '🚪', cat: 'quarto', price: 380, w: 2, d: 1, build: true,
+    desc: 'Troque de roupa e mude o visual.',
+    slots: [{ x: 1.0, z: 1.5, yaw: NORTH, pose: 'use' }],
+    actions: ['dressUp'],
+  },
 
   // ───────────── Cozinha
   fridge: {
@@ -57,7 +68,7 @@ export const CATALOG = {
       { x: 0.3, z: 1.0, yaw: EAST, pose: 'sit' },
       { x: 1.7, z: 1.0, yaw: WEST, pose: 'sit' },
     ],
-    actions: ['sit'],
+    actions: ['eat', 'sit'],
     seats: true,
   },
 
@@ -73,6 +84,12 @@ export const CATALOG = {
     desc: 'Tome um banho.',
     slots: [{ x: 0.5, z: 0.5, yaw: SOUTH, pose: 'shower' }],
     actions: ['shower'],
+  },
+  bathtub: {
+    name: 'Banheira', icon: '🛁', cat: 'banheiro', price: 520, w: 2, d: 1, build: true,
+    desc: 'Tome um banho de banheira relaxante.',
+    slots: [{ x: 1.0, z: 0.5, yaw: EAST, pose: 'bathe' }],
+    actions: ['bath'],
   },
   sink: {
     name: 'Pia', icon: '🚰', cat: 'banheiro', price: 150, w: 1, d: 1, build: true,
@@ -100,6 +117,11 @@ export const CATALOG = {
     actions: ['sit', 'watchTV'],
     seats: true,
   },
+  coffeeTable: {
+    name: 'Mesa de centro', icon: '🪵', cat: 'sala', price: 140, w: 2, d: 1, build: true,
+    desc: 'Mesa de centro decorativa.',
+    slots: [], actions: [],
+  },
   chair: {
     name: 'Cadeira', icon: '🪑', cat: 'sala', price: 60, w: 1, d: 1, build: true,
     desc: 'Cadeira simples.',
@@ -110,7 +132,7 @@ export const CATALOG = {
   tv: {
     name: 'TV', icon: '📺', cat: 'sala', price: 500, w: 2, d: 1, build: true,
     desc: 'Assista TV de um assento próximo.',
-    slots: [{ x: 1.0, z: 2.0, yaw: NORTH, pose: 'stand' }],
+    slots: [{ x: 1.5, z: 2.5, yaw: NORTH, pose: 'stand' }],
     actions: ['watchTV', 'toggleTV'],
   },
   bookshelf: {
@@ -252,6 +274,52 @@ export const CATALOG = {
     name: 'Poste', icon: '🏮', cat: 'publico', price: 0, w: 1, d: 1, build: false,
     slots: [], actions: [],
   },
+  cashRegister: {
+    name: 'Caixa registradora', icon: '🧾', cat: 'publico', price: 0, w: 2, d: 1, build: false,
+    slots: [
+      { x: 1.0, z: -0.5, yaw: SOUTH, pose: 'cashier' },
+      { x: 1.0, z: 1.5, yaw: NORTH, pose: 'use' },
+    ],
+    actions: ['work', 'browse'],
+  },
+  workbench: {
+    name: 'Bancada de trabalho', icon: '🔧', cat: 'publico', price: 0, w: 2, d: 1, build: false,
+    slots: [{ x: 1.0, z: 1.5, yaw: NORTH, pose: 'craft' }],
+    actions: ['work'],
+  },
+  hospitalBed: {
+    name: 'Leito', icon: '🛌', cat: 'publico', price: 0, w: 1, d: 2, build: false,
+    slots: [{ x: 0.5, z: 1.15, yaw: SOUTH, pose: 'sleep' }],
+    actions: ['rest'],
+  },
+  blackboard: {
+    name: 'Quadro-negro', icon: '🧑‍🏫', cat: 'publico', price: 0, w: 2, d: 1, build: false,
+    slots: [{ x: 1.0, z: 1.5, yaw: NORTH, pose: 'teach' }],
+    actions: ['work'],
+  },
+  schoolDesk: {
+    name: 'Carteira escolar', icon: '✏️', cat: 'publico', price: 0, w: 1, d: 1, build: false,
+    slots: [{ x: 0.5, z: 0.3, yaw: SOUTH, pose: 'study' }],
+    actions: ['study'],
+  },
+  theaterSeat: {
+    name: 'Poltrona de cinema', icon: '🎬', cat: 'publico', price: 0, w: 1, d: 1, build: false,
+    slots: [{ x: 0.5, z: 0.5, yaw: SOUTH, pose: 'movie' }],
+    actions: ['watchMovie'],
+  },
+  cinemaScreen: {
+    name: 'Tela de cinema', icon: '🎞️', cat: 'publico', price: 0, w: 4, d: 1, build: false,
+    slots: [], actions: [],
+  },
+  barberChair: {
+    name: 'Cadeira de barbeiro', icon: '💈', cat: 'publico', price: 0, w: 1, d: 1, build: false,
+    slots: [{ x: 0.5, z: 0.5, yaw: SOUTH, pose: 'barber' }],
+    actions: ['haircut'],
+  },
+  chimney: {
+    name: 'Chaminé', icon: '🏭', cat: 'publico', price: 0, w: 1, d: 1, build: false,
+    slots: [], actions: [],
+  },
 };
 
 // ─────────────────────────────────────────────────────────────
@@ -278,9 +346,12 @@ export function localToWorld(item, lx, lz) {
   const yaw = item.rot * (PI / 2);
   const dx = lx - cx, dz = lz - cz;
   const c = Math.cos(yaw), s = Math.sin(yaw);
+  // centro da pegada já rotacionada (itens não quadrados mudam de tamanho em rotações ímpares)
+  const sw = item.rot % 2 === 0 ? def.w : def.d;
+  const sd = item.rot % 2 === 0 ? def.d : def.w;
   return {
-    x: item.x + cx + dx * c + dz * s,
-    z: item.z + cz - dx * s + dz * c,
+    x: item.x + sw / 2 + dx * c + dz * s,
+    z: item.z + sd / 2 - dx * s + dz * c,
   };
 }
 

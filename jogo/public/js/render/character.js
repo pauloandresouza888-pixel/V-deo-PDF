@@ -83,6 +83,15 @@ function targets(pose, t, o) {
     case 'sad': o.headRx = 0.45; o.armL = o.armR = -0.2; o.bodyRx = 0.1; break;
     case 'angry': o.armL = o.armR = -0.6; o.armLz = -0.5; o.armRz = 0.5; o.headRx = 0.1; o.bodyRx = 0.08; break;
     case 'love': o.armL = o.armR = -1.2; o.armLz = -0.6; o.armRz = 0.6; o.bodyRz = s(t * 3) * 0.06; break;
+    case 'eatSit': o.legL = o.legR = -PI / 2; o.kneeL = o.kneeR = PI / 2; o.bodyY = -0.33; o.armL = -0.7; o.armR = -1.3 + s(t * 4.2) * 0.42; o.armRz = 0.12; o.headRx = 0.14 + s(t * 4.2) * 0.06; break;
+    case 'bathe': o.legL = o.legR = -1.45; o.kneeL = o.kneeR = 0.12; o.bodyY = -0.56; o.armL = o.armR = -0.5; o.armLz = 0.6; o.armRz = -0.6; o.headRx = -0.14; o.bodyRx = -0.1; break;
+    case 'movie': o.legL = o.legR = -PI / 2; o.kneeL = o.kneeR = PI / 2; o.bodyY = -0.36; o.armL = o.armR = -0.55; o.armLz = 0.28; o.armRz = -0.28; o.headRx = -0.12; break;
+    case 'barber': o.legL = o.legR = -PI / 2; o.kneeL = o.kneeR = PI / 2; o.bodyY = -0.3; o.armL = o.armR = -0.5; o.armLz = 0.3; o.armRz = -0.3; o.headRx = s(t * 0.6) * 0.05; break;
+    case 'barberWork': o.armL = -1.15 + s(t * 5) * 0.14; o.armR = -1.3 + c(t * 5) * 0.16; o.armLz = -0.12; o.armRz = 0.12; o.headRx = 0.16; o.headRy = s(t * 0.7) * 0.2; break;
+    case 'study': o.legL = o.legR = -PI / 2; o.kneeL = o.kneeR = PI / 2; o.bodyY = -0.33; o.armL = -0.95; o.armR = -1.02 + s(t * 7) * 0.07; o.armRz = 0.1; o.headRx = 0.3; break;
+    case 'teach': o.armR = -1.7 + s(t * 3) * 0.28; o.armRz = 0.35; o.armL = -0.25; o.headRy = s(t * 0.8) * 0.35; o.headRx = 0.04; break;
+    case 'cashier': o.armR = -1.05 + s(t * 3.2) * 0.22; o.armL = -0.95 - s(t * 3.2) * 0.2; o.armLz = -0.15; o.armRz = 0.15; o.headRx = 0.14; break;
+    case 'craft': o.armR = -1.5 + Math.abs(s(t * 5.5)) * 0.8; o.armL = -0.95; o.armLz = -0.2; o.bodyRx = 0.16; o.headRx = 0.22; break;
     case 'stand': break;
     default: o.armL = s(t * 1.4) * 0.04; o.armR = -o.armL; o.bodyY = s(t * 1.8) * 0.006; break;
   }
@@ -111,6 +120,9 @@ export class Avatar {
     this.pose = 'idle';
     this.j = {};
     this._tmp = {};
+    this.look = { ...look };
+    this._blanketColor = 0x8ecae6;
+    this.blanket = null;
     for (const k of JOINT_KEYS) this.j[k] = 0;
     this.j.armLz = 0.07; this.j.armRz = -0.07;
     this._build(look);
@@ -131,8 +143,11 @@ export class Avatar {
     this._disposeBody();
     this.body.clear();
     const L = (arr, i) => arr[(((i | 0) % arr.length) + arr.length) % arr.length];
+    this.look = { ...look };
+    // No banho o personagem fica de roupas de baixo e descalço
+    const und = !!look.undressed;
     const skinC = L(SKIN, look.skin), hairC = L(HAIR_COLORS, look.hairColor);
-    const shirtC = L(SHIRTS, look.shirt), pantsC = L(PANTS, look.pants);
+    const shirtC = und ? '#f6f6f6' : L(SHIRTS, look.shirt), pantsC = und ? '#f6f6f6' : L(PANTS, look.pants);
     const skin = mat(skinC, { roughness: 0.6 });
     const skinD = mat(shade(skinC, -0.1), { roughness: 0.6 });
     const blush = mat(new THREE.Color(skinC).lerp(PINK, 0.36).getHex(), { roughness: 0.6 });
@@ -140,11 +155,11 @@ export class Avatar {
     const hairD = mat(shade(hairC, -0.3), { roughness: 0.6 });
     const shirt = fabric(shirtC), shirtD = fabric(shade(shirtC, -0.18)), shirtL = fabric(shade(shirtC, 0.32));
     const pants = fabric(pantsC), pantsD = fabric(shade(pantsC, -0.22));
-    const shoe = mat(SHOE, { roughness: 0.6 }), sole = mat(0xf3f1ea, { roughness: 0.6 });
+    const shoe = und ? skinD : mat(SHOE, { roughness: 0.6 }), sole = und ? skin : mat(0xf3f1ea, { roughness: 0.6 });
     const belt = mat(0x3a2a20, { roughness: 0.6 }), buckle = metal(0xd9c27a);
     const style = (((look.hair | 0) % HAIR_STYLES.length) + HAIR_STYLES.length) % HAIR_STYLES.length;
-    const shirtStyle = (((look.shirt | 0) % 3) + 3) % 3;      // 0 camisa, 1 moletom, 2 camiseta
-    const shorts = (((look.pants | 0) % 2) + 2) % 2 === 1;
+    const shirtStyle = und ? 2 : (((look.shirt | 0) % 3) + 3) % 3;      // 0 camisa, 1 moletom, 2 camiseta
+    const shorts = und || (((look.pants | 0) % 2) + 2) % 2 === 1;
     const longSleeve = shirtStyle === 1;
     const b = this.body;
 
@@ -175,8 +190,10 @@ export class Avatar {
 
     // ── Tronco
     rbox(b, 0.44, 0.2, 0.25, pants, 0, 0.86, 0, 0.09);
-    rprism(b, 0.45, 0.05, 0.258, 0.09, belt, 0, 0.955, 0);
-    box(b, 0.06, 0.045, 0.02, buckle, 0, 0.955, 0.13);
+    if (!und) {
+      rprism(b, 0.45, 0.05, 0.258, 0.09, belt, 0, 0.955, 0);
+      box(b, 0.06, 0.045, 0.02, buckle, 0, 0.955, 0.13);
+    }
     rbox(b, 0.47, 0.5, 0.27, shirt, 0, 1.2, 0, 0.11);
     rprism(b, 0.44, 0.05, 0.25, 0.1, shirtD, 0, 0.985, 0);
     for (const sx of [-1, 1]) S(b, 0.11, shirt, sx * 0.19, 1.375, 0, 1, 0.8, 1, 6);
@@ -286,6 +303,13 @@ export class Avatar {
       box(h, 0.06, 0.014, 0.014, gm, 0, 0.228, 0.24);
     }
 
+    // ── Capa de barbeiro (aparece só na pose "barber")
+    const cp = this.cape = new THREE.Group();
+    rbox(cp, 0.62, 0.72, 0.36, fabric(0xf7f7f7), 0, 1.08, 0.03, 0.12);
+    rbox(cp, 0.66, 0.08, 0.38, fabric(0xe5e7eb), 0, 0.74, 0.03, 0.03);
+    cp.visible = false;
+    b.add(cp);
+
     // ── Violão (aparece só na pose "play")
     const gt = this.guitar = new THREE.Group();
     const gw = woodMat(0xc98a4b), gd = woodMat(0x5a3825);
@@ -302,6 +326,29 @@ export class Avatar {
 
     mergeDeep(b);
     mergeDeep(eyes);
+    this._makeBlanket();
+  }
+
+  /** Manta que cobre o corpo quando o personagem dorme. */
+  _makeBlanket() {
+    if (this.blanket) {
+      this.body.remove(this.blanket);
+      this.blanket.traverse((o) => { if (o.isMesh && o.userData.merged) o.geometry.dispose(); });
+      this.blanket = null;
+    }
+    const bl = this.blanket = new THREE.Group();
+    const c = this._blanketColor;
+    rbox(bl, 0.72, 1.26, 0.26, fabric(c), 0, 0.63, 0.1, 0.09);
+    rbox(bl, 0.72, 0.22, 0.275, fabric(shade(c, 0.45)), 0, 1.2, 0.1, 0.08);
+    mergeDeep(bl);
+    bl.visible = this.pose === 'sleep';
+    this.body.add(bl);
+  }
+
+  setBlanket(color) {
+    if (color === this._blanketColor) return;
+    this._blanketColor = color;
+    this._makeBlanket();
   }
 
   setLook(look) {
@@ -319,6 +366,10 @@ export class Avatar {
 
   update(dt, pose) {
     this.pose = pose;
+    const wantUnd = pose === 'shower' || pose === 'bathe';
+    if (wantUnd !== !!this.look.undressed) this._build({ ...this.look, undressed: wantUnd });
+    if (this.blanket) this.blanket.visible = pose === 'sleep';
+    if (this.cape) this.cape.visible = pose === 'barber';
     this.t += dt * (pose === 'run' ? 1.2 : 1);
     const T = targets(pose, this.t, this._tmp);
     const k = 1 - Math.exp(-dt * 14);
@@ -336,7 +387,7 @@ export class Avatar {
     this.head.rotation.x = j.headRx; this.head.rotation.y = j.headRy;
     this.guitar.visible = pose === 'play';
     // Piscada
-    const blink = ((this.t + this.blinkOff) % 3.6) < 0.12 ? 0.12 : 1;
+    const blink = pose === 'sleep' ? 0.1 : ((this.t + this.blinkOff) % 3.6) < 0.12 ? 0.12 : 1;
     this.eyes.scale.y += (blink - this.eyes.scale.y) * Math.min(1, dt * 28);
     if (this.gem) {
       this.gem.rotation.y += dt * 1.6;

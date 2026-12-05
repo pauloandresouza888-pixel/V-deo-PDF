@@ -1,6 +1,6 @@
 // Interface: HUD, menus de interação, painéis, bate-papo, avisos e modais.
 
-import { NEEDS, SKILLS, CAREER, GIFTS, GOALS, PlayerState } from './state.js';
+import { NEEDS, SKILLS, CAREER, GIFTS, GOALS, JOBS, PlayerState } from './state.js';
 import { CATALOG, CATEGORIES } from '/shared/catalog.js';
 import { LOT_BY_ID } from '/shared/world.js';
 import { ACTIONS, SOCIAL, actionBlock, isWorkTime } from './actions.js';
@@ -275,8 +275,11 @@ export class UI {
         <li><span class="k">W A S D / setas</span><span>Move a câmera. Espaço centraliza em você.</span></li>
         <li><span class="k">B</span><span>Modo construção: compre e arrange os móveis da sua casa.</span></li>
         <li><span class="k">P · C · M · H</span><span>Perfil · bate-papo · jogadores on-line · esta ajuda.</span></li>
+        <li><span class="k">Cozinhar e comer</span><span>Cozinhe no fogão e sente-se à mesa para comer.</span></li>
+        <li><span class="k">Trabalhar</span><span>Seg–sex, das 9h às 17h, no escritório, mercado, restaurante, hospital, escola ou fábrica.</span></li>
+        <li><span class="k">Passear</span><span>Assista a um filme no cinema, corte o cabelo na barbearia, estude na escola ou na biblioteca, pinte no estúdio, treine na academia e ache presentes no parque.</span></li>
       </ul>
-      <p>As barras no canto são suas <b>necessidades</b>. Se caírem a zero, você passa mal — e o cristal sobre a cabeça mostra seu humor. O expediente é de segunda a sexta, das 9h às 17h, no <b>Escritório</b>.</p>
+      <p>As barras no canto são suas <b>necessidades</b>. Se caírem a zero, você passa mal — e o cristal sobre a cabeça mostra seu humor.</p>
       <div class="actions"><button class="btn primary" data-r="1">Vamos lá!</button></div></div>`;
     m.classList.remove('hidden');
     m.onclick = (e) => { if (e.target.closest('[data-r]') || e.target === m) { m.classList.add('hidden'); m.onclick = null; } };
@@ -424,8 +427,9 @@ const PANELS = {
           <div class="row"><span class="ico">💼</span><div class="grow"><b>${st.career.title}</b><small>Salário: §${st.wage} por hora</small></div></div>
           <div class="row"><span class="ico">📈</span><div class="grow"><b>${next ? 'Próximo cargo: ' + next.title : 'Topo da carreira!'}</b><small>${next ? 'Continue trabalhando para ser promovido' : 'Você chegou ao topo'}</small>${meter(st.jobProgress() * 100, 'blue')}</div></div>
           <h3>Expediente</h3>
-          <p>Segunda a sexta, das 9h às 17h, no <b>Escritório</b>. Clique em uma mesa para trabalhar. Quanto melhor o seu humor e mais Lógica, maior o salário por hora.</p>
-          <p>Fora do expediente, dá para trabalhar em casa (metade do salário) ou treinar Lógica.</p>
+          <p>Segunda a sexta, das 9h às 17h. Clique em um posto de trabalho para trabalhar: quanto melhor o seu humor e mais a habilidade do lugar, maior o salário por hora.</p>
+          ${Object.values(JOBS).map((j) => `<div class="row"><span class="ico">${j.icon}</span><div class="grow"><b>${j.name}</b><small>${SKILLS.find((k) => k.id === j.skill).name} · salário ×${String(j.mult).replace('.', ',')}</small></div></div>`).join('')}
+          <p>Fora do expediente, dá para trabalhar em casa (metade do salário).</p>
           <h3>Cargos</h3>
           ${CAREER.map((c, i) => `<div class="row"><span class="ico">${i === lv ? '⭐' : '▫️'}</span><div class="grow"><b>${c.title}</b><small>§${c.wage}/hora</small></div>${i === lv ? '<span class="pill">Atual</span>' : ''}</div>`).join('')}`;
       }

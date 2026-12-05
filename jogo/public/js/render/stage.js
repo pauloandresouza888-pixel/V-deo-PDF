@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from '/vendor/three/examples/jsm/environments/RoomEnvironment.js';
 import { clamp, angleDiff } from '../util.js';
-import { W, H } from '/shared/world.js';
+import { W, H, PREVIEW_SPOT } from '/shared/world.js';
 import { icoGeo, mergeStatic } from './geo.js';
 
 // Tons do céu e da luz ao longo do dia (sky = horizonte, top = zênite, env = luz ambiente por reflexo)
@@ -49,7 +49,7 @@ function buildSky() {
         #include <colorspace_fragment>
       }`,
   });
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(430, 24, 14), mat);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(560, 24, 14), mat);
   dome.renderOrder = -10;
   dome.frustumCulled = false;
   g.add(dome);
@@ -57,7 +57,7 @@ function buildSky() {
   const pos = new Float32Array(520 * 3);
   for (let i = 0; i < 520; i++) {
     const a = rnd() * Math.PI * 2, y = 0.06 + rnd() * 0.94, r = Math.sqrt(1 - y * y);
-    pos[i * 3] = Math.cos(a) * r * 410; pos[i * 3 + 1] = y * 410; pos[i * 3 + 2] = Math.sin(a) * r * 410;
+    pos[i * 3] = Math.cos(a) * r * 540; pos[i * 3 + 1] = y * 540; pos[i * 3 + 2] = Math.sin(a) * r * 540;
   }
   const sg = new THREE.BufferGeometry();
   sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -74,8 +74,8 @@ function buildClouds() {
   const group = new THREE.Group();
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true, fog: false });
   m.userData.noClass = true;
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2 + rnd() * 0.4, r = 125 + rnd() * 90;
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + rnd() * 0.4, r = 150 + rnd() * 150;
     const c = new THREE.Group();
     const n = 4 + Math.floor(rnd() * 3);
     for (let k = 0; k < n; k++) {
@@ -85,7 +85,7 @@ function buildClouds() {
       b.scale.set(s, s * 0.55, s * 0.8);
       c.add(b);
     }
-    c.position.set(Math.cos(a) * r, 40 + rnd() * 26, Math.sin(a) * r);
+    c.position.set(Math.cos(a) * r, 46 + rnd() * 30, Math.sin(a) * r);
     c.rotation.y = -a + Math.PI / 2;
     group.add(c);
   }
@@ -110,7 +110,7 @@ export class Stage {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xd6ecff);
-    this.scene.fog = new THREE.Fog(0xd6ecff, 80, 190);
+    this.scene.fog = new THREE.Fog(0xd6ecff, 150, 430);
 
     // Reflexos e luz ambiente suave (ambiente interno neutro)
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -120,7 +120,7 @@ export class Stage {
     this.envBoost = 1;        // compensa a luz ambiente quando os reflexos são desligados
     pmrem.dispose();
 
-    this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, 500);
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, 700);
 
     this.hemi = new THREE.HemisphereLight(0xffffff, 0xa09c8c, 1.05);
     this.scene.add(this.hemi);
@@ -132,6 +132,7 @@ export class Stage {
     sc.left = -46; sc.right = 46; sc.top = 46; sc.bottom = -46; sc.near = 1; sc.far = 260;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.04;
+    this._shadowExt = 46;
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
 
@@ -246,8 +247,25 @@ export class Stage {
   update(dt) {
     this.rig.update(dt);
     const t = this.rig.target;
-    this.sun.target.position.set(t.x, 0, t.z);
-    this.sun.position.set(t.x + this.sunDir.x * 110, this.sunDir.y * 110, t.z + this.sunDir.z * 110);
+    // Sombra: o volume acompanha a câmera e cresce com o zoom; o alvo é encaixado na grade de
+    // texels da luz para a sombra não tremer quando a câmera se move.
+    const ext = clamp(this.rig.dist * 0.8, 46, 150);
+    const sc = this.sun.shadow.camera;
+    if (Math.abs(ext - this._shadowExt) > 0.5) {
+      this._shadowExt = ext;
+      sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext;
+      sc.far = 120 + ext * 1.6;
+      sc.updateProjectionMatrix();
+    }
+    const texel = (2 * ext) / this.sun.shadow.mapSize.x;
+    _lz.copy(this.sunDir);
+    _lx.crossVectors(_up, _lz).normalize();
+    _ly.crossVectors(_lz, _lx);
+    const a = t.dot(_lx), b = t.dot(_ly);
+    const da = Math.round(a / texel) * texel - a, db = Math.round(b / texel) * texel - b;
+    const tx = t.x + _lx.x * da + _ly.x * db, ty = _lx.y * da + _ly.y * db, tz = t.z + _lx.z * da + _ly.z * db;
+    this.sun.target.position.set(tx, ty, tz);
+    this.sun.position.set(tx + this.sunDir.x * 110, ty + this.sunDir.y * 110, tz + this.sunDir.z * 110);
     this.sky.position.copy(this.camera.position);
     this.clouds.rotation.y += dt * 0.0035;
   }
@@ -259,6 +277,8 @@ export class Stage {
 }
 
 const _v = new THREE.Vector3();
+const _lx = new THREE.Vector3(), _ly = new THREE.Vector3(), _lz = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
 const _ray = new THREE.Raycaster();
 const _ndc = new THREE.Vector2();
 
@@ -270,7 +290,7 @@ export class CameraRig {
     this.goalYaw = 0; this.goalPitch = 0.92; this.goalDist = 24;
     this.follow = null;          // objeto com x,z (o jogador) ou null
     this.mode = 'game';          // 'game' | 'orbit' (tela inicial)
-    this.orbitCenter = new THREE.Vector3(12, 0, 27.5);
+    this.orbitCenter = new THREE.Vector3(PREVIEW_SPOT.x, 0, PREVIEW_SPOT.z);
     this.orbitOffset = { x: 0, z: 0 };
     this.orbitDist = 6.6;
     this.t = 0;
@@ -340,7 +360,7 @@ export class CameraRig {
   }
 
   zoom(factor) {
-    this.goalDist = clamp(this.goalDist * factor, 7, 78);
+    this.goalDist = clamp(this.goalDist * factor, 7, 150);
   }
 
   /** Raio a partir de um ponto da tela. */

@@ -5,7 +5,7 @@ import { CATALOG, itemCenter, worldSlots, footprint } from '/shared/catalog.js';
 import { buildGrid, publicFurniture, LOTS } from '/shared/world.js';
 import { PathFinder } from '/shared/path.js';
 import { uid } from './util.js';
-import { buildFurniture, buildOutline, buildLootBox } from './render/furniture.js';
+import { buildFurniture, buildOutline, buildLootBox, blanketColor } from './render/furniture.js';
 import { disposeGroup, mergeWorld } from './render/geo.js';
 import { buildGround } from './render/ground.js';
 import { Buildings } from './render/buildings.js';
@@ -21,7 +21,8 @@ export class FurnitureInstance {
     this.x = item.x; this.z = item.z; this.rot = item.rot;
     const c = itemCenter(item);
     this.cx = c.x; this.cz = c.z;
-    this.group = buildFurniture(item.type, Math.abs(item.x + item.z * 3 + lotIndex) % 8);
+    this.variant = Math.abs(item.x + item.z * 3 + lotIndex) % 8;
+    this.group = buildFurniture(item.type, this.variant);
     this.group.position.set(c.x, 0, c.z);
     this.group.rotation.y = item.rot * (Math.PI / 2);
     this.slots = worldSlots(item);
@@ -159,6 +160,12 @@ export class WorldView {
   }
 
   inLot(lotId) { return this.byLot[lotId] || []; }
+
+  /** Cor da manta da cama (o personagem dorme coberto com a mesma cor). */
+  blanketOf(inst) {
+    if (inst && inst.type === 'hospitalBed') return 0x8ecae6;
+    return blanketColor(inst && inst.variant != null ? inst.variant : 0);
+  }
 
   /** Primeiro item do tipo pedido no lote (ou em qualquer lugar). */
   findType(type, lotId = null) {

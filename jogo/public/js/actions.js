@@ -1,6 +1,6 @@
 // Ações do jogador: definições, fila e execução.
 
-import { GIFTS } from './state.js';
+import { GIFTS, jobOf } from './state.js';
 import { pick, clamp } from './util.js';
 import { NPC_LINES } from '/shared/npcs.js';
 
@@ -39,12 +39,12 @@ export const ACTIONS = {
   sleep: {
     label: 'Dormir', icon: '😴', dur: null, pose: 'sleep', sleep: true,
     until: (g) => g.state.needs.energy >= 99 || g.state.needs.bladder < 4 || g.state.needs.hunger < 3,
-    begin: (g, a) => { g.fx.emoji(a.player.x, a.player.z, '💤'); g.audio.play('snore'); },
+    begin: (g, a) => { g.fx.emoji(a.player.x, a.player.z, '💤'); g.audio.play('snore'); a.player.avatar.setBlanket(g.world.blanketOf(a.inst)); },
     done: (g) => { g.state.stats.sleeps++; g.ui.toast('Você acordou descansado.', '☀️', 'good'); },
   },
   nap: {
     label: 'Cochilar', icon: '😪', dur: 40, pose: 'sleep', sleep: true,
-    begin: (g, a) => { g.fx.emoji(a.player.x, a.player.z, '💤'); },
+    begin: (g, a) => { g.fx.emoji(a.player.x, a.player.z, '💤'); a.player.avatar.setBlanket(g.world.blanketOf(a.inst)); },
     done: (g) => { need(g, 'energy', 12); g.ui.toast('Cochilo revigorante!', '😪', 'good'); },
   },
   snack: {
@@ -55,10 +55,36 @@ export const ACTIONS = {
   cook: {
     label: 'Cozinhar refeição', icon: '🍳', dur: 8, cost: 10, pose: 'cook',
     begin: (g, a) => { g.audio.play('eat'); fx(g, a, '🍳'); fx(g, a, '♨️'); },
-    done: (g) => {
-      need(g, 'hunger', 75 + 3 * g.state.skillLevel('cooking')); need(g, 'fun', 6);
-      xp(g, 'cooking', 9); g.state.stats.meals++; g.ui.toast('Refeição deliciosa!', '🍽️', 'good');
+    done: (g, a) => {
+      const st = g.state;
+      xp(g, 'cooking', 9);
+      // Com mesa por perto, a refeição fica pronta e o personagem vai sentar para comer.
+      const table = g.world.inLot(a.inst.lot).find((i) => !i.dead && i.type === 'diningTable' && (i.item.acts || i.def.actions || []).includes('eat'));
+      if (table && !st.mealReady) {
+        st.mealReady = true;
+        g.ui.toast('Refeição pronta! Sente-se à mesa para comer.', '🍽️');
+        g.runner.addFirst(new Action(g, 'eat', { kind: 'furniture', inst: table }));
+      } else {
+        need(g, 'hunger', 70 + 3 * st.skillLevel('cooking')); need(g, 'fun', 6);
+        st.stats.meals++; g.ui.toast('Você comeu direto da panela.', '🍲', 'good');
+      }
     },
+  },
+  eat: {
+    label: 'Comer na mesa', icon: '🍽️', dur: 8, pose: 'eatSit',
+    can: (g) => (g.state.mealReady ? null : 'Cozinhe uma refeição no fogão antes'),
+    begin: (g, a) => { g.audio.play('eat'); g.fx.emoji(a.inst.cx, a.inst.cz, '🍽️', { y: 1.0, dur: 4, rise: 0.05 }); },
+    done: (g) => {
+      const st = g.state;
+      st.mealReady = false;
+      need(g, 'hunger', 75 + 3 * st.skillLevel('cooking')); need(g, 'fun', 8);
+      st.stats.meals++; g.ui.toast('Refeição deliciosa!', '🍽️', 'good');
+    },
+  },
+  meal: {
+    label: 'Almoçar', icon: '🍝', dur: 9, cost: 22, pose: 'eatSit',
+    begin: (g, a) => { g.audio.play('buy'); g.audio.play('eat'); g.fx.emoji(a.inst.cx, a.inst.cz, '🍝', { y: 1.0, dur: 4, rise: 0.05 }); },
+    done: (g) => { need(g, 'hunger', 90); need(g, 'fun', 22); g.state.stats.meals++; g.ui.toast('Prato do dia: uma delícia!', '🍝', 'good'); },
   },
   useToilet: {
     label: 'Usar o vaso', icon: '🚽', dur: 4, pose: 'toilet',
@@ -67,8 +93,66 @@ export const ACTIONS = {
   },
   shower: {
     label: 'Tomar banho', icon: '🚿', dur: 7, pose: 'shower',
-    begin: (g, a) => { g.audio.play('water'); g.fx.emoji(a.player.x, a.player.z, '🫧'); },
+    begin: (g, a) => { g.audio.play('water'); g.fx.emoji(a.player.x, a.player.z, '🫧'); a.fxT = 0.4; },
+    // Gotas caindo e vapor enquanto o banho acontece
+    tick: (g, a, dt) => {
+      a.fxT -= dt;
+      if (a.fxT > 0) return;
+      a.fxT = 0.55;
+      const p = a.player, dx = (Math.random() - 0.5) * 0.5, dz = (Math.random() - 0.5) * 0.5;
+      if (Math.random() < 0.6) g.fx.emoji(p.x, p.z, '💧', { y: 2.0, dur: 0.7, rise: -1.6, dx, dz });
+      else g.fx.emoji(p.x, p.z, '♨️', { y: 1.9, dur: 1.2, rise: 0.5, dx, dz });
+    },
     done: (g) => { g.state.needs.hygiene = 100; g.state.stats.showers++; g.ui.toast('Fresquinho!', '✨', 'good'); },
+  },
+  bath: {
+    label: 'Banho de banheira', icon: '🛁', dur: 10, pose: 'bathe',
+    begin: (g, a) => { g.audio.play('water'); fx(g, a, '🫧'); a.fxT = 0.8; },
+    tick: (g, a, dt) => { a.fxT -= dt; if (a.fxT <= 0) { a.fxT = 1.2; fx(g, a, '🫧'); } },
+    done: (g) => {
+      g.state.needs.hygiene = 100; need(g, 'fun', 18); need(g, 'energy', 6);
+      g.state.stats.showers++; g.ui.toast('Que relaxante!', '🛁', 'good');
+    },
+  },
+  dressUp: {
+    label: 'Trocar de roupa', icon: '👕', dur: 3, pose: 'use',
+    begin: (g, a) => fx(g, a, '👕'),
+    done: (g) => g.ui.openLookEditor(),
+  },
+  rest: {
+    label: 'Descansar', icon: '🛌', dur: 20, pose: 'sleep', sleep: true,
+    begin: (g, a) => fx(g, a, '💤'),
+    done: (g) => { need(g, 'energy', 16); need(g, 'fun', 4); g.ui.toast('Você descansou e já se sente melhor.', '🛌', 'good'); },
+  },
+  study: {
+    label: 'Estudar', icon: '✏️', dur: 12, pose: 'study',
+    begin: (g, a) => { g.audio.play('pop'); fx(g, a, '📚'); },
+    done: (g) => {
+      xp(g, 'logic', 10); need(g, 'fun', -4); need(g, 'energy', -3);
+      g.state.stats.studies++; g.ui.toast('Você estudou bastante!', '🎓', 'good');
+    },
+  },
+  watchMovie: {
+    label: 'Assistir filme', icon: '🎬', dur: 25, cost: 20, pose: 'movie',
+    begin: (g, a) => { g.audio.play('buy'); fx(g, a, '🎬'); },
+    done: (g) => { need(g, 'fun', 55); need(g, 'social', 6); g.state.stats.movies++; g.ui.toast('Que filme incrível!', '🍿', 'good'); },
+  },
+  popcorn: {
+    label: 'Comprar pipoca', icon: '🍿', dur: 2, cost: 8, pose: 'use',
+    begin: (g, a) => { g.audio.play('buy'); fx(g, a, '🍿'); },
+    done: (g) => { need(g, 'hunger', 18); need(g, 'fun', 12); },
+  },
+  haircut: {
+    label: 'Cortar o cabelo', icon: '💈', dur: 10, cost: 25, pose: 'barber',
+    begin: (g, a) => { g.audio.play('pop'); fx(g, a, '✂️'); },
+    done: (g) => {
+      const look = { ...g.state.look };
+      const options = [0, 1, 3, 4, 5].filter((h) => h !== look.hair);
+      look.hair = options[Math.floor(Math.random() * options.length)];
+      g.applyLook(look);
+      need(g, 'hygiene', 12); need(g, 'fun', 15); need(g, 'social', 6);
+      g.state.stats.haircuts++; g.ui.toast('Corte novo! Você está de visual novo.', '💈', 'good');
+    },
   },
   washHands: {
     label: 'Lavar as mãos', icon: '🧼', dur: 2.5, pose: 'use',
@@ -119,23 +203,25 @@ export const ACTIONS = {
     done: (g) => { need(g, 'fun', 32); },
   },
   work: {
-    label: 'Trabalhar', icon: '💼', dur: 30, pose: 'work',
+    label: 'Trabalhar', icon: '💼', dur: 30, pose: null,      // pose: a do lugar (caixa, bancada, quadro…)
+    slotOk: (g, inst, slot) => inst.type !== 'cashRegister' || slot.index === 0,   // o caixa fica do lado do operador
     can: (g) => (isWorkTime(g.clock) ? null : 'Fora do expediente (seg–sex, 9h–17h)'),
-    begin: (g, a) => { a.player.setPose('work'); },
     done: (g, a) => {
-      const st = g.state, perf = 0.5 + 0.5 * st.mood + 0.03 * st.skillLevel('logic');
-      const pay = Math.round(st.wage * perf);
-      st.addMoney(pay); st.addJobXp(13 * perf); xp(g, 'logic', 5);
+      const st = g.state, job = jobOf(a.inst);
+      const perf = 0.5 + 0.5 * st.mood + 0.03 * st.skillLevel(job.skill);
+      const pay = Math.round(st.wage * job.mult * perf);
+      st.addMoney(pay); st.addJobXp(13 * perf); xp(g, job.skill, 5);
       st.stats.workHours += 1; st.stats.workHoursToday = (st.stats.workHoursToday || 0) + 1;
-      gain(g, pay); g.audio.play('coin'); g.ui.toast(`1 hora de trabalho: +§${pay}`, '💼');
+      gain(g, pay); g.audio.play('coin'); g.ui.toast(`1 hora de trabalho (${job.name}): +§${pay}`, job.icon);
       if (isWorkTime(g.clock) && !g.runner.queue.length) g.runner.addFirst(new Action(g, 'work', { kind: 'furniture', inst: a.inst }));
     },
   },
   paint: {
     label: 'Pintar um quadro', icon: '🎨', dur: 12, pose: 'paint',
     begin: (g, a) => fx(g, a, '🖌️'),
-    done: (g) => {
-      const st = g.state, pay = 8 + 6 * st.skillLevel('creativity') + Math.floor(Math.random() * 7);
+    done: (g, a) => {
+      const st = g.state, bonus = (a.inst && a.inst.item.bonus) || 1;
+      const pay = Math.round((8 + 6 * st.skillLevel('creativity') + Math.floor(Math.random() * 7)) * bonus);
       st.addMoney(pay); need(g, 'fun', 25); xp(g, 'creativity', 11); st.stats.paintings++;
       gain(g, pay); g.audio.play('coin'); g.ui.toast(`Você vendeu a pintura por §${pay}!`, '🖼️', 'gold');
     },
@@ -329,6 +415,8 @@ export class Action {
 
   get player() { return this.game.player; }
   get social() { return !!SOCIAL[this.id]; }
+  /** Custo desta ação (algumas são encadeadas sem custo, como comer a refeição que acabou de cozinhar). */
+  get cost() { return this.opts.free ? 0 : (this.def.cost || 0); }
 
   begin() {
     const g = this.game, def = this.def, p = this.player;
@@ -366,6 +454,7 @@ export class Action {
     const p = this.player;
     let best = null, bd = Infinity;
     for (const s of inst.slots) {
+      if (this.def.slotOk && !this.def.slotOk(this.game, inst, s)) continue;
       if (this.game.actors.near(s.x, s.z, 0.7, p)) continue;
       const d = Math.hypot(s.x - p.x, s.z - p.z);
       if (d < bd) { bd = d; best = s; }
@@ -409,7 +498,7 @@ export class Action {
 
   _startUse() {
     const def = this.def, g = this.game;
-    if (def.cost && !g.state.spend(def.cost)) { this.fail('Dinheiro insuficiente.'); return; }
+    if (this.cost && !g.state.spend(this.cost)) { this.fail('Dinheiro insuficiente.'); return; }
     this.phase = 'use';
     this.t = 0;
     if (def.begin) def.begin(g, this);

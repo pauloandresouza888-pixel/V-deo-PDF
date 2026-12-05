@@ -16,7 +16,7 @@ function lcg(seed) {
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 }
 
-const FLOOR_ROUGH = { wood: 0.5, wood2: 0.5, tile: 0.3, checker: 0.35, carpet: 1, rubber: 0.9, bath: 0.25 };
+const FLOOR_ROUGH = { wood: 0.5, wood2: 0.5, tile: 0.3, checker: 0.35, carpet: 1, rubber: 0.9, bath: 0.25, cinema: 1, concrete: 0.9 };
 const _floorMats = {};
 function floorMaterial(kind) {
   if (_floorMats[kind]) return _floorMats[kind];
@@ -54,6 +54,14 @@ function floorMaterial(kind) {
   } else if (kind === 'rubber') {
     c.fillStyle = '#5a6680'; c.fillRect(0, 0, N, N);
     noise(1600, ['rgba(255,255,255,0.08)', 'rgba(0,0,0,0.10)', 'rgba(120,200,255,0.14)']);
+  } else if (kind === 'cinema') {
+    c.fillStyle = '#5a2a3c'; c.fillRect(0, 0, N, N);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { c.fillStyle = (i + j) % 2 ? 'rgba(255,200,120,0.07)' : 'rgba(0,0,0,0.08)'; c.fillRect(i * 32, j * 32, 32, 32); }
+    noise(1200, ['rgba(255,255,255,0.06)', 'rgba(0,0,0,0.08)']);
+  } else if (kind === 'concrete') {
+    c.fillStyle = '#a9adb1'; c.fillRect(0, 0, N, N);
+    noise(1800, ['rgba(255,255,255,0.10)', 'rgba(0,0,0,0.10)', 'rgba(90,80,60,0.08)']);
+    c.fillStyle = 'rgba(40,45,50,0.35)'; c.fillRect(0, 0, N, 2); c.fillRect(0, 0, 2, N);
   } else {
     c.fillStyle = '#d3edf4'; c.fillRect(0, 0, N, N);
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { c.fillStyle = (i + j) % 2 ? '#c9e7f0' : '#dcf2f7'; c.fillRect(i * 32 + 1, j * 32 + 1, 30, 30); }
@@ -119,9 +127,12 @@ export class Buildings {
     for (const lot of LOTS) {
       const s = lot.shell;
       if (!s || s.closed) continue;
-      const kind = styleOf(lot).floor;
-      this._floor(tg, s.x0, s.z0, s.x1, s.z1, kind);
-      if (s.bath) this._floor(tg, s.bath.x0, s.bath.z0, s.bath.x1, s.bath.z1, 'bath', 0.03);
+      const style = styleOf(lot);
+      const rooms = s.rooms && s.rooms.length ? s.rooms : [{ x0: s.x0, z0: s.z0, x1: s.x1, z1: s.z1, floor: 'style' }];
+      for (const r of rooms) {
+        const kind = r.floor === 'style' ? style.floor : r.floor;
+        this._floor(tg, r.x0, r.z0, r.x1, r.z1, kind, kind === 'bath' ? 0.03 : 0.02);
+      }
       // Soleira da porta
       for (const d of s.doors) {
         const c = d.cells[0], n = d.cells.length;
@@ -240,7 +251,7 @@ export class Buildings {
   _signs() {
     for (const lot of LOTS) {
       if (!lot.sign) continue;
-      const faceS = lot.z < 30 && lot.type !== 'house';
+      const faceS = lot.face === 'S' || (!lot.face && lot.z < 45);
       const g = new THREE.Group();
       const x = lot.door.x + 2.6;
       const z = faceS ? lot.z + lot.h - 0.5 : lot.z + 0.5;
@@ -266,7 +277,8 @@ export class Buildings {
     const lot = LOTS.find((l) => l.type === 'apartment');
     if (!lot) return;
     const s = lot.shell;
-    const w = s.x1 - s.x0 + 1, d = s.z1 - s.z0 + 1, h = 3.3;
+    const w = s.x1 - s.x0 + 1, d = s.z1 - s.z0 + 1, h = 5.2;
+    const sd = lot.face === 'S' ? 1 : -1;   // lado da porta
     const g = new THREE.Group();
     g.position.set(s.x0 + w / 2, 0, s.z0 + d / 2);
     const wallM = plaster(lot.colors.wall), acc = mat(lot.colors.accent, { roughness: 0.6 });
@@ -281,7 +293,7 @@ export class Buildings {
       rbox(g, 0.7, 0.4, 0.3, mat(0xe8ecef, { roughness: 0.5 }), ax, h + 0.54, -d / 2 + 1.0, 0.04);
       cyl(g, 0.14, 0.14, 0.02, mat(0x4a5568), ax, h + 0.54, -d / 2 + 1.16, 12).rotation.x = Math.PI / 2;
     }
-    for (let floor = 0; floor < 2; floor++) {
+    for (let floor = 0; floor < 3; floor++) {
       for (let i = 0; i < 3; i++) {
         const off = -w / 2 + 1.5 + i * ((w - 3) / 2);
         const y = 0.95 + floor * 1.45;
@@ -304,12 +316,12 @@ export class Buildings {
         }
       }
     }
-    // Porta de entrada (lado norte)
-    rbox(g, 1.9, 2.2, 0.12, acc, 0, 1.1, -d / 2 - 0.03, 0.03);
-    box(g, 1.2, 1.1, 0.14, this.windowMat, 0, 1.4, -d / 2 - 0.04);
-    box(g, 0.05, 1.1, 0.16, this.frameMat, 0, 1.4, -d / 2 - 0.04);
-    rbox(g, 2.6, 0.12, 0.9, acc, 0, 2.45, -d / 2 - 0.45, 0.04);
-    rbox(g, 2.2, 0.08, 0.7, mat(0xd6d9dc, { roughness: 0.8 }), 0, 0.04, -d / 2 - 0.4, 0.02);
+    // Porta de entrada
+    rbox(g, 2.6, 2.2, 0.12, acc, 0, 1.1, sd * (d / 2 + 0.03), 0.03);
+    box(g, 1.8, 1.1, 0.14, this.windowMat, 0, 1.4, sd * (d / 2 + 0.04));
+    box(g, 0.05, 1.1, 0.16, this.frameMat, 0, 1.4, sd * (d / 2 + 0.04));
+    rbox(g, 3.2, 0.12, 0.9, acc, 0, 2.45, sd * (d / 2 + 0.45), 0.04);
+    rbox(g, 2.8, 0.08, 0.7, mat(0xd6d9dc, { roughness: 0.8 }), 0, 0.04, sd * (d / 2 + 0.4), 0.02);
     mergeStatic(g);
     this.group.add(g);
   }

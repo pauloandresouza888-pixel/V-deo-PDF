@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { CATALOG, footprint, itemCells, sellPrice } from '/shared/catalog.js';
-import { LOT_BY_ID, W } from '/shared/world.js';
+import { LOT_BY_ID, W, keepClear } from '/shared/world.js';
 import { buildFurniture } from './render/furniture.js';
 import { debounce, uid } from './util.js';
 
@@ -119,7 +119,7 @@ export class BuildMode {
     const cells = itemCells(item);
     for (const [cx, cz] of cells) {
       if (cx < lot.x || cz < lot.z || cx >= lot.x + lot.w || cz >= lot.z + lot.h) return { ok: false, why: 'Fora do seu lote.' };
-      if (this._keepClear().has(cx + ',' + cz)) return { ok: false, why: 'Bloqueia a entrada da casa.' };
+      if (this._keepClear().has(cx + ',' + cz)) return { ok: false, why: 'Bloqueia uma porta.' };
     }
     const grid = g.world.grid;
     for (let cz = f.z; cz < f.z + f.h; cz++) for (let cx = f.x; cx < f.x + f.w; cx++) {
@@ -137,15 +137,11 @@ export class BuildMode {
     return { ok: true, why: '' };
   }
 
+  /** Células que não podem ser ocupadas: entrada da casa e portas internas. */
   _keepClear() {
     if (this._kc && this._kcLot === this.lot.id) return this._kc;
-    const lot = this.lot, s = lot.shell;
-    const dx = s.doors[0].cells[0];
-    const set = new Set();
-    if (lot.face === 'S') { for (let z = s.z1; z <= s.z1 + 2; z++) set.add(dx + ',' + z); }
-    else { for (let z = s.z0 - 2; z <= s.z0; z++) set.add(dx + ',' + z); }
-    this._kc = set; this._kcLot = lot.id;
-    return set;
+    this._kc = keepClear(this.lot); this._kcLot = this.lot.id;
+    return this._kc;
   }
 
   pointerMove(x, y) {

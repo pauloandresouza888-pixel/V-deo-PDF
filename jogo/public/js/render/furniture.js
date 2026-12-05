@@ -52,9 +52,17 @@ export function lightPool(radius) {
   m.renderOrder = 4;
   return m;
 }
+const _glowMats = new Map();
+/** Material que brilha (lâmpadas, visores). Materiais iguais são compartilhados, o que deixa
+ *  todos os objetos acesos de um lote numa única malha. */
 export function glowMat(color, day, nightI, opts = {}) {
-  const m = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: day, roughness: 0.4, ...opts });
-  night.mats.push({ m, day, night: nightI });
+  const key = color + '|' + day + '|' + nightI + '|' + JSON.stringify(opts);
+  let m = _glowMats.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: day, roughness: 0.4, ...opts });
+    night.mats.push({ m, day, night: nightI });
+    _glowMats.set(key, m);
+  }
   return m;
 }
 export function applyNight(n) {
@@ -96,7 +104,9 @@ const canvasTexture = (w, h, draw) => {
 const BOOKS = [0xe63946, 0xf4a261, 0x2a9d8f, 0x457b9d, 0xe9c46a, 0x8b5cf6, 0xf78fb3, 0x6b705c, 0x264653];
 const PRODUCTS = [0xef476f, 0xffd166, 0x06d6a0, 0x118ab2, 0x9b5de5, 0xf15bb5, 0xf3722c, 0x4cc9f0];
 const FLOWERS = [0xff6b9d, 0xffd23f, 0xff4d4d, 0xffffff, 0xb388ff, 0xff9f1c];
-const ACCENTS = [0x5b8fb9, 0xd97b66, 0x6a994e, 0x8e7cc3, 0xe09f3e, 0x4a9d8f, 0xc96f7a, 0x7a7a7a];
+export const ACCENTS = [0x5b8fb9, 0xd97b66, 0x6a994e, 0x8e7cc3, 0xe09f3e, 0x4a9d8f, 0xc96f7a, 0x7a7a7a];
+/** Cor da manta que cobre o personagem ao dormir (a mesma da cama em que dorme). */
+export const blanketColor = (v) => ACCENTS[((v % 8) + 8) % 8];
 const RUGS = [[0x2a9d8f, 0xf1faee], [0xe76f51, 0xfef3c7], [0x457b9d, 0xe0fbfc], [0x8e7cc3, 0xf3e8ff], [0xe9c46a, 0x264653]];
 
 const WOOD = 0xb07d4f, WOOD_D = 0x8d6e63, WOOD_L = 0xd2a679, METAL = 0x9aa5ad, DARK = 0x2d3748, WHITE_C = 0xfafafa;
@@ -153,14 +163,68 @@ function screenTexture(kind) {
     }
   }));
 }
-/** Material de tela que brilha (com imagem). */
+/**
+ * Material de tela que brilha (com imagem). Cada TV tem o seu (liga/desliga sozinha); os demais
+ * tipos de tela são compartilhados.
+ */
+const _screenMats = {};
 function screenMat(kind, day, nightI) {
+  const key = kind + '|' + day + '|' + nightI;
+  if (kind !== 'tv' && _screenMats[key]) return _screenMats[key];
   const t = screenTexture(kind);
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: day, roughness: 0.22, metalness: 0.05 });
   m.userData.keepUV = true;
   night.mats.push({ m, day, night: nightI });
-  return m;
+  return (_screenMats[key] = m);
 }
+
+// Filme do cinema: uma cena simples redesenhada algumas vezes por segundo.
+const _movie = { cv: null, c: null, tex: null, last: -1 };
+function drawMovie(c, t) {
+  const g = c.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0, '#1b2a6b'); g.addColorStop(0.6, '#f08a5d'); g.addColorStop(1, '#f9d56e');
+  c.fillStyle = g; c.fillRect(0, 0, 256, 128);
+  c.fillStyle = '#fff3b0';
+  c.beginPath(); c.arc(40 + ((t * 9) % 190), 74, 15, 0, 7); c.fill();
+  c.fillStyle = '#3d2c5e';
+  for (let i = 0; i < 6; i++) {
+    const x = (((i * 70 - t * 16) % 420) + 420) % 420 - 80;
+    c.beginPath(); c.ellipse(x, 130, 62, 36, 0, 0, 7); c.fill();
+  }
+  c.fillStyle = '#2a1f45';
+  for (let i = 0; i < 5; i++) {
+    const x = (((i * 90 - t * 30) % 450) + 450) % 450 - 90;
+    c.beginPath(); c.ellipse(x, 140, 50, 26, 0, 0, 7); c.fill();
+  }
+  // Uma nave atravessando o céu
+  const px = ((t * 34) % 300) - 24;
+  c.fillStyle = '#ffffff'; c.fillRect(px, 30, 16, 4); c.fillRect(px + 5, 25, 4, 14);
+  c.fillStyle = '#ffd166'; c.fillRect(px - 8, 31, 8, 2);
+  for (let i = 0; i < 14; i++) { c.fillStyle = `rgba(255,255,255,${0.35 + 0.5 * Math.abs(Math.sin(t * 2 + i * 1.7))})`; c.fillRect((i * 37) % 256, 12 + ((i * 53) % 40), 2, 2); }
+  c.fillStyle = '#000'; c.fillRect(0, 0, 256, 9); c.fillRect(0, 119, 256, 9);
+}
+export function movieTexture() {
+  if (!_movie.tex) {
+    _movie.cv = document.createElement('canvas');
+    _movie.cv.width = 256; _movie.cv.height = 128;
+    _movie.c = _movie.cv.getContext('2d');
+    drawMovie(_movie.c, 0);
+    _movie.tex = new THREE.CanvasTexture(_movie.cv);
+    _movie.tex.colorSpace = THREE.SRGBColorSpace;
+    _movie.tex.anisotropy = 4;
+  }
+  return _movie.tex;
+}
+/** Avança o filme (time em segundos). Só redesenha ~5 vezes por segundo. */
+export function updateMovie(time) {
+  if (!_movie.tex) return;
+  const f = Math.floor(time * 5);
+  if (f === _movie.last) return;
+  _movie.last = f;
+  drawMovie(_movie.c, f / 5);
+  _movie.tex.needsUpdate = true;
+}
+let _boardMat = null;
 const _rugs = {};
 function rugTexture(v) {
   const k = ((v % RUGS.length) + RUGS.length) % RUGS.length;
@@ -854,6 +918,280 @@ const BUILDERS = {
     sph(g, 0.1, glowMat(0xffe9a8, 0.2, 1.8), 0.5, 3.23, 0, 1, 0.6, 1).castShadow = false;
     const h = halo(2.6); h.position.set(0.5, 3.2, 0); g.add(h);
     const pool = lightPool(2.6); pool.position.set(0.5, 0.035, 0); g.add(pool);
+  },
+
+  nightstand(g) {
+    const w = wood(WOOD), wd = wood(WOOD_D), ch = chrome();
+    for (const [lx, lz] of [[-0.2, -0.17], [0.2, -0.17], [-0.2, 0.17], [0.2, 0.17]]) rbox(g, 0.05, 0.12, 0.05, wd, lx, 0.06, lz, 0.012);
+    rbox(g, 0.52, 0.42, 0.44, w, 0, 0.33, 0, 0.03);
+    rbox(g, 0.44, 0.16, 0.02, wd, 0, 0.43, 0.225, 0.01);
+    rbox(g, 0.44, 0.14, 0.02, wd, 0, 0.24, 0.225, 0.01);
+    sph(g, 0.018, ch, 0, 0.43, 0.24);
+    sph(g, 0.018, ch, 0, 0.24, 0.24);
+    // Abajur
+    cyl(g, 0.06, 0.07, 0.02, dark(), 0.12, 0.55, -0.06, 10);
+    cyl(g, 0.012, 0.012, 0.2, ch, 0.12, 0.66, -0.06, 6);
+    const shade = lathe(g, [[0.07, 0], [0.12, 0.15]], glowMat(0xffe2a8, 0.15, 1.3, { side: THREE.DoubleSide, roughness: 0.9 }), 0.12, 0.74, -0.06, 14);
+    shade.castShadow = false;
+    const h = halo(1.1); h.position.set(0.12, 0.8, -0.06); g.add(h);
+    // Despertador e livro
+    rbox(g, 0.12, 0.08, 0.05, gloss(0xef476f), -0.12, 0.58, 0.06, 0.015);
+    box(g, 0.09, 0.05, 0.01, mat(0xffffff), -0.12, 0.58, 0.087);
+    rbox(g, 0.16, 0.03, 0.12, mat(0x457b9d), -0.1, 0.555, -0.1, 0.006);
+  },
+
+  wardrobe(g, v) {
+    const w = wood(WOOD), wd = wood(WOOD_D), wl = wood(WOOD_L), ch = chrome();
+    rbox(g, 1.86, 0.1, 0.5, wd, 0, 0.05, -0.05, 0.01);
+    rbox(g, 1.84, 1.9, 0.56, w, 0, 1.05, -0.05, 0.03);
+    rbox(g, 1.92, 0.07, 0.62, wd, 0, 2.035, -0.04, 0.02);
+    for (const sx of [-1, 1]) {
+      rbox(g, 0.86, 1.5, 0.025, wl, sx * 0.445, 1.17, 0.235, 0.012);
+      rbox(g, 0.6, 1.1, 0.012, gloss(0xcfe3ee, { roughness: 0.08, metalness: 0.5 }), sx * 0.445, 1.22, 0.25, 0.004);
+      cyl(g, 0.014, 0.014, 0.24, ch, sx * 0.07, 1.1, 0.262, 8);
+    }
+    rbox(g, 1.76, 0.22, 0.025, wd, 0, 0.26, 0.238, 0.01);
+    for (const sx of [-0.45, 0.45]) sph(g, 0.018, ch, sx, 0.26, 0.262);
+    // Caixa e chapéu em cima
+    rbox(g, 0.5, 0.22, 0.36, fabric(ACCENTS[v % 8]), -0.5, 2.18, -0.05, 0.03);
+    rbox(g, 0.52, 0.04, 0.38, fabric(tint(ACCENTS[v % 8], -0.2)), -0.5, 2.3, -0.05, 0.012);
+    cyl(g, 0.17, 0.17, 0.02, fabric(0x8d6e63), 0.5, 2.08, -0.05, 14);
+    cyl(g, 0.1, 0.11, 0.12, fabric(0x8d6e63), 0.5, 2.15, -0.05, 14);
+    cyl(g, 0.112, 0.112, 0.03, fabric(0x5a3825), 0.5, 2.13, -0.05, 14);
+  },
+
+  bathtub(g) {
+    const cer = ceramic(), ch = chrome();
+    const rnd = lcg(41);
+    for (const [lx, lz] of [[-0.8, -0.33], [0.8, -0.33], [-0.8, 0.33], [0.8, 0.33]]) sph(g, 0.05, ch, lx, 0.04, lz, 1, 0.8, 1);
+    rbox(g, 1.9, 0.14, 0.86, cer, 0, 0.13, 0, 0.05);
+    rbox(g, 1.9, 0.42, 0.09, cer, 0, 0.37, 0.385, 0.04);
+    rbox(g, 1.9, 0.42, 0.09, cer, 0, 0.37, -0.385, 0.04);
+    rbox(g, 0.09, 0.42, 0.86, cer, 0.905, 0.37, 0, 0.04);
+    rbox(g, 0.09, 0.42, 0.86, cer, -0.905, 0.37, 0, 0.04);
+    rbox(g, 1.72, 0.02, 0.68, water(), 0, 0.47, 0, 0.008).castShadow = false;
+    const bub = mat(0xffffff, { transparent: true, opacity: 0.82, roughness: 0.15 });
+    for (let i = 0; i < 16; i++) {
+      const x = -0.78 + rnd() * 1.56, z = -0.28 + rnd() * 0.56, r = 0.04 + rnd() * 0.05;
+      sph(g, r, bub, x, 0.485 + r * 0.4, z, 1, 0.8, 1, true).castShadow = false;
+    }
+    // Torneira e registros
+    cyl(g, 0.02, 0.02, 0.22, ch, -0.86, 0.69, -0.3, 8);
+    rbox(g, 0.03, 0.03, 0.16, ch, -0.86, 0.79, -0.22, 0.01);
+    for (const sz of [-0.12, 0.12]) cyl(g, 0.025, 0.025, 0.05, ch, -0.86, 0.605, -0.3 + sz, 8);
+    // Patinho de borracha
+    sph(g, 0.06, mat(0xffd23f), 0.58, 0.52, 0.16, 1, 0.8, 1.2);
+    sph(g, 0.035, mat(0xffd23f), 0.63, 0.585, 0.16);
+    cone(g, 0.014, 0.04, mat(0xf78c6b), 0.675, 0.58, 0.16, 6).rotation.z = -Math.PI / 2;
+    // Toalha no chão
+    rbox(g, 0.5, 0.02, 0.3, fabric(0x7fb7be), 0.2, 0.012, 0.62, 0.008).castShadow = false;
+  },
+
+  coffeeTable(g) {
+    const w = wood(WOOD), wd = wood(WOOD_D);
+    for (const [lx, lz] of [[-0.8, -0.3], [0.8, -0.3], [-0.8, 0.3], [0.8, 0.3]]) rbox(g, 0.07, 0.36, 0.07, wd, lx, 0.18, lz, 0.015);
+    rbox(g, 1.8, 0.05, 0.8, w, 0, 0.385, 0, 0.02);
+    rbox(g, 1.6, 0.03, 0.62, wd, 0, 0.14, 0, 0.01);
+    const m1 = rbox(g, 0.3, 0.02, 0.22, mat(0xe63946), -0.42, 0.42, 0.06, 0.005);
+    m1.rotation.y = 0.3;
+    const m2 = rbox(g, 0.28, 0.02, 0.2, mat(0x457b9d), -0.4, 0.44, 0.04, 0.005);
+    m2.rotation.y = -0.15;
+    cyl(g, 0.045, 0.04, 0.09, ceramic(), 0.36, 0.455, -0.12, 12);
+    rbox(g, 0.05, 0.02, 0.16, mat(0x2d3136), 0.55, 0.42, 0.16, 0.008);
+    cyl(g, 0.06, 0.05, 0.08, mat(0xc97b4a, { roughness: 0.85 }), 0.05, 0.45, 0.02, 10);
+    ico(g, 0.09, leafy(0x4fae5a), 0.05, 0.56, 0.02, 1, 1, 1, 1);
+    // Revistas na prateleira de baixo
+    rbox(g, 0.34, 0.04, 0.26, mat(0xe9c46a), -0.4, 0.175, 0, 0.006);
+    rbox(g, 0.3, 0.05, 0.24, mat(0x2a9d8f), 0.4, 0.18, 0.02, 0.006);
+  },
+
+  cashRegister(g) {
+    const body = mat(0xe9ecef, { roughness: 0.5 }), top = gloss(0xf8f9fa, { roughness: 0.3 }), bk = mat(0x2d3748, { roughness: 0.5 });
+    rbox(g, 1.9, 0.08, 0.7, dark(), 0, 0.04, 0, 0.01);
+    rbox(g, 1.92, 0.8, 0.76, body, 0, 0.48, 0, 0.025);
+    rbox(g, 2.0, 0.06, 0.86, top, 0, 0.91, 0, 0.02);
+    // Esteira
+    rbox(g, 0.86, 0.02, 0.5, mat(0x1a202c, { roughness: 0.9 }), 0.48, 0.945, 0.04, 0.008);
+    for (const sx of [-1, 1]) rbox(g, 0.04, 0.04, 0.54, metal(METAL), 0.48 + sx * 0.45, 0.955, 0.04, 0.01);
+    // Caixa registradora (do lado do operador, -Z)
+    rbox(g, 0.5, 0.18, 0.4, bk, -0.5, 1.03, -0.14, 0.03);
+    rbox(g, 0.44, 0.05, 0.3, mat(0x4a5568), -0.5, 1.14, -0.16, 0.012);
+    const scr = add(g, planeGeo(0.34, 0.2), screenMat('pos', 0.5, 0.9), -0.5, 1.3, -0.26, false);
+    scr.rotation.y = Math.PI;
+    rbox(g, 0.38, 0.26, 0.03, bk, -0.5, 1.3, -0.28, 0.01);
+    // Visor do cliente
+    rbox(g, 0.26, 0.1, 0.04, bk, -0.5, 1.2, 0.12, 0.012);
+    box(g, 0.2, 0.05, 0.01, glowMat(0x34d399, 0.5, 1.0), -0.5, 1.2, 0.142).castShadow = false;
+    // Compras na esteira
+    rbox(g, 0.2, 0.26, 0.14, mat(0xf4a261, { roughness: 0.6 }), 0.3, 1.085, 0.02, 0.012);
+    cyl(g, 0.06, 0.06, 0.2, gloss(0x4cc9f0), 0.56, 1.055, 0.08, 12);
+    sph(g, 0.06, mat(0xe63946), 0.72, 1.01, -0.04, 1, 0.9, 1);
+    sph(g, 0.06, mat(0x9bc53d), 0.66, 1.01, 0.14, 1, 0.9, 1);
+  },
+
+  workbench(g) {
+    const w = wood(0x9b6b43), wd = wood(0x7a5230), st = metal(0x718096), iron = mat(0x374151, { roughness: 0.6, metalness: 0.5 });
+    for (const [lx, lz] of [[-0.85, -0.32], [0.85, -0.32], [-0.85, 0.32], [0.85, 0.32]]) rbox(g, 0.1, 0.82, 0.1, wd, lx, 0.41, lz, 0.02);
+    rbox(g, 1.9, 0.08, 0.86, w, 0, 0.86, 0, 0.02);
+    rbox(g, 1.7, 0.04, 0.66, wd, 0, 0.26, 0, 0.01);
+    // Morsa
+    rbox(g, 0.2, 0.12, 0.26, iron, -0.7, 0.96, 0.2, 0.02);
+    rbox(g, 0.16, 0.1, 0.06, iron, -0.7, 1.07, 0.1, 0.015);
+    rbox(g, 0.16, 0.1, 0.06, iron, -0.7, 1.07, 0.26, 0.015);
+    rod(g, 0.012, 0.3, st, -0.7, 1.0, 0.38, 'z', 6);
+    rod(g, 0.008, 0.16, st, -0.7, 1.0, 0.44, 'x', 6);
+    // Caixa de ferramentas
+    rbox(g, 0.5, 0.2, 0.24, gloss(0xe63946, { roughness: 0.4 }), 0.5, 1.0, -0.18, 0.02);
+    rbox(g, 0.52, 0.03, 0.26, gloss(0xc1121f), 0.5, 1.115, -0.18, 0.01);
+    rod(g, 0.012, 0.3, st, 0.5, 1.16, -0.18, 'x', 6);
+    // Engrenagem em montagem
+    cyl(g, 0.14, 0.14, 0.05, metal(0xd9a441), 0, 0.93, 0.1, 12);
+    cyl(g, 0.05, 0.05, 0.07, iron, 0, 0.94, 0.1, 10);
+    // Martelo
+    rod(g, 0.014, 0.3, wd, -0.3, 0.92, 0.26, 'x', 6);
+    rbox(g, 0.05, 0.05, 0.12, iron, -0.15, 0.93, 0.26, 0.01);
+    // Painel de ferramentas
+    rbox(g, 1.8, 0.7, 0.04, w, 0, 1.45, -0.4, 0.01);
+    for (let i = 0; i < 5; i++) {
+      const x = -0.64 + i * 0.32;
+      rod(g, 0.012, 0.24, st, x, 1.5, -0.36, 'z', 6);
+      rbox(g, 0.07, 0.07, 0.05, iron, x, 1.62, -0.36, 0.012);
+      rbox(g, 0.03, 0.2, 0.03, mat([0xe63946, 0xffd166, 0x06d6a0, 0x118ab2, 0xf78c6b][i]), x + 0.1, 1.42, -0.37, 0.008);
+    }
+    // Caixa de parafusos na prateleira
+    rbox(g, 0.4, 0.2, 0.3, mat(0x457b9d), -0.4, 0.38, 0, 0.02);
+    rbox(g, 0.4, 0.16, 0.3, mat(0xe9c46a), 0.3, 0.36, 0.02, 0.02);
+  },
+
+  hospitalBed(g) {
+    const st = metal(0x9aa5ad), white = fabric(0xfdfdfb), blue = fabric(0x8ecae6), dk = dark();
+    for (const [lx, lz] of [[-0.36, -0.82], [0.36, -0.82], [-0.36, 0.82], [0.36, 0.82]]) {
+      cyl(g, 0.025, 0.025, 0.28, st, lx, 0.17, lz, 8);
+      sph(g, 0.04, dk, lx, 0.04, lz);
+    }
+    rbox(g, 0.86, 0.08, 1.9, st, 0, 0.34, 0, 0.02);
+    rbox(g, 0.82, 0.16, 1.84, white, 0, 0.46, 0, 0.05);
+    rbox(g, 0.84, 0.07, 1.2, blue, 0, 0.565, 0.3, 0.03);
+    rbox(g, 0.84, 0.05, 0.22, white, 0, 0.585, -0.2, 0.02);
+    rbox(g, 0.6, 0.1, 0.34, white, 0, 0.59, -0.68, 0.05);
+    // Cabeceira e peseira
+    rbox(g, 0.9, 0.62, 0.05, st, 0, 0.7, -0.94, 0.02);
+    rbox(g, 0.78, 0.42, 0.03, mat(0xe8ecef), 0, 0.7, -0.94, 0.01);
+    rbox(g, 0.9, 0.4, 0.05, st, 0, 0.56, 0.94, 0.02);
+    // Grades laterais
+    for (const sx of [-1, 1]) {
+      rod(g, 0.014, 0.9, st, sx * 0.43, 0.72, 0, 'z', 6);
+      for (let i = 0; i < 4; i++) cyl(g, 0.01, 0.01, 0.2, st, sx * 0.43, 0.62, -0.36 + i * 0.24, 6);
+    }
+    // Monitor multiparamétrico
+    rbox(g, 0.22, 0.16, 0.05, black(), 0.26, 1.1, -0.93, 0.012);
+    box(g, 0.18, 0.11, 0.01, glowMat(0x34d399, 0.6, 1.0), 0.26, 1.1, -0.9).castShadow = false;
+    cyl(g, 0.012, 0.012, 0.1, st, 0.26, 1.0, -0.93, 6);
+  },
+
+  blackboard(g) {
+    const w = wood(WOOD), wd = wood(WOOD_D);
+    if (!_boardMat) {
+    const tex = canvasTexture(256, 128, (c) => {
+      c.fillStyle = '#2f5d50'; c.fillRect(0, 0, 256, 128);
+      for (let i = 0; i < 40; i++) { c.fillStyle = 'rgba(255,255,255,0.03)'; c.fillRect(Math.random() * 256, Math.random() * 128, 30 + Math.random() * 40, 2); }
+      c.fillStyle = 'rgba(255,255,255,0.92)';
+      c.font = 'bold 28px sans-serif'; c.fillText('2 + 3 = 5', 16, 40);
+      c.font = 'bold 21px sans-serif'; c.fillText('a² + b² = c²', 16, 76);
+      c.font = 'bold 15px sans-serif'; c.fillText('×  ÷  +  −', 16, 108);
+      c.strokeStyle = 'rgba(255,255,255,0.92)'; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(168, 104); c.lineTo(234, 104); c.lineTo(234, 46); c.closePath(); c.stroke();
+      c.fillStyle = '#ffd166'; c.fillRect(168, 112, 66, 4);
+    });
+    _boardMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
+    _boardMat.userData.keepUV = true;
+    }
+    const bm = _boardMat;
+    for (const sx of [-1, 1]) {
+      rbox(g, 0.08, 1.9, 0.08, wd, sx * 0.92, 0.95, -0.2, 0.02);
+      rbox(g, 0.1, 0.06, 0.5, wd, sx * 0.92, 0.03, -0.1, 0.02);
+    }
+    rbox(g, 1.92, 1.2, 0.06, w, 0, 1.3, -0.2, 0.02);
+    add(g, planeGeo(1.76, 1.04), bm, 0, 1.3, -0.168, false);
+    rbox(g, 1.8, 0.04, 0.12, wd, 0, 0.74, -0.12, 0.01);
+    for (let i = 0; i < 3; i++) rod(g, 0.012, 0.08, mat([0xffffff, 0xffd166, 0x8ecae6][i]), -0.4 + i * 0.2, 0.775, -0.1, 'x', 6);
+    rbox(g, 0.14, 0.05, 0.08, mat(0x4a5568), 0.5, 0.785, -0.1, 0.01);
+  },
+
+  schoolDesk(g, v) {
+    const w = wood(WOOD_L), wd = wood(WOOD_D), st = metal(0x718096);
+    for (const [lx, lz] of [[-0.16, -0.4], [0.16, -0.4], [-0.16, -0.12], [0.16, -0.12]]) cyl(g, 0.016, 0.016, 0.42, st, lx, 0.21, lz, 6);
+    rbox(g, 0.38, 0.04, 0.34, w, 0, 0.43, -0.26, 0.015);
+    rbox(g, 0.36, 0.2, 0.03, w, 0, 0.7, -0.43, 0.012);
+    for (const sx of [-0.16, 0.16]) cyl(g, 0.014, 0.014, 0.26, st, sx, 0.56, -0.43, 6);
+    rbox(g, 0.74, 0.04, 0.4, w, 0, 0.64, 0.28, 0.015);
+    for (const [lx, lz] of [[-0.33, 0.12], [0.33, 0.12], [-0.33, 0.44], [0.33, 0.44]]) cyl(g, 0.018, 0.018, 0.62, st, lx, 0.31, lz, 6);
+    rbox(g, 0.66, 0.03, 0.32, wd, 0, 0.5, 0.28, 0.01);
+    rbox(g, 0.22, 0.015, 0.28, mat(0xfef3c7), -0.08, 0.668, 0.26, 0.004);
+    rod(g, 0.008, 0.16, mat(0xef476f), 0.14, 0.668, 0.26, 'z', 6);
+    rbox(g, 0.2, 0.05, 0.14, mat(BOOKS[v % BOOKS.length]), 0.2, 0.54, 0.3, 0.008);
+  },
+
+  theaterSeat(g) {
+    const red = fabric(0xb5172c), redD = fabric(0x8e1222), arm = mat(0x2d3748, { roughness: 0.5 });
+    rbox(g, 0.4, 0.24, 0.08, arm, 0, 0.12, -0.2, 0.02);
+    rbox(g, 0.5, 0.12, 0.5, redD, 0, 0.3, 0, 0.03);
+    rbox(g, 0.48, 0.12, 0.46, red, 0, 0.42, 0.02, 0.05);
+    const back = rbox(g, 0.5, 0.62, 0.12, red, 0, 0.74, -0.24, 0.05);
+    back.rotation.x = -0.1;
+    for (const sx of [-1, 1]) {
+      rbox(g, 0.08, 0.3, 0.46, arm, sx * 0.28, 0.46, 0, 0.03);
+      rbox(g, 0.1, 0.04, 0.4, redD, sx * 0.28, 0.63, 0.02, 0.015);
+    }
+    cyl(g, 0.035, 0.035, 0.02, dark(), 0.28, 0.655, 0.14, 10);
+  },
+
+  cinemaScreen(g) {
+    const fr = mat(0x1a1a2e, { roughness: 0.6 });
+    rbox(g, 3.9, 0.3, 0.3, fr, 0, 0.15, -0.3, 0.03);
+    for (const sx of [-1, 1]) rbox(g, 0.14, 2.5, 0.2, fr, sx * 1.9, 1.4, -0.3, 0.03);
+    rbox(g, 3.94, 0.14, 0.22, fr, 0, 2.62, -0.3, 0.03);
+    const t = movieTexture();
+    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.85, roughness: 0.5 });
+    m.userData.keepUV = true;
+    m.userData.noClass = true;
+    add(g, planeGeo(3.6, 2.0), m, 0, 1.5, -0.2, false);
+    for (const sx of [-1, 1]) rbox(g, 0.3, 2.4, 0.1, fabric(0x8e1222), sx * 1.72, 1.45, -0.14, 0.03);
+    for (const sx of [-1, 1]) rbox(g, 0.3, 0.5, 0.25, black(), sx * 1.5, 0.3, 0.15, 0.03);
+    for (let i = 0; i < 6; i++) sph(g, 0.04, glowMat(0xffe2a8, 0.4, 1.2), -1.5 + i * 0.6, 0.05, 0.3).castShadow = false;
+  },
+
+  barberChair(g) {
+    const red = gloss(0xc1121f, { roughness: 0.35 }), ch = chrome();
+    cyl(g, 0.3, 0.34, 0.05, ch, 0, 0.025, 0, 18);
+    cyl(g, 0.05, 0.05, 0.36, ch, 0, 0.22, 0, 12);
+    rbox(g, 0.52, 0.12, 0.5, red, 0, 0.46, 0.02, 0.05);
+    const back = rbox(g, 0.5, 0.6, 0.1, red, 0, 0.82, -0.22, 0.05);
+    back.rotation.x = -0.12;
+    rbox(g, 0.3, 0.14, 0.08, red, 0, 1.19, -0.28, 0.04);
+    for (const sx of [-1, 1]) {
+      rbox(g, 0.07, 0.06, 0.42, ch, sx * 0.3, 0.66, 0.02, 0.02);
+      cyl(g, 0.02, 0.02, 0.2, ch, sx * 0.3, 0.56, -0.14, 8);
+      rbox(g, 0.09, 0.05, 0.36, red, sx * 0.3, 0.705, 0.02, 0.02);
+      const l = cyl(g, 0.015, 0.015, 0.36, ch, sx * 0.18, 0.3, 0.3, 6);
+      l.rotation.x = 0.9;
+    }
+    rbox(g, 0.4, 0.03, 0.16, ch, 0, 0.16, 0.42, 0.01);
+    // Pente e tesoura no apoio
+    rbox(g, 0.14, 0.012, 0.04, mat(0x2d3748), -0.3, 0.74, 0.12, 0.004);
+    rod(g, 0.006, 0.12, ch, 0.3, 0.74, 0.1, 'z', 6);
+    rod(g, 0.006, 0.12, ch, 0.31, 0.74, 0.12, 'z', 6);
+  },
+
+  chimney(g) {
+    const brick = mat(0xa45a3d, { roughness: 0.95 }), brickD = mat(0x8a4a32, { roughness: 0.95 }), cap = mat(0x6b7280, { roughness: 0.8 });
+    rbox(g, 0.9, 0.5, 0.9, brickD, 0, 0.25, 0, 0.03);
+    rbox(g, 0.74, 3.2, 0.74, brick, 0, 2.1, 0, 0.03);
+    for (let i = 0; i < 6; i++) rbox(g, 0.76, 0.04, 0.76, brickD, 0, 0.9 + i * 0.5, 0, 0.01);
+    rbox(g, 0.86, 0.12, 0.86, cap, 0, 3.76, 0, 0.03);
+    cyl(g, 0.2, 0.24, 0.3, cap, 0, 3.95, 0, 12);
+    const sm = mat(0xe5e7eb, { transparent: true, opacity: 0.5, roughness: 1 });
+    for (const [x, y, z, r] of [[0.1, 4.45, 0, 0.28], [0.32, 4.95, 0.1, 0.36], [0.6, 5.55, 0.2, 0.44]]) ico(g, r, sm, x, y, z, 1, 0.8, 1, 1).castShadow = false;
   },
 };
 

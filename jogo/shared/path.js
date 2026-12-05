@@ -155,7 +155,7 @@ export class PathFinder {
       }
       if (this.closed[u] === stamp) continue;
       this.closed[u] = stamp;
-      if (++guard > 20000) break;
+      if (++guard > this.n) break;          // cada célula fecha no máximo uma vez
       const ux = u % w, uz = (u / w) | 0;
       const gu = this.gScore[u];
       for (let d = 0; d < 8; d++) {

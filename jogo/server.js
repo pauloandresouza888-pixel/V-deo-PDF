@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 
 import {
-  W, H, HOUSE_IDS, LOT_BY_ID, defaultHouseFurniture, SPOTS, LOOT_SPOTS, buildGrid,
+  W, H, HOUSE_IDS, LOT_BY_ID, WORLD_VERSION, defaultHouseFurniture, SPOTS, LOOT_SPOTS, buildGrid,
 } from './shared/world.js';
 import { PathFinder } from './shared/path.js';
 import { NPCS, npcPlan } from './shared/npcs.js';
@@ -88,15 +88,21 @@ const byToken = new Map();           // token → uid
 
 // Lotes (móveis + donos)
 const LOTS_FILE = path.join(DATA, 'lots.json');
-let lotData = { furniture: {}, owners: {} };
+let lotData = { version: WORLD_VERSION, furniture: {}, owners: {} };
 try {
   const j = JSON.parse(fs.readFileSync(LOTS_FILE, 'utf8'));
-  if (j && typeof j === 'object') lotData = { furniture: j.furniture || {}, owners: j.owners || {} };
+  if (j && typeof j === 'object') lotData = { version: j.version | 0, furniture: j.furniture || {}, owners: j.owners || {} };
 } catch { /* primeiro início */ }
+let lotsDirty = false;
+if (lotData.version !== WORLD_VERSION) {
+  // O desenho do mapa mudou: móveis salvos ficam fora de lugar e voltam ao padrão.
+  lotData = { version: WORLD_VERSION, furniture: {}, owners: lotData.owners };
+  lotsDirty = true;
+  console.log('Mapa atualizado: móveis das casas restaurados para o padrão.');
+}
 for (const id of HOUSE_IDS) {
   if (!Array.isArray(lotData.furniture[id])) lotData.furniture[id] = defaultHouseFurniture(id);
 }
-let lotsDirty = false;
 function saveLots() {
   const tmp = LOTS_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(lotData));
@@ -167,17 +173,27 @@ const pf = new PathFinder(grid);
 const seatUse = new Map();
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
-const npcs = NPCS.map((def, i) => ({
-  def, id: def.id, name: def.name,
-  x: SPOTS.apartmentDoor[i % 2].x, z: SPOTS.apartmentDoor[i % 2].z,
-  yaw: Math.PI, pose: 'idle', visible: false,
-  path: null, pi: 0, plan: null, dest: null, seat: null,
-  holdUntil: 0, holdYaw: 0, nextChange: 0,
-  speed: 1.45 + (i % 3) * 0.12,
-}));
+function homeSpot(def) {
+  const lot = LOT_BY_ID[def.home];
+  if (lot && lot.type === 'house') return { x: lot.door.x, z: lot.door.z };
+  return pick(SPOTS.apartmentDoor);
+}
 
+const npcs = NPCS.map((def, i) => {
+  const h = homeSpot(def);
+  return {
+    def, id: def.id, name: def.name,
+    x: h.x, z: h.z,
+    yaw: Math.PI, pose: 'idle', visible: false,
+    path: null, pi: 0, plan: null, dest: null, seat: null,
+    holdUntil: 0, holdYaw: 0, nextChange: 0,
+    speed: 1.45 + (i % 3) * 0.12,
+  };
+});
+
+const SEATS = { cafe: SPOTS.cafeSeats, park: SPOTS.parkSeats, library: SPOTS.librarySeats };
 function pickSeat(n, kind) {
-  const seats = kind === 'cafe' ? SPOTS.cafeSeats : SPOTS.parkSeats;
+  const seats = SEATS[kind];
   const free = [];
   seats.forEach((s, i) => { if (!seatUse.has(kind + ':' + i)) free.push([kind + ':' + i, s]); });
   if (!free.length) return null;
@@ -196,18 +212,20 @@ function workSpot(n) {
 function chooseDest(n, plan) {
   releaseSeat(n);
   if (plan === 'home') {
-    n.dest = { ...pick(SPOTS.apartmentDoor), yaw: 0, pose: 'idle', vanish: true };
+    n.dest = { ...homeSpot(n.def), yaw: 0, pose: 'idle', vanish: true };
   } else if (plan === 'breakfast' || plan === 'lunch') {
     n.dest = pickSeat(n, 'cafe') || workSpot(n);
   } else if (plan === 'work') {
     n.dest = workSpot(n);
   } else {
     const r = Math.random();
-    n.dest = (r < 0.55 && pickSeat(n, 'park')) || (r < 0.85 && pickSeat(n, 'cafe')) || pick(SPOTS.parkStroll);
+    n.dest = (r < 0.42 && pickSeat(n, 'park')) || (r < 0.68 && pickSeat(n, 'cafe'))
+      || (r < 0.84 && pickSeat(n, 'library')) || pick(SPOTS.parkStroll);
   }
-  const pts = pf.find(Math.floor(n.x), Math.floor(n.z), Math.floor(n.dest.x), Math.floor(n.dest.z));
-  if (pts) {
-    const sm = pf.smooth(n.x, n.z, pts);
+  // pathTo: se o destino é um assento (célula ocupada), vai até a célula livre mais próxima e segue em linha reta
+  const route = pf.pathTo(Math.floor(n.x), Math.floor(n.z), n.dest.x, n.dest.z);
+  if (route) {
+    const sm = pf.smooth(n.x, n.z, route.points);
     sm.push({ x: n.dest.x, z: n.dest.z });
     n.path = sm; n.pi = 0;
   } else {

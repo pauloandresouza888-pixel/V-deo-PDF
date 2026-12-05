@@ -21,17 +21,56 @@ e decora a casa — tudo no mesmo bairro que os outros jogadores estão usando.
 ## O que dá para fazer
 
 - **Necessidades**: fome, energia, higiene, bexiga, diversão e social. Se ficarem no fim, o personagem passa mal.
-- **Casa própria**: cada jogador novo ganha uma casa mobiliada. No **modo construção** (tecla `B`) dá para
-  comprar, girar, mover e vender móveis (80% do preço).
-- **Trabalho e carreira**: trabalhe no escritório (seg–sex, 9h–17h) ou em casa para subir de cargo
-  (Estagiário → Presidente). Habilidades: culinária, carisma, lógica, condicionamento e criatividade.
-- **Relacionamentos**: converse, elogie, conte piadas, paquere, beije, presenteie e case — com os vizinhos
-  (NPCs) e com outros jogadores, que precisam aceitar o convite.
+- **Casa própria**: cada jogador novo ganha uma das 16 casas do bairro, já mobiliada (quarto, cozinha,
+  banheiro, corredor, escritório e sala). No **modo construção** (tecla `B`) dá para comprar, girar,
+  mover e vender móveis (80% do preço). São 45 móveis no catálogo.
+- **Trabalho e carreira**: o expediente é de segunda a sexta, das 9h às 17h. Há seis lugares para
+  trabalhar; quanto melhor o seu humor e mais alta a habilidade do lugar, maior o salário por hora.
+
+  | Lugar | Habilidade | Salário |
+  | --- | --- | --- |
+  | Escritório | Lógica | ×1,0 |
+  | Mercado | Carisma | ×0,9 |
+  | Restaurante | Culinária | ×1,0 |
+  | Hospital | Lógica | ×1,25 |
+  | Escola | Criatividade | ×1,1 |
+  | Fábrica | Condicionamento | ×1,0 |
+
+  Trabalhar em casa também conta para subir de cargo (Estagiário → Presidente).
+  Habilidades: culinária, carisma, lógica, condicionamento e criatividade.
+- **Lazer e vida na cidade**: assista a um filme no cinema (com pipoca), corte o cabelo na barbearia,
+  estude na escola ou na biblioteca, pinte no estúdio de arte, treine na academia, tome um café,
+  almoce no restaurante, descanse no hospital e ache caixas-surpresa no parque.
+- **Relacionamentos**: converse, elogie, conte piadas, paquere, beije, abrace, presenteie e case — com os
+  16 vizinhos (NPCs) e com outros jogadores, que precisam aceitar o convite.
 - **Contas**: à meia-noite de cada dia são cobradas as contas da casa (aluguel + 2% do valor dos seus móveis).
-- **Metas**: 15 objetivos com recompensas em dinheiro.
-- **Bairro**: café, escritório, academia, loja de presentes e parque (com caixas-surpresa de vez em quando).
+- **Metas**: 18 objetivos com recompensas em dinheiro.
 - **Multijogador**: veja os outros jogadores andando, converse no chat, use emotes, visite casas e dê presentes.
 - **Autonomia**: se você ficar parado, o personagem cuida das próprias necessidades (dá para desligar no perfil).
+
+## O bairro
+
+O mapa tem 139 × 91 células e seis regiões: Vila das Flores, Jardim Ipê, Centro, Jardim das Acácias,
+Vila Nova e Zona Sul. As ruas formam uma grade com avenidas e ruas locais, faixas de pedestres, postes,
+árvores e canteiros.
+
+| Lugar | O que tem |
+| --- | --- |
+| Parque Central | Fonte, árvores, bancos, mesas de xadrez, canteiros e caixas-surpresa |
+| Café | Balcão, mesas e café fresquinho |
+| Loja de presentes | Flores, chocolates, ursinhos e anel |
+| Escritório | Mesas de trabalho e copa |
+| Barbearia | Cadeiras de barbeiro e corte de cabelo |
+| Cinema | Sala com tela, poltronas e pipocaria |
+| Mercado | Caixas, prateleiras e trabalho |
+| Restaurante | Mesas, fogões e almoço |
+| Hospital | Recepção e leitos para descansar |
+| Escola | Lousa, carteiras e estudo |
+| Fábrica | Bancadas de trabalho |
+| Estúdio de arte | Cavaletes de pintura |
+| Academia | Esteiras, bicicletas e halteres |
+| Biblioteca | Mesas de leitura e estudo |
+| Residencial | Prédio de apartamentos (portaria fechada) |
 
 ## Controles
 
@@ -64,3 +103,4 @@ jogo/
 ```
 
 O progresso de cada jogador fica salvo no navegador (token em `localStorage`) e no servidor (`data/saves`).
+As casas decoradas pelos jogadores ficam em `data/lots.json`.

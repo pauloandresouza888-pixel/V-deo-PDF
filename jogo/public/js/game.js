@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Stage } from './render/stage.js';
 import { WorldView } from './world.js';
 import { Actors, LocalPlayer } from './actors.js';
-import { PlayerState, NEEDS, GIFTS } from './state.js';
+import { PlayerState, NEEDS, GIFTS, GOALS, jobOf } from './state.js';
 import { Net } from './net.js';
 import { Overlay } from './overlay.js';
 import { UI } from './ui.js';
@@ -12,10 +12,10 @@ import { BuildMode } from './build.js';
 import { Input } from './input.js';
 import { Action, ActionRunner, ACTIONS, SOCIAL, applySocial, isWorkTime, actionBlock, relIdOf } from './actions.js';
 import { audio } from './audio.js';
-import { applyNight } from './render/furniture.js';
+import { applyNight, updateMovie } from './render/furniture.js';
 import { Avatar } from './render/character.js';
 import { CATALOG } from '/shared/catalog.js';
-import { LOT_BY_ID, HOUSE_IDS, defaultHouseFurniture, W, H } from '/shared/world.js';
+import { LOT_BY_ID, HOUSE_IDS, defaultHouseFurniture, W, H, PREVIEW_SPOT } from '/shared/world.js';
 import { NPCS } from '/shared/npcs.js';
 import { pick, store, clamp, WEEKDAYS } from './util.js';
 
@@ -72,9 +72,9 @@ export class Game {
       this.stage.scene.add(this.preview.root);
     } else this.preview.setLook(look);
     const wide = window.innerWidth >= 760;
-    this.preview.root.position.set(12, 0, 27.6);
+    this.preview.root.position.set(PREVIEW_SPOT.x, 0, PREVIEW_SPOT.z);
     this.stage.rig.orbitDist = wide ? 6.6 : 9.5;
-    this.stage.rig.setOrbit(12, 27.6, wide ? { x: -1.25, z: 0 } : { x: 0, z: -1.6 });
+    this.stage.rig.setOrbit(PREVIEW_SPOT.x, PREVIEW_SPOT.z, wide ? { x: -1.25, z: 0 } : { x: 0, z: -1.6 });
   }
 
   /** Conecta ao servidor e entra no bairro. */
@@ -282,6 +282,7 @@ export class Game {
     this._syncClock();
     this.stage.setHour(this.clock.hour + this.clock.minute / 60);
     applyNight(this.stage.night);
+    updateMovie(performance.now() / 1000);
 
     if (this.started) {
       const st = this.state, p = this.player;
@@ -382,7 +383,7 @@ export class Game {
     if (c.weekday < 5) {
       if (c.hour === 8 && c.minute >= 45 && this.reminded !== c.day) {
         this.reminded = c.day;
-        this.ui.toast('Hora de ir trabalhar! O expediente começa às 9h no Escritório.', '💼');
+        this.ui.toast('Hora de ir trabalhar! O expediente começa às 9h.', '💼');
         audio.play('notify');
       }
       if (c.hour === 17 && this.shiftEnd !== c.day) {
@@ -495,9 +496,10 @@ export class Game {
       const def = ACTIONS[id];
       if (!def) continue;
       const why = actionBlock(this, id, { kind: 'furniture', inst });
+      const label = id === 'work' ? `Trabalhar (${jobOf(inst).name})` : def.label;
       items.push({
-        icon: def.icon, label: def.label, small: why || (def.cost ? '§' + def.cost : ''), disabled: !!why,
-        onClick: () => { this.enqueue(id, { kind: 'furniture', inst }); this.stage.rig.follow = this.player; },
+        icon: def.icon, label, small: why || (def.cost ? '§' + def.cost : ''), disabled: !!why,
+        onClick: () => { this.enqueue(id, { kind: 'furniture', inst }, { label }); this.stage.rig.follow = this.player; },
       });
     }
     if (!items.length) items.push({ icon: '👀', label: 'Só olhar', onClick: () => {} });
@@ -538,7 +540,7 @@ export class Game {
     const st = this.state;
     const items = [
       { icon: '👤', label: 'Perfil e habilidades', onClick: () => this.ui.openPanel('profile') },
-      { icon: '🎯', label: 'Metas', small: `${st.completedGoals}/${15}`, onClick: () => this.ui.openPanel('goals') },
+      { icon: '🎯', label: 'Metas', small: `${st.completedGoals}/${GOALS.length}`, onClick: () => this.ui.openPanel('goals') },
       { icon: '📍', label: 'Centralizar câmera', onClick: () => this.centerCamera() },
     ];
     if (this.runner.busy) items.push({ sep: true }, { icon: '✋', label: 'Cancelar ações', danger: true, onClick: () => this.runner.clear() });
@@ -700,10 +702,12 @@ export class Game {
   _planNeed(need) {
     const g = this, st = g.state, p = g.player, own = g.lotId;
     const dist = (i) => Math.hypot(i.cx - p.x, i.cz - p.z);
-    const near = (types, maxDist = 70) => {
+    const acts = (inst, id) => (inst.item.acts || inst.def.actions || []).includes(id);
+    const near = (types, maxDist = 70, act = null) => {
       let best = null, bd = maxDist;
       for (const inst of g.world.items) {
         if (inst.dead || !types.includes(inst.type)) continue;
+        if (act && !acts(inst, act)) continue;
         let d = dist(inst);
         if (inst.lot === own) d *= 0.6;
         if (d < bd) { bd = d; best = inst; }
@@ -712,14 +716,18 @@ export class Game {
     };
     switch (need) {
       case 'hunger': {
+        if (st.mealReady) { const t = near(['diningTable'], 30, 'eat'); if (t) return { id: 'eat', inst: t }; }
         if (st.canAfford(10)) { const s = near(['stove']); if (s && dist(s) < 9) return { id: 'cook', inst: s }; }
         if (st.canAfford(4)) { const f = near(['fridge']); if (f) return { id: 'snack', inst: f }; }
-        if (st.canAfford(9)) { const c = near(['cafeCounter'], 60); if (c && (!c.item.acts || c.item.acts.includes('cake'))) return { id: 'cake', inst: c }; }
+        if (st.canAfford(9)) { const c = near(['cafeCounter'], 60, 'cake'); if (c) return { id: 'cake', inst: c }; }
+        if (st.canAfford(22)) { const r = near(['diningTable'], 90, 'meal'); if (r) return { id: 'meal', inst: r }; }
         return null;
       }
       case 'energy': {
         const b = near(['bed']);
         if (b) return { id: 'sleep', inst: b };
+        const h = near(['hospitalBed'], 40);
+        if (h) return { id: 'rest', inst: h };
         const s = near(['sofa', 'armchair', 'bench'], 30);
         return s ? { id: 'sit', inst: s } : null;
       }
@@ -727,12 +735,19 @@ export class Game {
       case 'hygiene': {
         const s = near(['shower']);
         if (s) return { id: 'shower', inst: s };
+        const b = near(['bathtub']);
+        if (b) return { id: 'bath', inst: b };
         const k = near(['sink'], 25);
         return k ? { id: 'washHands', inst: k } : null;
       }
       case 'fun': {
-        for (const [types, id] of [[['tv'], 'watchTV'], [['bookshelf'], 'read'], [['desk'], 'playGames'], [['chessTable'], 'chess'], [['musicStool'], 'playGuitar'], [['bench'], 'peopleWatch']]) {
-          const i = near(types, 50);
+        for (const [types, id, max] of [
+          [['tv'], 'watchTV', 50], [['theaterSeat'], 'watchMovie', 80], [['bookshelf'], 'read', 50],
+          [['desk'], 'playGames', 50], [['chessTable'], 'chess', 50], [['musicStool'], 'playGuitar', 50],
+          [['bench'], 'peopleWatch', 50], [['easel'], 'paint', 50],
+        ]) {
+          if (id === 'watchMovie' && !st.canAfford(20)) continue;
+          const i = near(types, max);
           if (i) return { id, inst: i };
         }
         return null;
@@ -746,11 +761,13 @@ export class Game {
         return plant ? { id: 'talkPlant', inst: plant } : null;
       }
       case 'work': {
+        // Qualquer posto de trabalho do bairro (escritório, mercado, restaurante, hospital, escola, fábrica)
         let best = null, bd = Infinity;
         for (const inst of g.world.items) {
-          if (inst.dead || inst.lot !== 'escritorio' || inst.type !== 'desk') continue;
+          if (inst.dead || !acts(inst, 'work') || !inst.slots.length) continue;
+          const s = inst.slots[0];
           const d = dist(inst);
-          if (d < bd && !g.actors.near(inst.slots[0].x, inst.slots[0].z, 0.7, p)) { bd = d; best = inst; }
+          if (d < bd && !g.actors.near(s.x, s.z, 0.7, p)) { bd = d; best = inst; }
         }
         return best ? { id: 'work', inst: best } : null;
       }
