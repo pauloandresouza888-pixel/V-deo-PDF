@@ -75,7 +75,7 @@ export class Game {
     // e vizinhos carregados só quando se aproximam (sem pré-carregar a ilha toda).
     if (isMobile()) {
       setAvatarDetail('low');
-      setAvatarBudget(8);
+      setAvatarBudget(4);            // celular: menos modelos de avatar na memória da GPU
       setNpcRange(80);
       this.stage.applyQuality(Math.max(this.stage.q, 4)); // qualidade mínima: evita crash de renderização no celular
     } else {

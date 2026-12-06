@@ -322,8 +322,15 @@ function showMenu() {
   let lostTimer = 0;
   game.stage.onLost = () => {
     clearTimeout(lostTimer);
-    reportDevice('A imagem do jogo caiu', 'A conexão gráfica do navegador foi interrompida (perda de contexto WebGL).', 'stage.lost');
-    fatal('A imagem do jogo caiu', 'A conexão gráfica do navegador foi interrompida. Estamos tentando retomar…', '');
+    // Captura o estado de memória da GPU no momento da perda, para diagnosticar o que estourou
+    let mem = '';
+    try {
+      const r = game.stage.renderer, i = r.info;
+      const pr = r.getPixelRatio();
+      mem = JSON.stringify({ q: game.stage.q, pixelRatio: pr, geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs.length, tris: i.render.triangles, calls: i.render.calls });
+    } catch (e) { mem = 'sem info: ' + (e && e.message); }
+    reportDevice('A imagem do jogo caiu', 'A conexão gráfica do navegador foi interrompida (perda de contexto WebGL).', mem);
+    fatal('A imagem do jogo caiu', 'A conexão gráfica do navegador foi interrompida. Estamos tentando retomar…', mem);
     lostTimer = setTimeout(() => {
       if (game.stage.lost) $('fatalMsg').textContent = 'Não foi possível retomar a imagem. Recarregue a página ou abra o jogo em modo leve.';
     }, 6000);

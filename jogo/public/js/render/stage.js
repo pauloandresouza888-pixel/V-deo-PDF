@@ -1,7 +1,7 @@
 // Renderizador, luzes, céu (dia/noite, nuvens procedurais), clima, ambiente dinâmico e câmera orbital.
 
 import * as THREE from 'three';
-import { clamp, angleDiff, store } from '../util.js';
+import { clamp, angleDiff, store, isMobile } from '../util.js';
 import { W, H, PREVIEW_SPOT, LOTS } from '/shared/world.js';
 import { fx, roofTexture, setDetail } from './shading.js';
 import { PostFX } from './post.js';
@@ -119,8 +119,10 @@ const avgOf = (s) => s._acc / Math.max(1, s._cnt);
 export class Stage {
   constructor(canvas) {
     this.canvas = canvas;
-    const renderer = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Celular: antialias desligado — consome muita memória de framebuffer e derruba o contexto WebGL em GPUs mobile.
+    const mobile = isMobile();
+    const renderer = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: mobile ? 'default' : 'high-performance' });
+    renderer.setPixelRatio(mobile ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 
     // Identificação da GPU: sem aceleração (SwiftShader, llvmpipe…) o jogo começa no nível mínimo,
     // porque um único quadro completo pode levar segundos e derrubar a aba.
@@ -148,7 +150,7 @@ export class Stage {
     this.scene.fog = new THREE.Fog(0xd6ecff, 150, 430);
 
     // Ambiente dinâmico: o mapa de reflexos é regerado a partir do próprio céu ao longo do dia
-    this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.pmrem = mobile ? null : new THREE.PMREMGenerator(renderer);   // celular: sem mapa de ambiente (não usado em q>=4)
     this.envScene = new THREE.Scene();
     this._envRT = null; this._envAt = -1e9; this._envKey = '';
 
@@ -341,6 +343,7 @@ export class Stage {
 
   /** Regera o mapa de ambiente a partir do céu quando ele muda o bastante. */
   _updateEnv(force) {
+    if (!this.pmrem) return;   // celular: sem PMREM
     const now = performance.now();
     if (!force && now - this._envAt < 2500) return;
     // A chave muda a cada décimo de hora no nível completo e a cada meia hora nos níveis mais leves
