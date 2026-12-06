@@ -33,19 +33,37 @@ export const CAREER = [
 ];
 
 /**
- * Locais de trabalho. O salário por hora é o do cargo × multiplicador do lugar × desempenho
- * (humor + habilidade do lugar).
+ * Locais de trabalho. O salário por hora é o do cargo × multiplicador do lugar × turno × desempenho
+ * (humor + habilidade do lugar). Cada emprego oferece dois turnos.
  */
 export const JOBS = {
-  escritorio: { name: 'Escritório', icon: '🏢', skill: 'logic', mult: 1.0 },
-  mercado: { name: 'Mercado', icon: '🛒', skill: 'charisma', mult: 0.9 },
-  restaurante: { name: 'Restaurante', icon: '🍽️', skill: 'cooking', mult: 1.0 },
-  hospital: { name: 'Hospital', icon: '🏥', skill: 'logic', mult: 1.25 },
-  escola: { name: 'Escola', icon: '🏫', skill: 'creativity', mult: 1.1 },
-  fabrica: { name: 'Fábrica', icon: '🏭', skill: 'fitness', mult: 1.0 },
+  escritorio: { name: 'Escritório', icon: '🏢', skill: 'logic', mult: 1.0,
+    shifts: { day: { mult: 1.0, label: 'Dia', hours: '9h–17h', drain: 1.0 }, night: { mult: 1.35, label: 'Noite', hours: '17h–24h', drain: 1.4 } } },
+  mercado: { name: 'Mercado', icon: '🛒', skill: 'charisma', mult: 0.9,
+    shifts: { day: { mult: 1.0, label: 'Dia', hours: '9h–17h', drain: 1.0 }, night: { mult: 1.3, label: 'Noite', hours: '17h–24h', drain: 1.35 } } },
+  restaurante: { name: 'Restaurante', icon: '🍽️', skill: 'cooking', mult: 1.0,
+    shifts: { day: { mult: 1.0, label: 'Dia', hours: '9h–17h', drain: 1.0 }, night: { mult: 1.3, label: 'Noite', hours: '17h–24h', drain: 1.35 } } },
+  hospital: { name: 'Hospital', icon: '🏥', skill: 'logic', mult: 1.25,
+    shifts: { day: { mult: 1.0, label: 'Dia', hours: '9h–17h', drain: 1.1 }, night: { mult: 1.4, label: 'Noite', hours: '17h–24h', drain: 1.5 } } },
+  escola: { name: 'Escola', icon: '🏫', skill: 'creativity', mult: 1.1,
+    shifts: { day: { mult: 1.0, label: 'Dia', hours: '9h–17h', drain: 1.0 }, night: { mult: 1.25, label: 'Noite', hours: '17h–24h', drain: 1.3 } } },
+  fabrica: { name: 'Fábrica', icon: '🏭', skill: 'fitness', mult: 1.0,
+    shifts: { day: { mult: 1.0, label: 'Dia', hours: '8h–16h', drain: 1.1 }, night: { mult: 1.4, label: 'Noite', hours: '16h–23h', drain: 1.5 } } },
 };
 /** Local de trabalho de um objeto (o campo `job` do item ou o lote onde ele está). */
 export const jobOf = (inst) => JOBS[(inst && inst.item && inst.item.job) || (inst && inst.lot)] || JOBS.escritorio;
+
+/** Define se um turno está ativo no horário atual (seg–sáb; a noite engloba até 24h). */
+export function shiftActive(shift, clock) {
+  if (shift === 'night') {
+    // turno da noite: seg–sáb, das 17h até o fim do dia (ou a partir das 16h na fábrica)
+    return clock.weekday < 6 && clock.hour >= 16;
+  }
+  // turno do dia: seg–sáb, até as 17h
+  return clock.weekday < 6 && clock.hour < 17;
+}
+/** Qual turno está ativo num horário (para sugestão no emprego). */
+export function currentShift(clock) { return shiftActive('night', clock) ? 'night' : 'day'; }
 
 export const GIFTS = {
   flowers: { name: 'Flores', icon: '💐', price: 20, friend: 8, romance: 6 },
@@ -56,6 +74,9 @@ export const GIFTS = {
 
 /** Equipamento do jogador (comprado na loja). */
 export const BIKE = { name: 'Bicicleta', icon: '🚲', price: 180 };
+
+export const isWorkTime = (clock) => clock.weekday < 5 && clock.hour >= 9 && clock.hour < 17;
+export const isWeekend = (clock) => clock.weekday >= 6;
 
 /** Preço do táxi conforme a distância (em metros). */
 export const taxiFare = (d) => Math.max(5, Math.min(30, Math.round(5 + d * 0.07)));
@@ -122,6 +143,15 @@ export class PlayerState extends Emitter {
     this.mealReady = false;      // há uma refeição cozida esperando para ser comida na mesa
     this.goals = {};
     this.stats = { ...DEFAULT_STATS };
+    // Emprego (carreira): cargo atribuído + vínculo com o local/turno
+    this.jobTitle = null;              // índice do CAREER já adquirido
+    this.jobPlace = null;              // chave do JOBS onde o jogador atua
+    this.jobShift = 'day';             // turno ativo do emprego: 'day' | 'night'
+    this.jobAvailable = {};            // { lugarId: true } — vagas abertas (prazo)
+    this.applyMsg = {};                // { lugarId: msg } mensagens de candidatura
+    this.workHistory = {};             // { diaYMD: horas } horas trabalhadas por dia
+    this.earnings = { total: 0, today: 0 };
+    this._lastPromotion = null;
     this.autonomy = 1;
     this.lastBillDay = 1;
     this.settings = { sound: true, music: false };
@@ -140,6 +170,13 @@ export class PlayerState extends Emitter {
       if (Number.isInteger(s.job.level)) this.job.level = clamp(s.job.level, 0, CAREER.length - 1);
       if (Number.isFinite(s.job.xp)) this.job.xp = Math.max(0, s.job.xp);
     }
+    if (typeof s.jobTitle === 'number') this.jobTitle = clamp(s.jobTitle, 0, CAREER.length - 1);
+    if (typeof s.jobPlace === 'string' && JOBS[s.jobPlace]) this.jobPlace = s.jobPlace;
+    if (s.jobShift === 'night' || s.jobShift === 'day') this.jobShift = s.jobShift;
+    if (s.jobAvailable && typeof s.jobAvailable === 'object') this.jobAvailable = { ...s.jobAvailable };
+    if (s.applyMsg && typeof s.applyMsg === 'object') this.applyMsg = { ...s.applyMsg };
+    if (s.workHistory && typeof s.workHistory === 'object') this.workHistory = { ...s.workHistory };
+    if (s.earnings && typeof s.earnings === 'object') this.earnings = { total: Math.max(0, Number(s.earnings.total) || 0), today: Math.max(0, Number(s.earnings.today) || 0) };
     if (s.skills && typeof s.skills === 'object') {
       for (const k of Object.keys(this.skills)) if (Number.isFinite(s.skills[k])) this.skills[k] = Math.max(0, s.skills[k]);
     }
@@ -181,6 +218,8 @@ export class PlayerState extends Emitter {
     return {
       name: this.name, look: this.look, needs: this.needs, money: this.money, job: this.job,
       skills: this.skills, rels: this.rels, items: this.items, pet: this.pet, goals: this.goals, stats: this.stats,
+      jobTitle: this.jobTitle, jobPlace: this.jobPlace, jobShift: this.jobShift,
+      jobAvailable: this.jobAvailable, applyMsg: this.applyMsg, workHistory: this.workHistory, earnings: this.earnings,
       autonomy: this.autonomy, lastBillDay: this.lastBillDay, settings: this.settings, tutorial: this.tutorial,
     };
   }
@@ -275,6 +314,69 @@ export class PlayerState extends Emitter {
     }
     if (promoted) this.emit('promotion', this.career);
     return promoted;
+  }
+
+  // ── Emprego (candidatura, turno, histórico)
+  /** Informações do turno do emprego atual. */
+  jobShiftInfo() {
+    const job = this.jobPlace ? JOBS[this.jobPlace] : null;
+    const shift = (job && job.shifts && job.shifts[this.jobShift]) || null;
+    return { place: job, shift };
+  }
+  /** Renderiza o valor do salário/hora do emprego (cargo × lugar × turno × desempenho). */
+  jobWage() {
+    const job = this.jobPlace ? JOBS[this.jobPlace] : null;
+    if (!job) return this.wage;
+    const shift = (job.shifts && job.shifts[this.jobShift]) || { mult: 1 };
+    return Math.max(1, Math.round(this.wage * job.mult * (shift.mult || 1)));
+  }
+  /** Horas trabalhadas hoje. */
+  workHoursToday() { return this.stats.workHoursToday || 0; }
+  /** Marca o dia de trabalho (para reset diário de horas). */
+  markWorkDay(day) {
+    if (this.stats.workDay !== day) {
+      this.stats.workDay = day;
+      this.stats.workHoursToday = 0;
+      this.earnings.today = 0;
+    }
+  }
+  /** Adiciona horas trabalhadas no dia e no histórico. */
+  addWorkHours(h, clock) {
+    this.markWorkDay(clock ? clock.day : this.stats.workDay);   // reseta hora/dia antes de somar
+    this.stats.workHours += h;
+    this.stats.workHoursToday += h;
+    const key = clock ? `${clock.day}` : String(this.stats.workDay);
+    this.workHistory[key] = (this.workHistory[key] || 0) + h;
+  }
+  /** Candidata-se a uma vaga num lugar de trabalho. Retorna { ok, reason, msg }. */
+  applyToJob(placeId) {
+    const job = JOBS[placeId];
+    if (!job) return { ok: false, reason: 'não existe', msg: 'Esse lugar não oferece vaga.' };
+    if (this.jobPlace === placeId) return { ok: false, reason: 'já_em', msg: `Você já trabalha no ${job.name}.` };
+    if (this.jobAvailable[placeId]) return { ok: false, reason: 'já_candidato', msg: `Você já se candidatou ao ${job.name}.` };
+    // uma vaga por lugar: randomiza se o local ainda tem vaga
+    const slot = Math.random() < 0.65;
+    if (!slot) {
+      this.applyMsg[placeId] = 'As vagas estão esgotadas. Tente outro lugar.';
+      return { ok: false, reason: 'sem_vaga', msg: 'As vagas estão esgotadas. Tente outro lugar.' };
+    }
+    this.jobAvailable[placeId] = true;
+    this.applyMsg[placeId] = 'Candidatura enviada! Vá até o local no turno correto e trabalhe para assumir.';
+    this.emit('job-applied', { placeId, job });
+    return { ok: true, msg: `Candidatura enviada ao ${job.name}!` };
+  }
+  /** Confirma o emprego: atribui o lugar e o turno (aceita candidatura prévia ou contrata direto). */
+  acceptJob(placeId, clock) {
+    const job = JOBS[placeId];
+    if (!job) return { ok: false, msg: 'Lugar inválido.' };
+    if (this.jobPlace === placeId) return { ok: false, msg: `Você já trabalha no ${job.name}.` };
+    // escolher o turno ativo ou o turno do dia
+    const shift = clock ? currentShift(clock) : this.jobShift;
+    this.jobPlace = placeId;
+    this.jobShift = shift;
+    delete this.jobAvailable[placeId];
+    this.emit('job-accepted', { placeId, shift });
+    return { ok: true, msg: `Contratado(a)! Você agora trabalha no ${job.name} (turno ${job.shifts[shift].label}).` };
   }
 
   // ── Relacionamentos

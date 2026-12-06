@@ -1,6 +1,8 @@
 // Ações do jogador: definições, fila e execução.
 
-import { GIFTS, jobOf } from './state.js';
+import { GIFTS, jobOf, JOBS, isWorkTime, shiftActive, currentShift } from './state.js';
+// isWorkTime vive em state.js (horário de expediente); reexportado para compatibilidade.
+export { isWorkTime };
 import { pick, clamp } from './util.js';
 import { NPC_LINES } from '/shared/npcs.js';
 
@@ -23,8 +25,6 @@ const PLAYER_LINES = {
   propose: ['Quer casar comigo?'],
   gift: ['Trouxe isto pra você!'],
 };
-
-export const isWorkTime = (clock) => clock.weekday < 5 && clock.hour >= 9 && clock.hour < 17;
 
 const need = (g, id, v) => g.state.addNeed(id, v);
 const xp = (g, id, v) => g.state.addSkill(id, v);
@@ -205,15 +205,39 @@ export const ACTIONS = {
   work: {
     label: 'Trabalhar', icon: '💼', dur: 30, pose: null,      // pose: a do lugar (caixa, bancada, quadro…)
     slotOk: (g, inst, slot) => inst.type !== 'cashRegister' || slot.index === 0,   // o caixa fica do lado do operador
-    can: (g) => (isWorkTime(g.clock) ? null : 'Fora do expediente (seg–sex, 9h–17h)'),
+    can: (g) => {
+      // o turno do jogador (se já tem emprego) decide o horário válido
+      if (g.state && g.state.jobPlace) {
+        const job = JOBS[g.state.jobPlace];
+        const shift = g.state.jobShift;
+        if (g.clock.weekday >= 6) return 'Fins de semana não há expediente.';
+        if (!shiftActive(shift, g.clock)) return `Fora do turno ${job.shifts[shift].label} (${job.shifts[shift].hours})`;
+        return null;
+      }
+      // sem emprego fixo: aceita turno do dia (seg–sáb, 9h–17h)
+      if (!isWorkTime(g.clock)) return 'Fora do expediente (seg–sáb, das 9h às 17h). Candidate-se para turnos!';
+      return null;
+    },
     done: (g, a) => {
       const st = g.state, job = jobOf(a.inst);
-      const perf = 0.5 + 0.5 * st.mood + 0.03 * st.skillLevel(job.skill);
-      const pay = Math.round(st.wage * job.mult * perf);
-      st.addMoney(pay); st.addJobXp(13 * perf); xp(g, job.skill, 5);
-      st.stats.workHours += 1; st.stats.workHoursToday = (st.stats.workHoursToday || 0) + 1;
-      gain(g, pay); g.audio.play('coin'); g.ui.toast(`1 hora de trabalho (${job.name}): +§${pay}`, job.icon);
-      if (isWorkTime(g.clock) && !g.runner.queue.length) g.runner.addFirst(new Action(g, 'work', { kind: 'furniture', inst: a.inst }));
+      const placeId = Object.keys(JOBS).find((k) => JOBS[k] === job);
+      const j = JOBS[placeId];
+      // Primeira hora: assume o emprego (confirma a candidatura no local)
+      if (!st.jobPlace) {
+        const acc = st.acceptJob(placeId, g.clock);
+        if (acc.ok) g.ui.toast(acc.msg, j.icon, 'gold');
+      }
+      const active = st.jobPlace === placeId ? st.jobShift : currentShift(g.clock);
+      const shiftInfo = j.shifts[active];
+      const perf = 0.5 + 0.5 * st.mood + 0.03 * st.skillLevel(j.skill);
+      const pay = Math.round(st.jobWage() * perf);
+      st.addMoney(pay); st.addJobXp(13 * perf); xp(g, j.skill, 5);
+      st.addWorkHours(1, g.clock);
+      st.earnings.total += pay; st.earnings.today += pay;
+      need(g, 'energy', -8 * (shiftInfo.drain || 1)); need(g, 'fun', -6 * (shiftInfo.drain || 1));
+      gain(g, pay); g.audio.play('coin');
+      g.ui.toast(`1h no ${j.name} (${shiftInfo.label}): +§${pay}`, j.icon);
+      if (!st.jobPlace && !g.runner.queue.length) g.runner.addFirst(new Action(g, 'work', { kind: 'furniture', inst: a.inst }));
     },
   },
   paint: {

@@ -1,6 +1,6 @@
 // Interface: HUD, menus de interação, painéis, bate-papo, avisos e modais.
 
-import { NEEDS, SKILLS, CAREER, GIFTS, GOALS, JOBS, PlayerState, BIKE, PET_KINDS, taxiFare } from './state.js';
+import { NEEDS, SKILLS, CAREER, GIFTS, GOALS, JOBS, PlayerState, BIKE, PET_KINDS, taxiFare, shiftActive, currentShift } from './state.js';
 import { CATALOG, CATEGORIES } from '/shared/catalog.js';
 import { LOT_BY_ID, LOTS, W, H, ISLANDS, ISLAND_BY_ID, SURFACES, SURF } from '/shared/world.js';
 import { WEATHERS, weatherAt, weatherChangesIn } from '/shared/weather.js';
@@ -411,6 +411,28 @@ export class UI {
       case 'walkTo': g.walkTo(arg); break;
       case 'taxi': g.taxiTo(arg); break;
       case 'ferry': g.ferryTo(arg); break;
+      case 'applyJob': {
+        const res = g.state.applyToJob(arg);
+        g.audio.play(res.ok ? 'coin' : 'error');
+        g.ui.toast(res.msg, res.ok ? JOBS[arg].icon : '⚠️', res.ok ? 'good' : 'bad');
+        this.refreshPanel();
+        break;
+      }
+      case 'shiftJob': {
+        const job = JOBS[g.state.jobPlace];
+        if (!job) break;
+        const other = arg === 'night' ? 'day' : 'night';
+        const active = g.state.jobShift === other;
+        if (active) {
+          g.state.jobShift = other;
+          g.audio.play('coin');
+          g.ui.toast(`Turno alternado para ${job.shifts[other].label}.`, job.icon, 'good');
+        } else {
+          g.ui.toast('Você já está nesse turno.', job.icon);
+        }
+        this.refreshPanel();
+        break;
+      }
       default: break;
     }
   }
@@ -555,13 +577,33 @@ const PANELS = {
       }
       if (tab === 'carreira') {
         const lv = st.job.level, next = CAREER[lv + 1];
+        const cur = st.jobPlace ? JOBS[st.jobPlace] : null;
+        const shiftInfo = cur ? cur.shifts[st.jobShift] : null;
+        const wageNow = st.jobWage();
+        const todayH = st.workHoursToday();
+        const shiftNow = currentShift(g.clock);
         return `<h3>Carreira</h3>
-          <div class="row"><span class="ico">💼</span><div class="grow"><b>${st.career.title}</b><small>Salário: §${st.wage} por hora</small></div></div>
-          <div class="row"><span class="ico">📈</span><div class="grow"><b>${next ? 'Próximo cargo: ' + next.title : 'Topo da carreira!'}</b><small>${next ? 'Continue trabalhando para ser promovido' : 'Você chegou ao topo'}</small>${meter(st.jobProgress() * 100, 'blue')}</div></div>
+          <div class="row"><span class="ico">💼</span><div class="grow"><b>${st.career.title}</b><small>Salário base: §${st.wage}/hora</small></div></div>
+          <div class="row"><span class="ico">📈</span><div class="grow"><b>${next ? 'Próximo cargo: ' + next.title : 'Topo da carreira!'}</b><small>${next ? `${CAREER[lv].xp} → ${next.xp} XP` : 'Você chegou ao topo'}</small>${meter(st.jobProgress() * 100, 'blue')}</div></div>
+          <h3>Seu emprego</h3>
+          ${cur
+            ? `<div class="row"><span class="ico">${cur.icon}</span><div class="grow"><b>${cur.name}</b><small>Habilidade: ${SKILLS.find((k) => k.id === cur.skill).name}</small></div><span class="pill">§${wageNow}/hora</span></div>
+              <div class="row"><span class="ico">🕒</span><div class="grow"><b>Turno ${shiftInfo.label}</b><small>${shiftInfo.hours} · desgaste ×${shiftInfo.drain}</small></div>
+              <button class="btn small" data-act="shiftJob" data-arg="${st.jobShift === 'day' ? 'night' : 'day'}">Trocar turno</button></div>
+              <div class="row"><span class="ico">⏱️</span><div class="grow"><b>Horas hoje</b><small>${todayH}h · renda hoje §${st.earnings.today}</small></div><span class="pill">${st.stats.workHours}h total</span></div>
+              <div class="row"><span class="ico">💰</span><div class="grow"><b>Renda total</b><small>§${Math.round(st.earnings.total)}</small></div></div>`
+            : `<div class="row"><span class="ico">🔎</span><div class="grow"><b>Sem emprego fixo</b><small>Candidate-se a uma vaga abaixo e trabalhe no local para ser contratado.</small></div></div>`}
+          <h3>Quadro de vagas</h3>
+          ${Object.entries(JOBS).map(([id, j]) => {
+            const mine = st.jobPlace === id;
+            const candidate = !!st.jobAvailable[id];
+            const isNow = cur && id === cur.id;
+            return `<div class="row"><span class="ico">${j.icon}</span><div class="grow"><b>${j.name}</b>
+              <small>${SKILLS.find((k) => k.id === j.skill).name} · base ×${String(j.mult).replace('.', ',')} · dia §${Math.round(st.wage * j.mult)} / noite §${Math.round(st.wage * j.mult * j.shifts.night.mult)}</small></div>
+              ${mine ? '<span class="pill">Você trabalha</span>' : candidate ? '<span class="pill blue">Candidatado</span>' : `<button class="btn small" data-act="applyJob" data-arg="${id}">Candidatar</button>`}</div>`;
+          }).join('')}
           <h3>Expediente</h3>
-          <p>Segunda a sexta, das 9h às 17h. Clique em um posto de trabalho para trabalhar: quanto melhor o seu humor e mais a habilidade do lugar, maior o salário por hora.</p>
-          ${Object.values(JOBS).map((j) => `<div class="row"><span class="ico">${j.icon}</span><div class="grow"><b>${j.name}</b><small>${SKILLS.find((k) => k.id === j.skill).name} · salário ×${String(j.mult).replace('.', ',')}</small></div></div>`).join('')}
-          <p>Fora do expediente, dá para trabalhar em casa (metade do salário).</p>
+          <p>Dia: seg–sáb, 9h–17h. Noite: seg–sáb, a partir das 16h/17h. O turno da noite paga mais (×1.3–1.4) mas consome mais energia. ${shiftNow === 'night' ? '<b>Turno da noite ativo agora.</b>' : '<b>Turno do dia ativo agora.</b>'} Fora de expediente, dá para trabalhar em casa (metade do salário).</p>
           <h3>Cargos</h3>
           ${CAREER.map((c, i) => `<div class="row"><span class="ico">${i === lv ? '⭐' : '▫️'}</span><div class="grow"><b>${c.title}</b><small>§${c.wage}/hora</small></div>${i === lv ? '<span class="pill">Atual</span>' : ''}</div>`).join('')}`;
       }
