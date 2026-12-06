@@ -81,6 +81,16 @@ export const store = {
   },
 };
 
+/** Dispositivo móvel (toque) com tela pequena: perfil de memória reduzido (?mobile=1 força). */
+export function isMobile() {
+  try {
+    if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('mobile')) return true;
+    return typeof matchMedia === 'function'
+      && matchMedia('(pointer: coarse)').matches
+      && Math.min(screen.width, screen.height) < 900;
+  } catch (e) { return false; }
+}
+
 export function uid() {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 }

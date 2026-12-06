@@ -9,7 +9,9 @@ import { heightAt } from '/shared/world.js';
 const _box = new THREE.Box3();
 const _p = new THREE.Vector3();
 /** Distância máxima (m) até a qual os vizinhos aparecem; além disso o modelo nem é carregado. */
-const NPC_RANGE = 135;
+let npcRange = 135;
+/** Reduz o alcance em dispositivos com memória da GPU limitada (menos modelos carregados ao mesmo tempo). */
+export function setNpcRange(r) { if (Number.isFinite(r) && r >= 20) npcRange = Math.round(r); }
 
 export class Actor {
   constructor(game, look, name, { gem = true } = {}) {
@@ -228,7 +230,7 @@ export class Actors {
     const a = this.npcs.get(id);
     if (!a) return;
     const p = this.game.player;
-    const near = !p || Math.hypot(x - p.x, z - p.z) < NPC_RANGE;
+    const near = !p || Math.hypot(x - p.x, z - p.z) < npcRange;
     a.net(x, z, yaw, pose, visible && near);
   }
 

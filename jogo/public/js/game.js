@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Stage } from './render/stage.js';
 import { WorldView } from './world.js';
-import { Actors, LocalPlayer } from './actors.js';
+import { Actors, LocalPlayer, setNpcRange } from './actors.js';
 import { PlayerState, NEEDS, GIFTS, GOALS, jobOf, BIKE, PET_KINDS, taxiFare } from './state.js';
 import { Net } from './net.js';
 import { Overlay } from './overlay.js';
@@ -19,8 +19,8 @@ import { LOT_BY_ID, HOUSE_IDS, defaultHouseFurniture, W, H, PREVIEW_SPOT, findLo
 import { weatherAt, WEATHERS } from '/shared/weather.js';
 import { Pet } from './pet.js';
 import { NPCS } from '/shared/npcs.js';
-import { setAvatarDetail, avatarModel, NPC_AVATARS } from './render/avatars.js';
-import { pick, store, clamp, WEEKDAYS } from './util.js';
+import { setAvatarDetail, setAvatarBudget, avatarModel, NPC_AVATARS } from './render/avatars.js';
+import { pick, store, clamp, WEEKDAYS, isMobile } from './util.js';
 
 const TIME_RATE = 2; // minutos de jogo por segundo real
 const EMOTES = {
@@ -69,7 +69,15 @@ export class Game {
    * principal. Chamar uma única vez, logo depois do construtor.
    */
   async init(progress = async () => {}) {
-    setAvatarDetail(this.stage.q <= 1 ? 'high' : this.stage.q <= 3 ? 'medium' : 'low');
+    // Dispositivos móveis: memória da GPU limitada — menos modelos na memória, texturas pequenas
+    // e vizinhos carregados só quando se aproximam (sem pré-carregar a ilha toda).
+    if (isMobile()) {
+      setAvatarDetail('low');
+      setAvatarBudget(8);
+      setNpcRange(80);
+    } else {
+      setAvatarDetail(this.stage.q <= 1 ? 'high' : this.stage.q <= 3 ? 'medium' : 'low');
+    }
     await progress(0.3, 'Construindo as ilhas…');
     this.world.build(Object.fromEntries(HOUSE_IDS.map((id) => [id, defaultHouseFurniture(id)])));
     this.stage.setLamps(this.world.lampSpots());
@@ -120,6 +128,7 @@ export class Game {
 
   /** Baixa em segundo plano, um por vez, os modelos dos vizinhos da ilha (para entrar no jogo sem espera). */
   async _warm(islandId) {
+    if (isMobile()) return;                 // no celular: carrega por demanda, sem pré-carregar a ilha
     const gen = (this._warmGen = (this._warmGen || 0) + 1);
     await new Promise((r) => setTimeout(r, 1500));
     for (const id of new Set(NPCS.filter((d) => d.island === islandId).map((d) => NPC_AVATARS[d.id]).filter(Boolean))) {

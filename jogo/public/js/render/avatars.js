@@ -127,9 +127,14 @@ const DETAIL = {
 let detail = 'high';
 export function setAvatarDetail(level) { detail = DETAIL[level] ? level : 'high'; }
 
-const MAX_LOADED = 28;            // modelos guardados na memória (cada um ocupa ~15–22 MB de GPU)
+let maxLoaded = 28;               // modelos guardados na memória (cada um ocupa ~15–22 MB de GPU)
 const cache = new Map();          // id → { p, tpl, refs, stamp }
 let stamp = 0;
+
+/** Limita quantos modelos ficam na memória da GPU (dispositivos móveis usam menos). */
+export function setAvatarBudget(n) {
+  if (Number.isFinite(n) && n >= 2) { maxLoaded = Math.round(n); trim(); }
+}
 
 /** Reduz uma textura já decodificada (sem gerar arquivo novo). */
 async function shrink(tex, size) {
@@ -210,7 +215,7 @@ function disposeTemplate(tpl) {
 
 /** Joga fora os modelos sem uso mais antigos quando há mais do que o limite na memória. */
 function trim() {
-  let over = cache.size - MAX_LOADED;
+  let over = cache.size - maxLoaded;
   if (over <= 0) return;
   const free = [...cache.entries()].filter(([, e]) => e.tpl && e.refs === 0).sort((a, b) => a[1].stamp - b[1].stamp);
   for (const [id, e] of free) {
