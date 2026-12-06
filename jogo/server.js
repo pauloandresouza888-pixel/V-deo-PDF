@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 
 import {
-  W, H, ISLANDS, ISLAND_BY_ID, HOUSE_IDS, HOUSE_IDS_BY_ISLAND, LOTS, LOT_BY_ID, PUBLIC_FURNITURE, WORLD_VERSION,
+  W, H, K, ISLANDS, ISLAND_BY_ID, HOUSE_IDS, HOUSE_IDS_BY_ISLAND, LOTS, LOT_BY_ID, PUBLIC_FURNITURE, WORLD_VERSION,
   defaultHouseFurniture, ISLAND_ROUTES, ISLAND_LOOT, spotsOf, buildGrid, isFree, canStep,
 } from './shared/world.js';
 import { CATALOG, worldSlots } from './shared/catalog.js';
@@ -226,10 +226,11 @@ for (const isl of ISLANDS) {
 function reachable(island, x, z) {
   const seen = REACH[island];
   const cx = Math.floor(x), cz = Math.floor(z);
-  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+  const rad = Math.ceil(2.4 * K);
+  for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
     const ax = cx + dx, az = cz + dz;
     if (ax < 0 || az < 0 || ax >= W || az >= H || !seen[ax + az * W]) continue;
-    if (Math.hypot(ax + 0.5 - x, az + 0.5 - z) > 2.4) continue;
+    if (Math.hypot(ax + 0.5 - x, az + 0.5 - z) > 2.4 * K) continue;
     if (segmentOpen(grid, ax + 0.5, az + 0.5, x, z)) return true;
   }
   return false;

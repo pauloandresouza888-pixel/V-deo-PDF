@@ -12,10 +12,12 @@
 import { CATALOG, itemCells, worldSlots } from './catalog.js';
 
 /** Muda quando o desenho do mapa muda: os móveis salvos das casas voltam ao padrão. */
-export const WORLD_VERSION = 4;
+export const WORLD_VERSION = 5;
 
-export const W = 374;
-export const H = 300;
+// Fator de escala do mundo: os bairros foram ampliados 4x (grade, ilhas, lotes, móveis).
+export const K = 4;
+export const W = 374 * K;
+export const H = 300 * K;
 
 // ─────────────────────────────────────────────────────────────
 // Superfícies
@@ -388,6 +390,15 @@ const ISLAND_DEFS = [
   },
 ];
 
+// Escala todas as coordenadas das ilhas por K (ampliação 4x)
+for (const def of ISLAND_DEFS) {
+  def.x *= K; def.z *= K; def.w *= K; def.h *= K;
+  for (const b of def.bays || []) { b.u *= K; b.v *= K; b.ru *= K; b.rv *= K; }
+  for (const s of def.islets || []) { s.u *= K; s.v *= K; s.r *= K; }
+  if (def.preview) { def.preview.u *= K; def.preview.v *= K; }
+  if (def.port) { def.port.u *= K; def.port.v *= K; }
+}
+
 /** "Terra" de uma ilha: > 0 em terra firme, < 0 no mar (unidades ≈ 10 células perto da costa). */
 function landness(def, u, v) {
   const b = def.blob;
@@ -408,18 +419,18 @@ function landness(def, u, v) {
 function builder(def) {
   const I = {
     def, lots: [], furn: {}, spots: {}, routes: {}, roads: [], paints: [], decks: [],
-    street: (u, v, w, h, kind = 'street') => I.roads.push({ u, v, w, h, kind }),
-    paint: (u, v, w, h, surf) => I.paints.push({ u, v, w, h, surf }),
-    deck: (u, v, w, h) => I.decks.push({ u, v, w, h }),
-    spot: (key, pts) => { I.spots[key] = (I.spots[key] || []).concat(pts); },
-    route: (key, pts, pose = 'run') => { I.routes[key] = { pts, pose }; },
-    item: (lotId, ...items) => { (I.furn[lotId] || (I.furn[lotId] = [])).push(...items.flat()); },
+    street: (u, v, w, h, kind = 'street') => I.roads.push({ u: u * K, v: v * K, w: w * K, h: h * K, kind }),
+    paint: (u, v, w, h, surf) => I.paints.push({ u: u * K, v: v * K, w: w * K, h: h * K, surf }),
+    deck: (u, v, w, h) => I.decks.push({ u: u * K, v: v * K, w: w * K, h: h * K }),
+    spot: (key, pts) => { I.spots[key] = (I.spots[key] || []).concat(pts.map((p) => ({ ...p, x: p.x * K, z: p.z * K }))); },
+    route: (key, pts, pose = 'run') => { I.routes[key] = { pts: pts.map((p) => [p[0] * K, p[1] * K]), pose }; },
+    item: (lotId, ...items) => { (I.furn[lotId] || (I.furn[lotId] = [])).push(...items.flat().map((f) => ({ ...f, x: f.x * K, z: f.z * K }))); },
   };
   /** Casa. */
   I.house = (id, name, plan, u, v, face, style, mirror = false) => {
     const p = PLANS[plan];
     const lot = {
-      id, type: 'house', kind: plan, name, x: u, z: v, w: p.lot.w, h: p.lot.h, face, style, mirror, flipZ: face === 'N',
+      id, type: 'house', kind: plan, name, x: u * K, z: v * K, w: p.lot.w * K, h: p.lot.h * K, face, style, mirror, flipZ: face === 'N',
       roof: p.roof, yard: plan === 'beach' ? 'sand' : plan === 'suburb' ? 'grass' : 'plaza',
     };
     I.lots.push(lot);
@@ -429,22 +440,22 @@ function builder(def) {
   I.place = (id, name, kitName, u, v, face, over = {}) => {
     const k = KITS[kitName];
     const lot = {
-      id, type: over.type || k.type, kit: kitName, name, x: u, z: v, w: k.w + 2, h: k.d + 3, face,
+      id, type: over.type || k.type, kit: kitName, name, x: u * K, z: v * K, w: (k.w + 2) * K, h: (k.d + 3) * K, face,
       sign: over.sign || null, colors: { ...k.colors, ...(over.colors || {}) }, roof: over.roof || k.roof || 'flat', yard: 'plaza',
       flipZ: face === 'N', style: -1,
     };
     I.lots.push(lot);
-    I.furn[id] = k.items.map((f) => ({ ...f }));
+    I.furn[id] = k.items.map((f) => ({ ...f, x: f.x * K, z: f.z * K }));
     return lot;
   };
   /** Prédio decorativo (fechado): só a fachada. */
   I.decor = (id, name, type, u, v, w, h, face, facade) => {
-    I.lots.push({ id, type, name, x: u, z: v, w, h, face, facade, yard: 'plaza', style: -1, decor: true });
+    I.lots.push({ id, type, name, x: u * K, z: v * K, w: w * K, h: h * K, face, facade, yard: 'plaza', style: -1, decor: true });
   };
   /** Lote aberto (praça, parque, praia, porto). */
   I.open = (id, name, type, u, v, w, h, items = [], extra = {}) => {
-    I.lots.push({ id, type, name, x: u, z: v, w, h, face: 'S', yard: type === 'park' ? 'grass' : type === 'beach' ? 'sand' : 'plaza', style: -1, ...extra });
-    I.furn[id] = items.slice();
+    I.lots.push({ id, type, name, x: u * K, z: v * K, w: w * K, h: h * K, face: 'S', yard: type === 'park' ? 'grass' : type === 'beach' ? 'sand' : 'plaza', style: -1, ...extra });
+    I.furn[id] = items.map((f) => ({ ...f, x: f.x * K, z: f.z * K }));
   };
   return I;
 }
@@ -1171,6 +1182,17 @@ function baseGrid() {
   for (const [lotId, list] of Object.entries(PUBLIC_FURNITURE)) {
     if (LOT_BY_ID[lotId]) continue;
     for (const f of list) blockItem(g, f);
+  }
+  // O porto de cada ilha é sempre acessível (Libera uma pequena área de qualquer móvel/parede que tenha ocupado)
+  for (const d of ISLAND_DEFS) {
+    const px = Math.floor(d.port.x), pz = Math.floor(d.port.z);
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+      const x = px + dx, z = pz + dz;
+      if (x < 0 || z < 0 || x >= W || z >= H) continue;
+      g.blocked[x + z * W] = 0;
+      g.wallH[x + z * W] = 0; g.wallV[x + z * W] = 0;
+      g.wallH[x + (z + 1) * W] = 0; g.wallV[(x + 1) + z * W] = 0;
+    }
   }
   return (BASE = g);
 }

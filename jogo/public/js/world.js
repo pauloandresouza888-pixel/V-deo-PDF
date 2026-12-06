@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { CATALOG, itemCenter, worldSlots, footprint } from '/shared/catalog.js';
-import { buildGrid, publicFurniture, LOTS, LOT_BY_ID, heightAt, islandAt } from '/shared/world.js';
+import { buildGrid, publicFurniture, LOTS, LOT_BY_ID, heightAt, islandAt, K } from '/shared/world.js';
 import { SEA_LEVEL } from './render/ground.js';
 import { PathFinder } from '/shared/path.js';
 import { uid, isMobile } from './util.js';
@@ -24,6 +24,7 @@ export class FurnitureInstance {
     this.cx = c.x; this.cz = c.z;
     this.variant = Math.abs(item.x + item.z * 3 + lotIndex) % 8;
     this.group = buildFurniture(item.type, this.variant);
+    this.group.scale.setScalar(K);   // o mundo foi ampliado 4x: os móveis acompanham
     this.baseY = baseY(item, isPublic);
     this.group.position.set(c.x, this.baseY, c.z);
     this.group.rotation.y = item.rot * (Math.PI / 2);

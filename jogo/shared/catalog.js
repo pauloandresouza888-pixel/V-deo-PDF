@@ -2,10 +2,14 @@
 // Dados puros (sem DOM / THREE) — usados pelo servidor e pelo cliente.
 //
 // Convenções:
-//  - A célula do mapa mede 1x1. Um item ocupa w x d células (w ao longo de X, d ao longo de Z) na rotação 0.
+//  - A célula do mapa mede CELL x CELL unidades (CELL = 4: o mundo foi ampliado 4x).
+//  - Um item ocupa w x d células (w ao longo de X, d ao longo de Z) na rotação 0.
 //  - A "frente" do modelo aponta para +Z local na rotação 0. rot = 0,1,2,3 gira 90° por vez.
-//  - Slots: posições (em metros, no referencial local do item) onde o personagem fica para usar o objeto.
+//  - Slots: posições (em unidades, no referencial local do item) onde o personagem fica para usar o objeto.
 //    yaw = direção para onde o personagem olha (relativa ao item); pose = animação.
+
+// Fator de escala da célula do mapa (igual ao K do world.js: ampliação 4x do bairro).
+export const CELL = 4;
 
 export const CATEGORIES = [
   { id: 'quarto', name: 'Quarto', icon: '🛏️' },
@@ -495,11 +499,11 @@ export const CATALOG = {
 // ─────────────────────────────────────────────────────────────
 // Funções de transformação item → mundo
 
-/** Tamanho da pegada (em células) do item já rotacionado. */
+/** Tamanho da pegada (em unidades, já rotacionado). */
 export function footprint(item) {
   const def = CATALOG[item.type];
-  const sw = item.rot % 2 === 0 ? def.w : def.d;
-  const sd = item.rot % 2 === 0 ? def.d : def.w;
+  const sw = (item.rot % 2 === 0 ? def.w : def.d) * CELL;
+  const sd = (item.rot % 2 === 0 ? def.d : def.w) * CELL;
   return { x: item.x, z: item.z, w: sw, h: sd };
 }
 
@@ -512,13 +516,13 @@ export function itemCenter(item) {
 /** Converte um ponto local (lx, lz) do item para coordenadas do mundo. */
 export function localToWorld(item, lx, lz) {
   const def = CATALOG[item.type];
-  const cx = def.w / 2, cz = def.d / 2;
+  const cx = (def.w / 2) * CELL, cz = (def.d / 2) * CELL;
   const yaw = item.rot * (PI / 2);
-  const dx = lx - cx, dz = lz - cz;
+  const dx = lx * CELL - cx, dz = lz * CELL - cz;
   const c = Math.cos(yaw), s = Math.sin(yaw);
   // centro da pegada já rotacionada (itens não quadrados mudam de tamanho em rotações ímpares)
-  const sw = item.rot % 2 === 0 ? def.w : def.d;
-  const sd = item.rot % 2 === 0 ? def.d : def.w;
+  const sw = (item.rot % 2 === 0 ? def.w : def.d) * CELL;
+  const sd = (item.rot % 2 === 0 ? def.d : def.w) * CELL;
   return {
     x: item.x + sw / 2 + dx * c + dz * s,
     z: item.z + sd / 2 - dx * s + dz * c,
@@ -535,11 +539,12 @@ export function worldSlots(item) {
   });
 }
 
-/** Células ocupadas pelo item. */
+/** Células (1x1) ocupadas pelo item no mapa. */
 export function itemCells(item) {
   const f = footprint(item);
   const out = [];
-  for (let z = f.z; z < f.z + f.h; z++) for (let x = f.x; x < f.x + f.w; x++) out.push([x, z]);
+  for (let z = Math.floor(f.z); z < Math.ceil(f.z + f.h); z++)
+    for (let x = Math.floor(f.x); x < Math.ceil(f.x + f.w); x++) out.push([x, z]);
   return out;
 }
 

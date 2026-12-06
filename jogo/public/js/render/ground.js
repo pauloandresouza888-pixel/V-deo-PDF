@@ -10,8 +10,10 @@ import { fx } from './shading.js';
 import { sandTex, grassTex, paveTex, waveTex } from './tex.js';
 import { bushGeometry, bushMaterial } from './flora.js';
 
-const S = 10;  // pixels por célula na textura do chão
-const SM = 4;  // pixels por célula na máscara de materiais (asfalto, grama, piso, areia)
+// Densidade da textura do chão: limita a área do canvas para não estourar a memória da GPU
+// (com o mundo ampliado 4x, a textura não pode crescer na mesma proporção).
+const S = Math.max(2, Math.floor(Math.sqrt((25e6) / (W * H))));   // pixels por célula na textura do chão
+const SM = Math.max(2, Math.floor(S / 2.5));                        // pixels por célula na máscara de materiais
 export const SEA_LEVEL = -0.16;
 const CH_ASPH = 0, CH_GRASS = 1, CH_PAVE = 2, CH_SAND = 3;
 const FLOWERS = [0xff6b9d, 0xffd23f, 0xff4d4d, 0xffffff, 0xb388ff, 0xff9f1c];
