@@ -20,8 +20,11 @@ export class Input {
     cv.addEventListener('wheel', (e) => this._wheel(e), { passive: false });
     cv.addEventListener('pointerleave', () => { this.mouse.inside = false; this.game.hover(null, 0, 0); });
     window.addEventListener('keydown', (e) => this._key(e));
-    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
-    window.addEventListener('blur', () => { this.keys.clear(); this.pointers.clear(); this.mode = null; });
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.key.toLowerCase());
+      if (e.key === 'Shift' && this.game.player) this.game.player.setRun(false);
+    });
+    window.addEventListener('blur', () => { this.keys.clear(); this.pointers.clear(); this.mode = null; if (this.game.player) this.game.player.setRun(false); });
   }
 
   _down(e) {
@@ -115,6 +118,7 @@ export class Input {
       case 't': g.ui.openPanel('map'); break;
       case 'x': g.toggleBike(); break;
       case 'h': g.ui.showHelp(); break;
+      case 'shift': if (g.player) g.player.setRun(true); break;   // correr
       default: break;
     }
   }

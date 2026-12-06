@@ -30,7 +30,7 @@ const JOINT_KEYS = ['legL', 'legR', 'kneeL', 'kneeR', 'footL', 'footR', 'armL', 
 /** Posições em que o personagem não deve virar a cabeça para os outros. */
 const NO_LOOK = new Set(['sleep', 'faint', 'sunbathe', 'relax', 'shower', 'bathe', 'toilet', 'movie', 'ride', 'rideStop', 'bike', 'work', 'study', 'read', 'playKeys', 'play', 'craft', 'cook']);
 /** Passada: metros percorridos por ciclo completo (duas passadas). */
-const STRIDE = { walk: 1.5, run: 2.5 };
+const STRIDE = { walk: 1.5, jog: 2.0, stride: 1.2, run: 2.5 };
 
 /**
  * Ângulos alvo de cada pose. t = tempo da animação, ph = fase da passada, seed = número fixo
@@ -48,33 +48,69 @@ function targets(pose, t, ph, seed, o) {
   const look = s(t * 0.27 + seed * 3) * 0.14 + s(t * 0.11 + seed) * 0.09;
   switch (pose) {
     case 'walk': {
-      // perna esquerda à frente em ph = π/2; o joelho dobra na fase de avanço; o pé rola do calcanhar à ponta
+      // Passada relaxada: o joelho dobra na reta de trás (backswing) e o pé rola do calcanhar à ponta (toe-off)
       const sL = s(ph), cL = c(ph);
-      o.legL = -0.48 * sL; o.legR = 0.48 * sL;
-      o.kneeL = 0.1 + 0.9 * Math.max(0, cL) ** 1.3; o.kneeR = 0.1 + 0.9 * Math.max(0, -cL) ** 1.3;
-      o.footL = 0.5 * Math.max(0, -sL) - 0.28 * Math.max(0, sL) - 0.15 * Math.max(0, cL);
-      o.footR = 0.5 * Math.max(0, sL) - 0.28 * Math.max(0, -sL) - 0.15 * Math.max(0, -cL);
-      o.bodyY = -0.03 + 0.03 * c(ph * 2);
-      o.bodyRz = 0.035 * cL; o.torsoRz = -0.03 * cL;
-      o.torsoRy = 0.15 * sL; o.headRy = -0.07 * sL; o.torsoRx = 0.05;
-      o.armL = 0.55 * sL; o.armR = -0.55 * sL;
-      o.elbL = -(0.22 + 0.42 * Math.max(0, -sL)); o.elbR = -(0.22 + 0.42 * Math.max(0, sL));
-      o.headRx = -0.02 + 0.015 * c(ph * 2);
+      o.legL = -0.42 * sL; o.legR = 0.42 * sL;
+      o.kneeL = 0.08 + 0.72 * Math.max(0, -cL) ** 1.4; o.kneeR = 0.08 + 0.72 * Math.max(0, cL) ** 1.4;
+      o.footL = 0.45 * Math.max(0, -sL) - 0.22 * Math.max(0, sL) - 0.12 * Math.max(0, cL);
+      o.footR = 0.45 * Math.max(0, sL) - 0.22 * Math.max(0, -sL) - 0.12 * Math.max(0, -cL);
+      // Bounce sutil, sway do quadril e rotação do tronco contra o movimento das pernas
+      o.bodyY = -0.025 + 0.028 * c(ph * 2);
+      o.bodyRz = 0.04 * cL; o.torsoRz = -0.035 * cL;
+      o.torsoRy = 0.14 * sL; o.torsoRx = 0.04;
+      // Braços: balanceamento oposto com cotovelo levemente dobrado
+      o.armL = 0.5 * sL; o.armR = -0.5 * sL;
+      o.elbL = -(0.2 + 0.35 * Math.max(0, -sL)); o.elbR = -(0.2 + 0.35 * Math.max(0, sL));
+      o.armLz = 0.1; o.armRz = -0.1;
+      o.headRy = -0.06 * sL; o.headRx = -0.02 + 0.015 * c(ph * 2);
       break;
     }
     case 'run': {
+      // Corrida vigorosa: joelho alto, braços potentes, inclinação à frente e bounce marcado
       const sL = s(ph), cL = c(ph);
-      o.legL = -0.82 * sL + 0.14; o.legR = 0.82 * sL + 0.14;
-      o.kneeL = 0.32 + 1.2 * Math.max(0, cL); o.kneeR = 0.32 + 1.2 * Math.max(0, -cL);
-      o.footL = 0.55 * Math.max(0, -sL) - 0.22 * Math.max(0, sL) - 0.2 * Math.max(0, cL);
-      o.footR = 0.55 * Math.max(0, sL) - 0.22 * Math.max(0, -sL) - 0.2 * Math.max(0, -cL);
-      o.bodyY = 0.015 - 0.045 * c(ph * 2);
-      o.bodyRz = 0.04 * cL; o.torsoRz = -0.035 * cL;
-      o.torsoRy = 0.24 * sL; o.headRy = -0.1 * sL; o.torsoRx = 0.17;
-      o.armL = 0.95 * sL - 0.1; o.armR = -0.95 * sL - 0.1;
-      o.elbL = -1.3 + 0.28 * sL; o.elbR = -1.3 - 0.28 * sL;
-      o.armLz = 0.14; o.armRz = -0.14;
-      o.headRx = -0.1;
+      o.legL = -0.85 * sL + 0.16; o.legR = 0.85 * sL + 0.16;
+      o.kneeL = 0.35 + 1.3 * Math.max(0, cL); o.kneeR = 0.35 + 1.3 * Math.max(0, -cL);
+      o.footL = 0.6 * Math.max(0, -sL) - 0.2 * Math.max(0, sL) - 0.18 * Math.max(0, cL);
+      o.footR = 0.6 * Math.max(0, sL) - 0.2 * Math.max(0, -sL) - 0.18 * Math.max(0, -cL);
+      o.bodyY = 0.02 - 0.05 * c(ph * 2);
+      o.bodyRz = 0.05 * cL; o.torsoRz = -0.04 * cL;
+      o.torsoRy = 0.26 * sL; o.torsoRx = 0.2;
+      o.armL = 1.0 * sL - 0.12; o.armR = -1.0 * sL - 0.12;
+      o.elbL = -1.35 + 0.3 * sL; o.elbR = -1.35 - 0.3 * sL;
+      o.armLz = 0.16; o.armRz = -0.16;
+      o.headRy = -0.12 * sL; o.headRx = -0.12;
+      break;
+    }
+    case 'jog': {
+      // Trote leve (entre andar e correr): passada média, cotovelo mais baixo, inclinação moderada
+      const sL = s(ph), cL = c(ph);
+      o.legL = -0.62 * sL + 0.1; o.legR = 0.62 * sL + 0.1;
+      o.kneeL = 0.2 + 0.95 * Math.max(0, cL); o.kneeR = 0.2 + 0.95 * Math.max(0, -cL);
+      o.footL = 0.5 * Math.max(0, -sL) - 0.24 * Math.max(0, sL) - 0.15 * Math.max(0, cL);
+      o.footR = 0.5 * Math.max(0, sL) - 0.24 * Math.max(0, -sL) - 0.15 * Math.max(0, -cL);
+      o.bodyY = -0.01 + 0.04 * c(ph * 2);
+      o.bodyRz = 0.045 * cL; o.torsoRz = -0.035 * cL;
+      o.torsoRy = 0.2 * sL; o.torsoRx = 0.12;
+      o.armL = 0.75 * sL - 0.08; o.armR = -0.75 * sL - 0.08;
+      o.elbL = -0.7 + 0.25 * sL; o.elbR = -0.7 - 0.25 * sL;
+      o.armLz = 0.13; o.armRz = -0.13;
+      o.headRy = -0.09 * sL; o.headRx = -0.07;
+      break;
+    }
+    case 'stride': {
+      // Andar decidido e firme: passada longa, tronco ereto, braços mais soltos
+      const sL = s(ph), cL = c(ph);
+      o.legL = -0.55 * sL; o.legR = 0.55 * sL;
+      o.kneeL = 0.1 + 0.85 * Math.max(0, -cL) ** 1.3; o.kneeR = 0.1 + 0.85 * Math.max(0, cL) ** 1.3;
+      o.footL = 0.5 * Math.max(0, -sL) - 0.25 * Math.max(0, sL) - 0.13 * Math.max(0, cL);
+      o.footR = 0.5 * Math.max(0, sL) - 0.25 * Math.max(0, -sL) - 0.13 * Math.max(0, -cL);
+      o.bodyY = -0.03 + 0.03 * c(ph * 2);
+      o.bodyRz = 0.05 * cL; o.torsoRz = -0.04 * cL;
+      o.torsoRy = 0.18 * sL; o.torsoRx = 0.06;
+      o.armL = 0.65 * sL; o.armR = -0.65 * sL;
+      o.elbL = -(0.25 + 0.4 * Math.max(0, -sL)); o.elbR = -(0.25 + 0.4 * Math.max(0, sL));
+      o.armLz = 0.12; o.armRz = -0.12;
+      o.headRy = -0.08 * sL; o.headRx = -0.03;
       break;
     }
     case 'sit': {
@@ -310,13 +346,54 @@ function targets(pose, t, ph, seed, o) {
       o.torsoRx = -0.04; o.headRy = s(t * 0.33 + seed) * 0.45; o.bodyRz = sway * 0.02;
       break;
     }
+    case 'salute': {
+      // Saudação: mão direita na testa, postura ereta
+      o.armR = -2.7; o.armRz = 0.25; o.elbR = -0.6;
+      o.armL = 0.1; o.elbL = -0.15; o.armLz = 0.08;
+      o.torsoRx = -0.02; o.torsoRz = sway * 0.02; o.headRx = s(t * 2) * 0.03; o.headRy = s(t * 0.5 + seed) * 0.08;
+      break;
+    }
+    case 'point': {
+      // Apontar para frente com a mão direita
+      o.armR = -2.2; o.armRz = 0.18; o.elbR = -0.2;
+      o.armL = -0.2; o.elbL = -0.4; o.armLz = 0.1;
+      o.torsoRy = s(t * 0.6 + seed) * 0.12; o.torsoRz = -sway * 0.02; o.headRy = s(t * 0.6 + seed) * 0.2;
+      break;
+    }
+    case 'shrug': {
+      // Encolher os ombros: braços abertos para cima, perplexidade
+      const k = 0.5 + 0.5 * s(t * 3 + seed);
+      o.armL = -2.6 - k * 0.3; o.armR = -2.6 - k * 0.3; o.armLz = 0.35; o.armRz = -0.35; o.elbL = o.elbR = -0.4;
+      o.torsoRx = 0.04; o.headRy = s(t * 0.8) * 0.18; o.headRx = 0.04;
+      break;
+    }
+    case 'bow': {
+      // Inclinar o tronco à frente em reverência
+      const k = 0.5 + 0.5 * s(t * 2.2 + seed);
+      o.torsoRx = 0.4 * k; o.bodyRx = 0.18 * k; o.bodyY = -0.02 * k;
+      o.armL = -0.4 * k; o.armR = -0.4 * k; o.elbL = o.elbR = -0.3; o.armLz = 0.15; o.armRz = -0.15;
+      o.headRx = 0.15 * k;
+      break;
+    }
+    case 'stretch': {
+      // Espreguiçar de pé: braços para cima, tronco alongado
+      o.armL = -2.9; o.armR = -2.9; o.armLz = 0.3; o.armRz = -0.3; o.elbL = o.elbR = -0.2;
+      o.torsoRx = -0.12; o.bodyY = 0.02; o.headRx = -0.1; o.headRz = s(t * 1.5) * 0.05;
+      break;
+    }
+    case 'nod': {
+      // Acenar com a cabeça (concordar)
+      const k = 0.5 + 0.5 * s(t * 3.5 + seed);
+      o.headRx = 0.25 * k; o.torsoRx = 0.04 * k; o.armL = -0.1; o.armR = -0.1; o.elbL = o.elbR = -0.15;
+      break;
+    }
     case 'wade': {
       o.armLz = 0.5 + s(t * 1.3) * 0.08; o.armRz = -0.5 - s(t * 1.3 + 1) * 0.08; o.armL = s(t * 1.3) * 0.12; o.armR = -s(t * 1.3) * 0.12;
       o.bodyRz = s(t * 0.9) * 0.04; o.torsoRz = -s(t * 0.9) * 0.03; o.headRy = look * 1.4;
       break;
     }
     default: {
-      // Parado: respira, troca o peso de perna, olha em volta e, de vez em quando, faz um gesto.
+      // Parado: respira, troca o peso de perna, olha em volta e faz gestos espontâneos variados.
       o.bodyY = br * 0.005;
       o.torsoRx = 0.02 + br * 0.012;
       o.bodyRz = sway * 0.028; o.torsoRz = -sway * 0.022;
@@ -324,7 +401,7 @@ function targets(pose, t, ph, seed, o) {
       o.armL = s(t * 0.9 + seed) * 0.03; o.armR = -o.armL;
       o.elbL = -0.14; o.elbR = -0.14;
       o.headRy = look; o.headRx = s(t * 0.19 + seed * 2) * 0.04;
-      const g = (t + seed * 5) % 23;
+      const g = (t + seed * 5) % 30;
       const a = win(g, 3, 6.2);                      // espreguiçar
       if (a > 0) {
         o.armL += (-2.7 - o.armL) * a; o.armR += (-2.7 - o.armR) * a; o.armLz += (0.35 - o.armLz) * a; o.armRz += (-0.35 - o.armRz) * a;
@@ -340,6 +417,16 @@ function targets(pose, t, ph, seed, o) {
       if (d > 0) {
         o.armR += (-1.15 - o.armR) * d; o.elbR += (-2.15 - o.elbR) * d; o.armRz += (0.3 - o.armRz) * d;
         o.headRx += (0.1 - o.headRx) * d; o.headRz += 0.12 * d;
+      }
+      const sc = win(g, 22.5, 24.5);                 // coçar o braço/olho
+      if (sc > 0) {
+        o.armR += (-1.0 - o.armR) * sc; o.elbR += (-1.9 - o.elbR) * sc; o.armRz += (0.25 - o.armRz) * sc;
+        o.headRx += (0.12 - o.headRx) * sc; o.headRz += (0.08 - o.headRz) * sc;
+      }
+      const wr = win(g, 26.5, 28.5);                 // ver o relógio
+      if (wr > 0) {
+        o.armR += (-0.9 - o.armR) * wr; o.elbR += (-1.7 - o.elbR) * wr; o.armRz += (0.2 - o.armRz) * wr;
+        o.headRx += (0.2 - o.headRx) * wr; o.headRy += -0.2 * wr;
       }
     }
   }

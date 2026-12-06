@@ -13,6 +13,17 @@ let npcRange = 135;
 /** Reduz o alcance em dispositivos com memória da GPU limitada (menos modelos carregados ao mesmo tempo). */
 export function setNpcRange(r) { if (Number.isFinite(r) && r >= 20) npcRange = Math.round(r); }
 
+// Faixas de velocidade e pose de movimento — andar, trote, pisada firme e corrida dão variedade
+// ao movimento base (idle/walk/run). O jogador caminha por padrão e corre ao segurar Shift.
+const WALK_SPEED = 2.6, JOG_SPEED = 3.4, STRIDE_SPEED = 4.2, RUN_SPEED = 5.2;
+/** Pose de movimento conforme a velocidade real. */
+function movePose(speed) {
+  if (speed >= RUN_SPEED - 0.15) return 'run';
+  if (speed >= STRIDE_SPEED - 0.15) return 'stride';
+  if (speed >= JOG_SPEED - 0.15) return 'jog';
+  return 'walk';
+}
+
 export class Actor {
   constructor(game, look, name, { gem = true } = {}) {
     this.game = game;
@@ -71,7 +82,8 @@ export class LocalPlayer extends Actor {
     this.isLocal = true;
     this.path = [];
     this.pi = 0;
-    this.speed = 3.4;
+    this.run = false;         // segurar Shift: correr
+    this.speed = WALK_SPEED;
     this.moving = false;
     this.arrived = true;
     this.goal = null;
@@ -79,9 +91,15 @@ export class LocalPlayer extends Actor {
     this.riding = false;      // na bicicleta: anda mais rápido
   }
 
+  /** Alterna correr (Shift no desktop). No celular, sem corrida — usa o trote. */
+  setRun(on) {
+    this.run = !!on && !this.riding;
+    if (!this.riding) this.speed = this.run ? RUN_SPEED : WALK_SPEED;
+  }
+
   setRiding(on) {
     this.riding = !!on;
-    this.speed = this.riding ? 7.2 : 3.4;
+    this.speed = this.riding ? 7.2 : (this.run ? RUN_SPEED : WALK_SPEED);
     if (this.riding && this.pose === 'idle') this.pose = 'rideStop';
   }
 
@@ -136,7 +154,7 @@ export class LocalPlayer extends Actor {
         }
       }
       if (this.moving) {
-        this.pose = this.riding ? 'ride' : 'run';      // a 3,4 m/s o personagem corre leve (e os pés não deslizam)
+        this.pose = this.riding ? 'ride' : movePose(this.speed);   // andar/trote/pisada/corrida conforme a velocidade
         this.stepT += dt;
         if (this.stepT > 0.34) { this.stepT = 0; if (!this.riding) this.game.audio.play('step'); }
         if (this.riding && this.game.state) this.game.state.stats.bikeDist = (this.game.state.stats.bikeDist || 0) + this.speed * dt;
