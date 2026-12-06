@@ -279,27 +279,31 @@ function shoreTexture() {
   return t;
 }
 
-/** Malha do terreno: vértices nos centros das células, altura de heightAt. */
-function terrainGeometry() {
-  const keep = new Uint8Array(W * H);
+/** Malha do terreno: vértices nos centros das células, altura de heightAt. `step` reduz a
+ *  resolução (celular: malha mais grossa, poupando memória de geometria). */
+function terrainGeometry(step = 1) {
+  const cols = Math.ceil(W / step), rows = Math.ceil(H / step);
+  const vidx = new Int32Array(cols * rows).fill(-1);
   let n = 0;
-  for (let i = 0; i < W * H; i++) if (SD[i] > -9) { keep[i] = 1; n++; }
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const x = c * step, z = r * step;
+    if (SD[x + z * W] > -9) n++;
+  }
   const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2);
-  const idx = new Int32Array(W * H).fill(-1);
   let v = 0;
-  for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
-    const i = x + z * W;
-    if (!keep[i]) continue;
-    idx[i] = v;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const x = c * step, z = r * step;
+    if (SD[x + z * W] <= -9) continue;
+    vidx[r * cols + c] = v;
     pos[v * 3] = x + 0.5; pos[v * 3 + 1] = heightAt(x + 0.5, z + 0.5); pos[v * 3 + 2] = z + 0.5;
     uv[v * 2] = (x + 0.5) / W; uv[v * 2 + 1] = 1 - (z + 0.5) / H;
     v++;
   }
   const index = [];
-  for (let z = 0; z < H - 1; z++) for (let x = 0; x < W - 1; x++) {
-    const a = idx[x + z * W], b = idx[x + 1 + z * W], c = idx[x + (z + 1) * W], d = idx[x + 1 + (z + 1) * W];
-    if (a < 0 || b < 0 || c < 0 || d < 0) continue;
-    index.push(a, c, b, b, c, d);
+  for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
+    const a = vidx[r * cols + c], b = vidx[r * cols + c + 1], cc = vidx[(r + 1) * cols + c], d = vidx[(r + 1) * cols + c + 1];
+    if (a < 0 || b < 0 || cc < 0 || d < 0) continue;
+    index.push(a, cc, b, b, cc, d);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -311,17 +315,23 @@ function terrainGeometry() {
 
 export function buildGround(stage, mobile = false) {
   const group = new THREE.Group();
-  // Celular: textura do chão menor — o canvas em resolução completa consome ~45 MB de memória da GPU
-  const { cv, mask } = paintGround(mobile ? 4 : S, SM);
+  // Celular: textura do chão bem menor — o canvas em resolução completa consome ~64 MB de
+  // memória da GPU (e, com o mundo 4x, chegava a ~114 MB com escala 4). A névoa oculta o
+  // chão distante, então uma resolução menor não perde aparência. Sem mipmaps para economizar memória.
+  const gs = mobile ? 2 : S;
+  const { cv, mask } = paintGround(gs, SM);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, stage.renderer.capabilities.getMaxAnisotropy());
+  tex.anisotropy = mobile ? 1 : Math.min(8, stage.renderer.capabilities.getMaxAnisotropy());
+  tex.generateMipmaps = !mobile;
+  if (mobile) { tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; }
   fx.uSandD.value = sandTex();
   fx.uGrassD.value = grassTex();
   fx.uPaveD.value = paveTex();
   fx.uWaveN.value = waveTex();
-  const mesh = new THREE.Mesh(terrainGeometry(), std({ map: tex, roughness: 0.95 }, { ground: true, mask }));
-  mesh.receiveShadow = true;
+  const mesh = new THREE.Mesh(terrainGeometry(mobile ? 4 : 1), std({ map: tex, roughness: 0.95 }, { ground: true, mask }));
+  if (mobile) mesh.castShadow = false;
+  mesh.receiveShadow = !mobile;
   mesh.frustumCulled = false;
   group.add(mesh);
 

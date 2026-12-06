@@ -121,6 +121,7 @@ export class Stage {
     this.canvas = canvas;
     // Celular: antialias desligado — consome muita memória de framebuffer e derruba o contexto WebGL em GPUs mobile.
     const mobile = isMobile();
+    this.mobile = mobile;
     const renderer = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: mobile ? 'default' : 'high-performance' });
     renderer.setPixelRatio(mobile ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 
@@ -213,8 +214,9 @@ export class Stage {
     this.setHour(12);
 
     this.post = new PostFX(renderer, this.scene, this.camera);
-    // Sem suporte a renderização em ponto flutuante, o pós-processamento fica desligado
-    this.noPost = !(renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
+    // Pós-processamento desligado no celular: os targets de render (sceneRT com depth, bloom)
+    // consomem memória de framebuffer que derruba o contexto WebGL em GPUs mobile.
+    this.noPost = mobile || !(renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
     this.rig = new CameraRig(this);
     // Qualidade: "auto" começa num nível intermediário, sobe se os quadros forem rápidos e desce se
     // ficarem lentos. "bv_gfx" (localStorage) ou "?q=N" na URL fixam um nível (0 = completo … 5 = mínimo).
@@ -265,7 +267,7 @@ export class Stage {
       this.sun.shadow.mapSize.set(size, size);
       if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
     }
-    this.sun.castShadow = this.q < 4;
+    this.sun.castShadow = this.q < 4 && !this.mobile;   // celular: sem sombras (economiza memória e fillrate)
     setDetail(this.q < 4);
     this.lampsOn = this.q < 4;
     for (const l of this.lamps) { if (this.lampsOn) this.scene.add(l); else this.scene.remove(l); }   // sem luzes extras na qualidade baixa
