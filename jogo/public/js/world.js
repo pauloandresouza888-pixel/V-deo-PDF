@@ -84,6 +84,7 @@ export class WorldView {
     this.buildings = null;
     this.focus = null;          // posição do jogador (para esconder telhados)
     this.lotMeshes = {};     // malhas fundidas por lote (os grupos de cada móvel ficam só como referência)
+    this.furnitureMaster = {};  // mobília definida por lote (no celular: montada por streaming, não tudo de uma vez)
   }
 
   /**
@@ -137,6 +138,7 @@ export class WorldView {
    */
   build(lotFurniture, islandId = null) {
     this.island = islandId;
+    this.furnitureMaster = { ...lotFurniture };
     this.buildings = new Buildings(buildGrid(null), islandId);
     this.group.add(this.buildings.group);
     const pub = publicFurniture();
@@ -156,7 +158,14 @@ export class WorldView {
     }
     for (const lot of LOTS) {
       if (islandId && lot.island !== islandId) continue;
-      if (lot.type === 'house' && lotFurniture[lot.id]) this.setLotFurniture(lot.id, lotFurniture[lot.id], false);
+      if (lot.type === 'house' && lotFurniture[lot.id]) {
+        if (islandId) {
+          // Celular: não monta a mobília de todas as casas de uma vez (1.2M de triângulos).
+          // A mobília é montada por streaming (só a do entorno do jogador).
+        } else {
+          this.setLotFurniture(lot.id, lotFurniture[lot.id], false);
+        }
+      }
     }
     for (const lot of LOTS) {
       if (islandId && lot.island !== islandId) continue;
@@ -198,8 +207,35 @@ export class WorldView {
       this.group.remove(inst.group);
       disposeGroup(inst.group);
     }
+    const old = this.lotMeshes[lotId];
+    if (old) { this.group.remove(old); disposeGroup(old); delete this.lotMeshes[lotId]; }
     this.items = this.items.filter((i) => i.lot !== lotId);
     this.byLot[lotId] = [];
+  }
+
+  /** Define a mobília de um lote sem montar as malhas (usado no streaming móvel). */
+  defineFurniture(lotId, list) {
+    this.furnitureMaster[lotId] = (list || []).map((f) => ({ type: f.type, x: f.x, z: f.z, rot: f.rot, uid: f.uid || uid() }));
+  }
+
+  /**
+   * Streaming de mobília (celular): monta a mobília das casas próximas ao jogador e
+   * descarta a das casas distantes, para não carregar 1.2M de triângulos de uma vez.
+   */
+  streamFurniture(px, pz, buildR = 90, disposeR = 160) {
+    let changed = false;
+    for (const lot of LOTS) {
+      if (lot.type !== 'house') continue;
+      if (this.island && lot.island !== this.island) continue;
+      const list = this.furnitureMaster[lot.id];
+      if (!list || !list.length) continue;
+      const cx = lot.x + lot.w / 2, cz = lot.z + lot.h / 2;
+      const d = Math.hypot(cx - px, cz - pz);
+      const has = (this.byLot[lot.id] || []).length > 0;
+      if (!has && d < buildR) { this.setLotFurniture(lot.id, list, false); changed = true; }
+      else if (has && d > disposeR) { this._removeLot(lot.id); changed = true; }
+    }
+    if (changed) this.rebuildGrid();
   }
 
   /** Troca os móveis de uma casa (lote). */

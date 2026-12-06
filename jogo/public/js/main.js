@@ -48,7 +48,9 @@ window.__bvReport = (title, msg, detail) => {
 function reportDevice(title, msg, detail) {
   try {
     const payload = JSON.stringify({ title, msg: String(msg).slice(0, 300), detail: String(detail || '').slice(0, 1500), ua: navigator.userAgent, mem: (navigator.deviceMemory != null ? navigator.deviceMemory : null) });
-    fetch('/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true }).catch(() => {});
+    // sendBeacon é confiável mesmo quando a página está sendo derrubada (perda de contexto/fechamento)
+    if (navigator.sendBeacon) navigator.sendBeacon('/report', new Blob([payload], { type: 'application/json' }));
+    else fetch('/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true }).catch(() => {});
   } catch { /* sem rede */ }
   window.__bvReport(title, msg, detail);
 }

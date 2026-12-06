@@ -52,6 +52,7 @@ export class Game {
     this.started = false;
     this.uid = null; this.lotId = null; this.player = null; this.preview = null; this.island = 'paraiso';
     this.mobile = isMobile();
+    this.streamT = 0;
     this.socialLock = null; this.faint = null; this.hungerZero = 0;
     this.lastDay = 1; this.reminded = -1; this.shiftEnd = -1;
     this.pet = null; this.petWarn = -1;
@@ -292,7 +293,10 @@ export class Game {
     if (snd !== null) st.settings.sound = !!snd;
     audio.setEnabled(st.settings.sound !== false);
 
-    for (const id of Object.keys(m.lots)) this.world.setLotFurniture(id, m.lots[id], false);
+    for (const id of Object.keys(m.lots)) {
+      if (this.mobile) this.world.defineFurniture(id, m.lots[id]);      // celular: monta por streaming
+      else this.world.setLotFurniture(id, m.lots[id], false);
+    }
     this.world.rebuildGrid();
     for (const uid of [...this.actors.players.keys()]) this.actors.removePlayer(uid);
     for (const p of m.players) this.actors.addPlayer(p.uid, p.name, p.look, p.lot, p.x, p.z, p.yaw);
@@ -311,6 +315,7 @@ export class Game {
       this.stage.rig.setGame(this.player.x, this.player.z, { dist: 24, pitch: 0.92, yaw: 0 });
       this.stage.rig.follow = this.player;
       this.started = true;
+      if (this.mobile) this.world.streamFurniture(this.player.x, this.player.z);  // monta a mobília do entorno
       this.lastDay = this.clock.day;
       document.getElementById('start').classList.add('hidden');
       document.getElementById('loading').classList.add('hidden');
@@ -386,6 +391,10 @@ export class Game {
       this.runner.update(dt);
       if (this.socialLock) this._updateSocialLock();
       p.update(dt);
+      if (this.mobile) {  // streaming de mobília: monta/descarta conforme o jogador se move
+        this.streamT -= dt;
+        if (this.streamT <= 0) { this.streamT = 2; this.world.streamFurniture(p.x, p.z); }
+      }
       p.avatar.setMood(st.mood);
       this._daily();
       this.netT += dt;
