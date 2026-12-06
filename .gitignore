@@ -1,0 +1,8 @@
+# Dependências e dados gerados
+jogo/node_modules/
+jogo/data/
+# Ferramentas de teste locais (não versionar)
+.cache/
+
+# Ferramentas de teste internas
+jogo/tools/
