@@ -475,7 +475,10 @@ const BUILDERS = {
       const bc = rbox(g, 0.76, 0.42, 0.16, f, cx, 0.72, -0.2, 0.07);
       bc.rotation.x = -0.12;
     }
-    for (const sx of [-1, 1]) rbox(g, 0.22, 0.5, 0.86, fd, sx * 1.36, 0.42, 0, 0.09);
+    for (const sx of [-1, 1]) {
+      rbox(g, 0.24, 0.56, 0.86, fd, sx * 1.36, 0.44, 0, 0.1);
+      rbox(g, 0.22, 0.4, 0.06, f, sx * 1.36, 0.44, -0.34, 0.04);
+    }
     const p1 = rbox(g, 0.34, 0.34, 0.12, fabric(tint(color, 0.5)), -1.0, 0.66, -0.02, 0.05);
     p1.rotation.set(-0.3, 0.25, 0.1);
     const p2 = rbox(g, 0.32, 0.32, 0.12, fabric(0xfff1d0), 1.02, 0.65, 0, 0.05);
@@ -718,6 +721,7 @@ const BUILDERS = {
     }
     for (const z of [-0.1, 0.06, 0.22]) rbox(g, 1.84, 0.04, 0.14, w, 0, 0.46, z, 0.015);
     for (const [y, z] of [[0.66, -0.215], [0.8, -0.235], [0.94, -0.255]]) { const s = rbox(g, 1.84, 0.11, 0.035, w, 0, y, z, 0.015); s.rotation.x = -0.14; }
+    for (const [sx, sz] of [[-0.82, -0.22], [0.82, -0.22], [-0.82, 0.24], [0.82, 0.24]]) cyl(g, 0.03, 0.02, 0.08, iron, sx, 0.04, sz, 8);
   },
 
   fountain(g) {
@@ -1190,12 +1194,17 @@ const BUILDERS = {
 
   parasol(g, v) {
     const pole = mat(0xf3f3f3, { roughness: 0.5 }), c1 = fabric(ACCENTS[v % 8]), c2 = fabric(0xfdfdfb);
-    cyl(g, 0.2, 0.24, 0.08, mat(0x6b7280, { roughness: 0.7 }), 0, 0.04, 0, 12);
+    cyl(g, 0.3, 0.34, 0.08, mat(0x6b7280, { roughness: 0.7 }), 0, 0.04, 0, 12);
     cyl(g, 0.025, 0.025, 2.3, pole, 0, 1.15, 0, 8);
     cone(g, 1.3, 0.46, c1, 0, 2.2, 0, 8);
     cone(g, 0.6, 0.26, c2, 0, 2.37, 0, 8);
     cyl(g, 1.3, 1.3, 0.06, c2, 0, 1.97, 0, 8);
     sph(g, 0.05, pole, 0, 2.52, 0, 1, 1, 1, true);
+    // Nervuras da lona (sombras entre os panos)
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      rod(g, 0.014, 0.42, pole, Math.cos(a) * 0.16, 2.08, Math.sin(a) * 0.16, 'z', 6);
+    }
   },
 
   tikiTorch(g) {
