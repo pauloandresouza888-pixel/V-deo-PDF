@@ -357,7 +357,7 @@ const ISLAND_DEFS = [
     tags: ['Praia', 'Bangalôs', 'Calma'],
     x: 14, z: 14, w: 128, h: 110, blob: { e: 3.2, amp: 0.085, seed: 1.7 }, beach: 9, base: 'sand',
     bays: [{ u: 64, v: 110, ru: 30, rv: 17 }], islets: [{ u: 114.5, v: 98.5, r: 6.5 }],
-    preview: { u: 72.5, v: 51.5 }, theme: 'beach',
+    preview: { u: 70.5, v: 51.5 }, theme: 'beach',
   },
   {
     id: 'litoral', name: 'Porto Azul', icon: '⛵', color: '#3d8bfd',
@@ -366,7 +366,7 @@ const ISLAND_DEFS = [
     tags: ['Praia', 'Porto', 'História'],
     x: 190, z: 14, w: 140, h: 102, blob: { e: 4.5, amp: 0.05, seed: 3.1 }, beach: 6, base: 'grass',
     bays: [{ u: 142, v: 40, ru: 18, rv: 26 }],
-    preview: { u: 58.5, v: 81.5 }, theme: 'coast',
+    preview: { u: 59.5, v: 82.5 }, theme: 'coast',
   },
   {
     id: 'metropole', name: 'Metrópole', icon: '🏙️', color: '#7b61ff',
@@ -375,7 +375,7 @@ const ISLAND_DEFS = [
     tags: ['Arranha-céus', 'Avenidas', 'Movimento'],
     x: 14, z: 160, w: 156, h: 124, blob: { e: 5, amp: 0.035, seed: 5.3 }, beach: 3, base: 'plaza',
     bays: [{ u: 82, v: 128, ru: 16, rv: 14 }],
-    preview: { u: 81.5, v: 37.5 }, theme: 'city',
+    preview: { u: 81.0, v: 37.5 }, theme: 'city',
   },
   {
     id: 'suburbio', name: 'Vila Serena', icon: '🏡', color: '#58b368',

@@ -2,11 +2,14 @@
 
 import * as THREE from 'three';
 import { Avatar } from './render/character.js';
+import { npcLook } from './render/avatars.js';
 import { angleLerp, angleDiff } from './util.js';
 import { heightAt } from '/shared/world.js';
 
 const _box = new THREE.Box3();
 const _p = new THREE.Vector3();
+/** Distância máxima (m) até a qual os vizinhos aparecem; além disso o modelo nem é carregado. */
+const NPC_RANGE = 135;
 
 export class Actor {
   constructor(game, look, name, { gem = true } = {}) {
@@ -144,7 +147,7 @@ export class LocalPlayer extends Actor {
 
 export class RemoteActor extends Actor {
   constructor(game, look, name, isNpc) {
-    super(game, look, name, { gem: !isNpc });
+    super(game, look, name, { gem: !isNpc, lazy: isNpc });     // vizinhos só carregam o modelo quando chegam perto
     this.isNpc = isNpc;
     this.tx = 0; this.tz = 0;
   }
@@ -171,7 +174,15 @@ export class RemoteActor extends Actor {
     this.z += (this.tz - this.z) * k;
     this.yaw = angleLerp(this.yaw, this.targetYaw, k);
     this.root.visible = this.visible;
-    if (this.visible) this.syncVisual(dt);
+    if (this.visible) {
+      this._away = 0;
+      if (!this.avatar.loaded && !this.avatar.loading) this.avatar.load();
+      this.syncVisual(dt);
+    } else if (this.avatar.loaded) {
+      // fora de vista por um tempo: devolve o modelo para a memória
+      this._away = (this._away || 0) + dt;
+      if (this._away > 10) this.avatar.unload();
+    }
   }
 }
 
@@ -204,7 +215,7 @@ export class Actors {
 
   addNpc(def) {
     if (this.npcs.has(def.id)) return this.npcs.get(def.id);
-    const a = new RemoteActor(this.game, def.look, def.name, true);
+    const a = new RemoteActor(this.game, npcLook(def), def.name, true);
     a.id = def.id; a.role = def.role; a.def = def;
     a.snap(67.5, 38.5, 0);
     a.visible = false;
@@ -215,7 +226,10 @@ export class Actors {
 
   setNpc(id, x, z, yaw, pose, visible) {
     const a = this.npcs.get(id);
-    if (a) a.net(x, z, yaw, pose, visible);
+    if (!a) return;
+    const p = this.game.player;
+    const near = !p || Math.hypot(x - p.x, z - p.z) < NPC_RANGE;
+    a.net(x, z, yaw, pose, visible && near);
   }
 
   *all() {

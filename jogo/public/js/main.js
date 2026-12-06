@@ -3,6 +3,7 @@
 import { Game } from './game.js';
 import { store } from './util.js';
 import { initLookEditor } from './ui.js';
+import { DEFAULT_AVATAR, avatarIdOf } from './render/avatars.js';
 import { audio } from './audio.js';
 import { ISLANDS, ISLAND_BY_ID, HOUSE_IDS_BY_ISLAND } from '/shared/world.js';
 
@@ -114,7 +115,8 @@ function showMenu() {
   const form = $('createForm'), nameInput = $('nameInput');
   const saved = store.get('bv_profile', null);
   const hasSaved = !!(saved && saved.name);
-  const look = { skin: 1, hair: 0, hairColor: 1, shirt: 0, pants: 0, glasses: false, ...(saved && saved.look ? saved.look : {}) };
+  const look = { avatar: DEFAULT_AVATAR, height: 1, ...(saved && saved.look ? saved.look : {}) };
+  look.avatar = avatarIdOf(look);          // perfis antigos, sem modelo definido, ganham um equivalente
   let islandId = saved && ISLAND_BY_ID[saved.island] ? saved.island : 'paraiso';
   let online = null;          // { id da ilha: moradores on-line }
   let fresh = !hasSaved;      // criando um morador novo (em vez de continuar o salvo)
@@ -246,13 +248,10 @@ function showMenu() {
     begin(name, look, fresh);
   };
   $('btnRandom').onclick = () => {
-    for (const k of ['skin', 'hair', 'hairColor', 'shirt', 'pants']) {
-      const box = form.querySelector(`[data-look="${k}"]`);
-      if (box && box.children.length) box.children[Math.floor(Math.random() * box.children.length)].click();
-    }
-    const chk = form.querySelector('[data-look="glasses"]');
-    chk.checked = Math.random() < 0.3;
-    look.glasses = chk.checked;
+    const items = form.querySelectorAll('[data-look="avatar"] button');
+    if (items.length) items[Math.floor(Math.random() * items.length)].click();
+    const rng = form.querySelector('[data-look="height"]');
+    if (rng) { rng.value = String(0.9 + Math.round(Math.random() * 24) / 100); rng.oninput(); }
     audio.init(); audio.play('click');
     refresh();
   };

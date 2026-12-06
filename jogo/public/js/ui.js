@@ -6,48 +6,49 @@ import { LOT_BY_ID, LOTS, W, H, ISLANDS, ISLAND_BY_ID, SURFACES, SURF } from '/s
 import { WEATHERS, weatherAt, weatherChangesIn } from '/shared/weather.js';
 import { ACTIONS, SOCIAL, actionBlock, isWorkTime } from './actions.js';
 import { fmtMoney, fmtClock, WEEKDAYS, el, esc, clamp, store } from './util.js';
-import { SKIN, HAIR_COLORS, SHIRTS, PANTS, HAIR_STYLES } from './render/character.js';
+import { GALLERY, AVATARS, THUMB_DIR, avatarIdOf } from './render/avatars.js';
 
 const $ = (id) => document.getElementById(id);
 const GFX = [['auto', 'Automático'], ['high', 'Alto'], ['medium', 'Médio'], ['low', 'Baixo']];
 
 export function lookEditorHTML() {
   return `
-    <div class="field"><span>Pele</span><div class="swatches" data-look="skin"></div></div>
-    <div class="field"><span>Cabelo</span><div class="pills" data-look="hair"></div></div>
-    <div class="field"><span>Cor do cabelo</span><div class="swatches" data-look="hairColor"></div></div>
-    <div class="field"><span>Blusa</span><div class="swatches" data-look="shirt"></div></div>
-    <div class="field"><span>Calça</span><div class="swatches" data-look="pants"></div></div>
-    <label class="check"><input type="checkbox" data-look="glasses"> Usar óculos</label>`;
+    <div class="field"><span>Escolha o seu morador</span><div class="gallery" data-look="avatar"></div></div>
+    <div class="field row"><span>Altura</span><input type="range" min="0.88" max="1.15" step="0.01" data-look="height" aria-label="Altura"><output data-look="heightOut"></output></div>`;
 }
 
-/** Preenche um editor de visual (usado na tela inicial e no modal). */
+/** Preenche um editor de visual (usado na tela inicial e no modal): galeria de modelos e altura. */
 export function initLookEditor(root, look, onChange) {
-  const groups = [
-    ['skin', SKIN, 'sw'], ['hair', HAIR_STYLES, 'pill'], ['hairColor', HAIR_COLORS, 'sw'],
-    ['shirt', SHIRTS, 'sw'], ['pants', PANTS, 'sw'],
-  ];
-  for (const [key, items, kind] of groups) {
-    const box = root.querySelector(`[data-look="${key}"]`);
-    if (!box) continue;
+  const box = root.querySelector('[data-look="avatar"]');
+  if (box) {
     box.innerHTML = '';
-    items.forEach((c, i) => {
+    const cur = avatarIdOf(look);
+    for (const id of GALLERY) {
       const b = el('button');
       b.type = 'button';
-      if (kind === 'sw') b.style.background = c; else b.textContent = c;
-      if (i === look[key]) b.className = 'on';
+      b.className = id === cur ? 'on' : '';
+      b.title = AVATARS[id].label;
+      b.dataset.avatar = id;
+      const img = el('img');
+      img.src = THUMB_DIR + id + '.webp';
+      img.alt = AVATARS[id].label;
+      img.loading = 'lazy';
+      img.width = 96; img.height = 96;
+      b.append(img, el('span', '', AVATARS[id].label));
       b.onclick = () => {
-        look[key] = i;
-        [...box.children].forEach((x, j) => x.classList.toggle('on', j === i));
+        look.avatar = id;
+        for (const x of box.children) x.classList.toggle('on', x === b);
         onChange();
       };
       box.appendChild(b);
-    });
+    }
   }
-  const chk = root.querySelector('[data-look="glasses"]');
-  if (chk) {
-    chk.checked = !!look.glasses;
-    chk.onchange = () => { look.glasses = chk.checked; onChange(); };
+  const rng = root.querySelector('[data-look="height"]'), out = root.querySelector('[data-look="heightOut"]');
+  if (rng) {
+    const show = () => { if (out) out.textContent = Math.round(Number(rng.value) * 100) + '%'; };
+    rng.value = String(clamp(Number(look.height) || 1, 0.88, 1.15));
+    show();
+    rng.oninput = () => { look.height = Number(rng.value); show(); onChange(); };
   }
 }
 
@@ -303,7 +304,7 @@ export class UI {
   openLookEditor() {
     const g = this.game, m = $('modal');
     const tmp = { ...g.state.look };
-    m.innerHTML = `<div class="modal-card"><h2>Mudar visual</h2>${lookEditorHTML()}<div class="actions"><button class="btn" data-r="0">Cancelar</button><button class="btn primary" data-r="1">Salvar</button></div></div>`;
+    m.innerHTML = `<div class="modal-card wide"><h2>Mudar visual</h2>${lookEditorHTML()}<div class="actions"><button class="btn" data-r="0">Cancelar</button><button class="btn primary" data-r="1">Salvar</button></div></div>`;
     initLookEditor(m, tmp, () => g.previewLook(tmp));
     g.previewLook(tmp);
     m.classList.remove('hidden');

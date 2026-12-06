@@ -538,6 +538,7 @@ export class CameraRig {
     this.orbitOffset = { x: 0, z: 0 };
     this.orbitDist = 6.6;
     this.orbitPitch = 0.3; this.orbitLook = 1.05;   // enquadramento da tela inicial (varia com o tamanho da tela)
+    this.orbitSwing = 0.42;                          // balanço lateral da câmera (rad)
     this.t = 0;
     this.lookHeight = 0.9;
   }
@@ -567,7 +568,7 @@ export class CameraRig {
     const cam = this.stage.camera;
     const k = 1 - Math.exp(-dt * 9);
     if (this.mode === 'orbit') {
-      const yaw = Math.sin(this.t * 0.35) * 0.55;
+      const yaw = Math.sin(this.t * 0.35) * this.orbitSwing;
       const pitch = this.orbitPitch, dist = this.orbitDist;
       this.yaw += angleDiff(this.yaw, yaw) * (1 - Math.exp(-dt * 3));
       this.pitch += (pitch - this.pitch) * (1 - Math.exp(-dt * 3));

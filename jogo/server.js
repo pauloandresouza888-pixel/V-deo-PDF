@@ -36,6 +36,8 @@ const MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.glb': 'model/gltf-binary',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
 };
@@ -463,7 +465,7 @@ function handleHello(ws, m) {
   const state = sanitizeState(save && save.state);
   const name = cleanName(m.name || state.name || 'Morador');
   let look = m.look && typeof m.look === 'object' ? m.look : state.look;
-  if (!look || typeof look !== 'object') look = { skin: 1, hair: 0, hairColor: 1, shirt: 0, pants: 0, glasses: false };
+  if (!look || typeof look !== 'object') look = { avatar: 'Female_Adult_01', height: 1 };
   const wantIsland = typeof m.island === 'string' && ISLAND_BY_ID[m.island] ? m.island : null;
   const lotId = assignLot(save, wantIsland, !!m.move);
   if (save && save.lotId && save.lotId !== lotId && lotData.owners[save.lotId] === uid) {

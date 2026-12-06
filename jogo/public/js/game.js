@@ -19,6 +19,7 @@ import { LOT_BY_ID, HOUSE_IDS, defaultHouseFurniture, W, H, PREVIEW_SPOT, findLo
 import { weatherAt, WEATHERS } from '/shared/weather.js';
 import { Pet } from './pet.js';
 import { NPCS } from '/shared/npcs.js';
+import { setAvatarDetail, avatarModel, NPC_AVATARS } from './render/avatars.js';
 import { pick, store, clamp, WEEKDAYS } from './util.js';
 
 const TIME_RATE = 2; // minutos de jogo por segundo real
@@ -68,6 +69,7 @@ export class Game {
    * principal. Chamar uma única vez, logo depois do construtor.
    */
   async init(progress = async () => {}) {
+    setAvatarDetail(this.stage.q <= 1 ? 'high' : this.stage.q <= 3 ? 'medium' : 'low');
     await progress(0.3, 'Construindo as ilhas…');
     this.world.build(Object.fromEntries(HOUSE_IDS.map((id) => [id, defaultHouseFurniture(id)])));
     this.stage.setLamps(this.world.lampSpots());
@@ -102,6 +104,7 @@ export class Game {
       this.stage.scene.add(this.preview.root);
     } else this.preview.setLook(look);
     const isl = ISLAND_BY_ID[islandId] || ISLAND_BY_ID.paraiso;
+    if (isl.id !== this._warmIsland) { this._warmIsland = isl.id; this._warm(isl.id); }
     const sp = isl.preview || PREVIEW_SPOT;
     this.previewIsland = isl.id;
     // Em telas largas o personagem fica à direita do menu; em telas em pé, no alto (acima da folha do menu)
@@ -113,6 +116,17 @@ export class Game {
     rig.orbitLook = wide ? 1.05 : 0;
     rig.setOrbit(sp.x, sp.z, wide ? { x: -1.25, z: 0 } : { x: 0, z: -5 }, !this._previewed);
     this._previewed = true;
+  }
+
+  /** Baixa em segundo plano, um por vez, os modelos dos vizinhos da ilha (para entrar no jogo sem espera). */
+  async _warm(islandId) {
+    const gen = (this._warmGen = (this._warmGen || 0) + 1);
+    await new Promise((r) => setTimeout(r, 1500));
+    for (const id of new Set(NPCS.filter((d) => d.island === islandId).map((d) => NPC_AVATARS[d.id]).filter(Boolean))) {
+      if (gen !== this._warmGen || this.started) return;
+      try { await avatarModel(id); } catch (e) { /* tenta de novo ao entrar */ }
+      await new Promise((r) => setTimeout(r, 90));
+    }
   }
 
   /** Conecta ao servidor e entra no bairro. */

@@ -59,7 +59,7 @@
     })();
   </script>
   <script type="importmap">
-    { "imports": { "three": "/vendor/three/build/three.module.js" } }
+    { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
   </script>
 </head>
 <body>
@@ -221,12 +221,8 @@
               <input id="nameInput" type="text" maxlength="16" placeholder="Seu nome" required>
             </label>
 
-            <div class="field row"><span>Pele</span><div class="swatches" data-look="skin"></div></div>
-            <div class="field row"><span>Cabelo</span><div class="pills" data-look="hair"></div></div>
-            <div class="field row"><span>Cor do cabelo</span><div class="swatches" data-look="hairColor"></div></div>
-            <div class="field row"><span>Blusa</span><div class="swatches" data-look="shirt"></div></div>
-            <div class="field row"><span>Calça</span><div class="swatches" data-look="pants"></div></div>
-            <label class="check"><input type="checkbox" data-look="glasses"> Usar óculos</label>
+            <div class="field"><span>Escolha o seu morador</span><div class="gallery" data-look="avatar"></div></div>
+            <div class="field row"><span>Altura</span><input type="range" min="0.88" max="1.15" step="0.01" data-look="height" aria-label="Altura"><output data-look="heightOut"></output></div>
 
             <div class="pane-actions">
               <button type="button" id="btnBack" class="btn ghost"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-back"/></svg>Voltar</button>

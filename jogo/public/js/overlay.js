@@ -22,7 +22,7 @@ export class Overlay {
     this.root.appendChild(tag);
     actor.tag = tag;
     actor.tagMood = mood; actor.tagName = nm; actor.tagSub = sm;
-    actor.tagY = actor.isNpc ? 2.15 : 2.72;
+    actor.tagY = actor.isNpc ? 2.0 : 2.6;
     this.tags.set(actor, tag);
     this.setName(actor, actor.name, sub);
   }
@@ -85,6 +85,8 @@ export class Overlay {
       if (b && now > b.until) { b.el.remove(); actor.bubble = null; }
       const hidden = actor.gone || actor.root.visible === false;
       if (hidden) { tag.style.display = 'none'; if (b) b.el.style.display = 'none'; continue; }
+      // a etiqueta acompanha a altura de quem a carrega (e o cristal, no caso do jogador)
+      if (actor.avatar) actor.tagY = (actor.avatar.ready ? actor.avatar.height : 1.8) + (actor.isNpc ? 0.26 : 0.84);
       rig.project(actor.x, actor.tagY, actor.z, P);
       if (P.behind) { tag.style.display = 'none'; if (b) b.el.style.display = 'none'; continue; }
       tag.style.display = '';

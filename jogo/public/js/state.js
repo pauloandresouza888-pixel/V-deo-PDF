@@ -111,7 +111,7 @@ export class PlayerState extends Emitter {
 
   reset() {
     this.name = 'Morador';
-    this.look = { skin: 1, hair: 0, hairColor: 1, shirt: 0, pants: 0, glasses: false };
+    this.look = { avatar: 'Female_Adult_01', height: 1 };
     this.needs = { hunger: 78, energy: 86, hygiene: 84, bladder: 80, fun: 68, social: 60 };
     this.money = 600;
     this.job = { level: 0, xp: 0 };
