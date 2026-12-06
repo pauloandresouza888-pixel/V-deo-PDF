@@ -77,12 +77,24 @@ function floorMaterial(kind) {
   return (_floorMats[kind] = std({ map: t, roughness: FLOOR_ROUGH[kind] || 0.6 }));
 }
 
+/** Faixas de telhas no telhado (sombra alternada por fileira) para um visual mais realista. */
+function tileShade(geo, color, band = 0.55) {
+  const p = geo.attributes.position, n = p.count, col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const b = Math.floor(p.getY(i) / band);
+    const f = (b % 2 ? 0.9 : 1.0);
+    col[i * 3] = color.r * f; col[i * 3 + 1] = color.g * f; col[i * 3 + 2] = color.b * f;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return geo;
+}
 /** Geometria de telhado a partir de triângulos soltos, com cor por vértice. */
-function roofGeo(tris, color) {
+function roofGeo(tris, color, tile = false) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(tris, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(tris.length / 3 * 2), 2));
   geo.computeVertexNormals();
+  if (tile) return tileShade(geo, color);
   const n = geo.attributes.position.count, col = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { col[i * 3] = color.r; col[i * 3 + 1] = color.g; col[i * 3 + 2] = color.b; }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -95,7 +107,7 @@ function hipGeo(w, d, h, color) {
   const t = [];
   const tri = (p, q, s) => t.push(...p, ...q, ...s);
   tri(D, C, R2); tri(D, R2, R1); tri(B, A, R1); tri(B, R1, R2); tri(C, B, R2); tri(A, D, R1);
-  return roofGeo(t, color);
+  return roofGeo(t, color, true);
 }
 /** Telhado de duas águas (cumeeira ao longo de X): duas águas na cor do telhado e duas oitavas na cor da parede. */
 function gableRoof(w, d, h, ov, roofC, wallC) {
@@ -106,7 +118,7 @@ function gableRoof(w, d, h, ov, roofC, wallC) {
   tri(t, [-a, 0, b], [a, 0, b], R2); tri(t, [-a, 0, b], R2, R1);
   tri(t, [a, 0, -b], [-a, 0, -b], R1); tri(t, [a, 0, -b], R1, R2);
   tri(t2, [-e, 0, -b], [-e, 0, b], E1); tri(t2, [e, 0, b], [e, 0, -b], E2);
-  return [roofGeo(t, roofC), roofGeo(t2, wallC)];
+  return [roofGeo(t, roofC, true), roofGeo(t2, wallC)];
 }
 /** Telhado de quatro águas (pirâmide) cobrindo um retângulo w × d. */
 function pyramid(g, w, d, h, m, x, y, z) {
@@ -129,7 +141,7 @@ function gableGeo(w, h, d) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2));
   geo.computeVertexNormals();
-  return geo;
+  return tileShade(geo, new THREE.Color(0xb5503a));
 }
 
 function signTexture(text, accent) {
@@ -356,6 +368,16 @@ export class Buildings {
           b.extras.push(at(barV, this.frameMat, wx, 1.55, wz, vertical));
           b.extras.push(at(barH, this.frameMat, wx, 1.6, wz, vertical));
           b.extras.push(at(sillGeo, this.frameMat, wx, 0.955, wz, vertical));
+          // Persianas (casas) e floreira sob a janela
+          if (lot.type === 'house') {
+            const sc = new THREE.Color(styleOf(lot).accent || 0xe76f51);
+            const shGeo = new THREE.BoxGeometry(0.92, 1.18, 0.06);
+            const shL = shGeo.clone().translate(0.48, 0, 0), shR = shGeo.clone().translate(-0.48, 0, 0);
+            b.extras.push(at(tintGeo(shL, sc, 0.9), this.curtainMat, wx, 1.58, wz, vertical));
+            b.extras.push(at(tintGeo(shR, sc, 0.82), this.curtainMat, wx, 1.58, wz, vertical));
+            const fb = new THREE.BoxGeometry(1.0, 0.22, 0.3);
+            b.extras.push(at(tintGeo(fb, sc, 0.85), this.curtainMat, wx, 0.66, wz, vertical));
+          }
           // Cortinas do lado de dentro
           const ix = -NX[r.n] * 0.13, iz = -NZ[r.n] * 0.13;
           const cc = new THREE.Color(styleOf(lot).accent || 0xe76f51);
@@ -395,6 +417,10 @@ export class Buildings {
       rbox(g, 0.12, TALL, 0.22, am, -0.5, TALL / 2, 0, 0.02);
       rbox(g, 0.12, TALL, 0.22, am, 0.5, TALL / 2, 0, 0.02);
       rbox(g, 1.14, 0.16, 0.22, am, 0, TALL - 0.08, 0, 0.02);
+      // Degrau de entrada e bandeira com janela basculante
+      rbox(g, 1.5, 0.12, 0.5, mat(0xb8b2a5, { roughness: 0.9 }), 0, 0.06, 0.32, 0.02).castShadow = false;
+      rbox(g, 1.3, 0.1, 0.26, mat(styleOf(lot).accent, { roughness: 0.6 }), 0, TALL + 0.05, 0.02, 0.02);
+      rbox(g, 0.7, 0.45, 0.14, this.windowMat, 0, TALL + 0.3, 0.03, 0.02);
       // Lanterna do lado de fora
       const out = d.o === 'H' ? NZ[d.n] : NX[d.n];
       rbox(g, 0.16, 0.12, 0.1, lantern, 0, TALL - 0.08, out * 0.14, 0.02).castShadow = false;
@@ -471,16 +497,31 @@ export class Buildings {
     const body = style === 'glass' ? mat(f.color, { roughness: 0.14, metalness: 0.55 }) : plaster(f.color);
     rbox(g, bw, h, bd, body, 0, h / 2, 0, 0.08);
     rbox(g, bw + 0.12, 3.5, bd + 0.12, acc, 0, 1.75, 0, 0.05);                       // térreo
+    rbox(g, bw + 0.5, 0.8, bd + 0.5, plaster(0x8f959c), 0, 0.4, 0, 0.06);            // plinto de base
     const y0 = 1.0;
     if (style === 'glass') {
-      // faixas de janelas por andar (algumas acesas à noite)
+      // faixas de janelas por andar com divisores (mullions) — visual de cortina de vidro
       for (let fl = 1; fl < floors; fl++) {
         const y = fl * FH + y0;
         for (let side = 0; side < 4; side++) {
           const m = rnd() < 0.55 ? this.windowMat : this.windowDim;
-          if (side < 2) box(g, bw - 1.2, 1.5, 0.06, m, 0, y, (side ? -1 : 1) * (bd / 2 + 0.02));
-          else box(g, 0.06, 1.5, bd - 1.2, m, (side === 2 ? 1 : -1) * (bw / 2 + 0.02), y, 0);
+          const inset = 0.03;
+          if (side < 2) {
+            box(g, bw - 1.2, 1.5, 0.06, m, 0, y, (side ? -1 : 1) * (bd / 2 + inset));
+            for (let nx = -bw / 2 + 1.4; nx <= bw / 2 - 1.4; nx += 2.2) {
+              box(g, 0.05, 1.5, 0.09, this.frameMat, nx, y, (side ? -1 : 1) * (bd / 2 + 0.045));
+            }
+          } else {
+            box(g, 0.06, 1.5, bd - 1.2, m, (side === 2 ? 1 : -1) * (bw / 2 + inset), y, 0);
+            for (let nz = -bd / 2 + 1.4; nz <= bd / 2 - 1.4; nz += 2.2) {
+              box(g, 0.09, 1.5, 0.05, this.frameMat, (side === 2 ? 1 : -1) * (bw / 2 + 0.045), y, nz);
+            }
+          }
         }
+        box(g, bw - 1.2, 0.06, 0.06, this.frameMat, 0, y - 0.78, (bd / 2) + 0.045);
+        box(g, bw - 1.2, 0.06, 0.06, this.frameMat, 0, y - 0.78, -(bd / 2) - 0.045);
+        box(g, 0.06, 0.06, bd - 1.2, this.frameMat, (bw / 2) + 0.045, y - 0.78, 0);
+        box(g, 0.06, 0.06, bd - 1.2, this.frameMat, -(bw / 2) - 0.045, y - 0.78, 0);
       }
     } else {
       const cx = Math.max(2, Math.floor(bw / 2.4)), cz = Math.max(2, Math.floor(bd / 2.4));

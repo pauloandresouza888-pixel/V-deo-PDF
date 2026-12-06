@@ -7,11 +7,13 @@ import {
 } from '/shared/world.js';
 import { mat, rbox, box, mergeStatic, icoGeo, std } from './geo.js';
 import { fx } from './shading.js';
+import { sandTex, grassTex, paveTex, waveTex } from './tex.js';
+import { bushGeometry, bushMaterial } from './flora.js';
 
 const S = 10;  // pixels por célula na textura do chão
-const SM = 2;  // pixels por célula na máscara de materiais (asfalto, grama, piso)
+const SM = 4;  // pixels por célula na máscara de materiais (asfalto, grama, piso, areia)
 export const SEA_LEVEL = -0.16;
-const M_GRASS = 'rgb(0,255,0)', M_PAVE = 'rgb(0,0,255)', M_ASPH = 'rgb(255,0,0)';
+const CH_ASPH = 0, CH_GRASS = 1, CH_PAVE = 2, CH_SAND = 3;
 const FLOWERS = [0xff6b9d, 0xffd23f, 0xff4d4d, 0xffffff, 0xb388ff, 0xff9f1c];
 
 // Piso externo dos lotes públicos (o interior é desenhado pelos prédios)
@@ -58,14 +60,14 @@ function paintGround() {
   const cv = document.createElement('canvas');
   cv.width = W * S; cv.height = H * S;
   const c = cv.getContext('2d');
-  const mv = document.createElement('canvas');
-  mv.width = W * SM; mv.height = H * SM;
-  const m = mv.getContext('2d');
-  m.fillStyle = '#000'; m.fillRect(0, 0, mv.width, mv.height);
+  const MW = W * SM, MH = H * SM;
+  let md = new Uint8Array(MW * MH * 4);
   const rnd = lcg(20240607);
   const R = (a, b) => a + rnd() * (b - a);
   const cell = (x, z, w, h, color) => { c.fillStyle = color; c.fillRect(x * S, z * S, w * S, h * S); };
-  const mcell = (x, z, w, h, col) => { m.fillStyle = col; m.fillRect(x * SM, z * SM, w * SM, h * SM); };
+  const mcell = (x, z, w, h, ch) => {
+    for (let j = 0; j < h * SM; j++) for (let i = 0; i < w * SM; i++) md[((x * SM + i) + (z * SM + j) * MW) * 4 + ch] = 255;
+  };
   const surf = (x, z) => (x < 0 || z < 0 || x >= W || z >= H ? -1 : SURFACES[x + z * W]);
   const isAsph = (x, z) => surf(x, z) === SURF.asphalt;
   const isWalk = (x, z) => surf(x, z) === SURF.sidewalk;
@@ -86,7 +88,7 @@ function paintGround() {
     const n = 0.6 * vnoise(x * 0.19, z * 0.19) + 0.4 * vnoise(x * 0.06 + 31, z * 0.06 + 17);
     const k = NATURAL[Object.keys(SURF)[s]] ? 0.9 + n * 0.17 : 0.97 + n * 0.05;
     bcell(x, z, rgb(col, k));
-    mcell(x, z, 1, 1, s === SURF.asphalt ? M_ASPH : s === SURF.grass || s === SURF.yard ? M_GRASS : (s === SURF.sidewalk || s === SURF.plaza || s === SURF.path || s === SURF.deck || s === SURF.court) ? M_PAVE : '#000');
+    mcell(x, z, 1, 1, s === SURF.asphalt ? CH_ASPH : s === SURF.grass || s === SURF.yard ? CH_GRASS : (s === SURF.sidewalk || s === SURF.plaza || s === SURF.court) ? CH_PAVE : (s === SURF.sand || s === SURF.path) ? CH_SAND : -1);
   }
   c.fillStyle = '#18607f'; c.fillRect(0, 0, cv.width, cv.height);
   try { c.filter = 'blur(2.2px)'; } catch { /* navegador sem suporte: sem suavização */ }
@@ -200,7 +202,7 @@ function paintGround() {
       const z0 = lot.face === 'S' ? s.z1 + 1 : z, z1 = lot.face === 'S' ? z + h - 1 : s.z0 - 1;
       for (let pz = z0; pz <= z1; pz++) {
         cell(dx, pz, 1, 1, sandy ? '#b98a56' : '#cdbf9f');
-        mcell(dx, pz, 1, 1, M_PAVE);
+        mcell(dx, pz, 1, 1, sandy ? CH_SAND : CH_PAVE);
         for (let j = 0; j < 2; j++) {
           c.fillStyle = sandy ? (j % 2 ? '#c79b68' : '#b38350') : (j % 2 ? '#e3d7bd' : '#d8caa9');
           c.fillRect(dx * S + (sandy ? 0 : 2), pz * S + j * (S / 2) + (sandy ? 0 : 1), S - (sandy ? 0 : 4), S / 2 - (sandy ? 1 : 2));
@@ -241,7 +243,27 @@ function paintGround() {
     }
   }
 
-  return { cv, mv };
+  // Suaviza a máscara (bordas de 0,3 m) e vira as linhas para casar com a textura do chão
+  const tmp = new Uint8Array(MW * MH * 4);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      const o = (x + y * MW) * 4, l = x > 0 ? o - 4 : o, r = x < MW - 1 ? o + 4 : o;
+      for (let c = 0; c < 4; c++) tmp[o + c] = (md[l + c] + md[o + c] * 2 + md[r + c]) >> 2;
+    }
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      const o = (x + y * MW) * 4, u = y > 0 ? o - MW * 4 : o, d = y < MH - 1 ? o + MW * 4 : o;
+      for (let c = 0; c < 4; c++) md[o + c] = (tmp[u + c] + tmp[o + c] * 2 + tmp[d + c]) >> 2;
+    }
+  }
+  const flipped = new Uint8Array(MW * MH * 4);
+  for (let y = 0; y < MH; y++) flipped.set(md.subarray(y * MW * 4, (y + 1) * MW * 4), (MH - 1 - y) * MW * 4);
+  const mask = new THREE.DataTexture(flipped, MW, MH, THREE.RGBAFormat, THREE.UnsignedByteType);
+  mask.magFilter = THREE.LinearFilter;
+  mask.minFilter = THREE.LinearMipmapLinearFilter;
+  mask.generateMipmaps = true;
+  mask.anisotropy = 4;
+  mask.needsUpdate = true;
+  return { cv, mask };
 }
 
 /** Textura com a distância à costa (0.5 = linha da praia) para a espuma e a profundidade do mar. */
@@ -287,22 +309,24 @@ function terrainGeometry() {
 
 export function buildGround(stage) {
   const group = new THREE.Group();
-  const { cv, mv } = paintGround();
+  const { cv, mask } = paintGround();
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(8, stage.renderer.capabilities.getMaxAnisotropy());
-  const mask = new THREE.CanvasTexture(mv);
-  mask.anisotropy = 2;
+  fx.uSandD.value = sandTex();
+  fx.uGrassD.value = grassTex();
+  fx.uPaveD.value = paveTex();
+  fx.uWaveN.value = waveTex();
   const mesh = new THREE.Mesh(terrainGeometry(), std({ map: tex, roughness: 0.95 }, { ground: true, mask }));
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   group.add(mesh);
 
-  // Mar: plano translúcido com ondulação, espuma na costa e cor que escurece com a profundidade
+  // Mar: plano translúcido com ondulação, reflexo do céu, espuma na costa e cor que escurece com a profundidade
   fx.uShore.value = shoreTexture();
   const sea = new THREE.Mesh(
     new THREE.PlaneGeometry(2600, 2600),
-    std({ color: 0xffffff, roughness: 0.1, metalness: 0, transparent: true, depthWrite: false }, { water: true }),
+    std({ color: 0xffffff, roughness: 0.34, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 0 }, { water: true }),
   );
   sea.rotation.x = -Math.PI / 2;
   sea.position.set(W / 2, SEA_LEVEL, H / 2);
@@ -313,8 +337,9 @@ export function buildGround(stage) {
   const rnd = lcg(777);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
   const up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
-  const greens = [0x4fae5a, 0x5cbd66, 0x46a053, 0x6cc872, 0x3f9a58];
-  const leafMat = std({ color: 0xffffff, roughness: 0.9, flatShading: true }, { wind: true });
+  const greens = [0x62b04a, 0x58a844, 0x6db650, 0x4f9c40, 0x7ab856];
+  const leafMat = bushMaterial();
+  const BUSH_K = 1 / 0.95;
 
   // Arbustos nos cantos dos jardins e dos parques
   const bushes = [];
@@ -331,13 +356,13 @@ export function buildGround(stage) {
       }
     }
   }
-  const bushMesh = new THREE.InstancedMesh(icoGeo(1, 1), leafMat, bushes.length * 2);
+  const bushMesh = new THREE.InstancedMesh(bushGeometry(), leafMat, bushes.length * 2);
   bushes.forEach(([x, z, s], i) => {
     const s1 = s * (0.9 + rnd() * 0.3);
     q.setFromAxisAngle(up, rnd() * 6.28);
-    m.compose(v.set(x, s1 * 0.6, z), q, sc.set(s1, s1 * 0.8, s1));
+    m.compose(v.set(x, 0, z), q, sc.set(s1 * BUSH_K, s1 * BUSH_K * 0.95, s1 * BUSH_K));
     bushMesh.setMatrixAt(i * 2, m);
-    m.compose(v.set(x + 0.35 * s, s1 * 0.45, z + 0.2 * s), q, sc.set(s1 * 0.65, s1 * 0.55, s1 * 0.65));
+    m.compose(v.set(x + 0.35 * s, 0, z + 0.2 * s), q, sc.set(s1 * 0.7 * BUSH_K, s1 * 0.62 * BUSH_K, s1 * 0.7 * BUSH_K));
     bushMesh.setMatrixAt(i * 2 + 1, m);
     col.setHex(greens[Math.floor(rnd() * greens.length)]);
     bushMesh.setColorAt(i * 2, col);

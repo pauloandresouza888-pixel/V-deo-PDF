@@ -1,6 +1,7 @@
-// Shaders de superfície: injeta nos materiais PBR (MeshStandardMaterial) detalhes procedurais
-// em espaço de mundo — variação de cor/rugosidade, chuva (piso molhado, poças e ondulações),
-// sombras de nuvens, luz de preenchimento dentro dos prédios à noite e balanço de folhagens.
+// Shaders de superfície: injeta nos materiais PBR (MeshStandardMaterial) detalhes em espaço de
+// mundo — terreno (grama, areia, piso, asfalto), mar com reflexo do céu e espuma, chuva (piso
+// molhado, poças e ondulações), sombras de nuvens, luz de preenchimento dentro dos prédios à
+// noite e balanço de folhagens.
 
 import * as THREE from 'three';
 
@@ -14,6 +15,15 @@ export const fx = {
   uRoof: { value: null },             // máscara de lugares cobertos (W × H)
   uWorld: { value: new THREE.Vector2(1, 1) },
   uShore: { value: null },              // distância à costa (0.5 = linha da praia), W × H
+  uSandD: { value: null },              // detalhe da areia (R = tom, G/B = variação, A = altura)
+  uGrassD: { value: null },             // detalhe da grama (RGB = cor, A = altura)
+  uPaveD: { value: null },              // detalhe de piso/asfalto (R = manchas, A = altura)
+  uWaveN: { value: null },              // inclinação das ondas (R/G = x/z, B = altura)
+  uSkyTop: { value: new THREE.Color(0x4a90d9) },
+  uSkyHor: { value: new THREE.Color(0xd6ecff) },
+  uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+  uSunCol: { value: new THREE.Color(0xffffff) },
+  uSunI: { value: 1 },
 };
 
 const VERT_PARS = /* glsl */`
@@ -66,11 +76,23 @@ float fxNoise( vec2 p ) {
   return mix( mix( fxHash( i ), fxHash( i + vec2( 1.0, 0.0 ) ), f.x ),
               mix( fxHash( i + vec2( 0.0, 1.0 ) ), fxHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 }
-#ifdef FX_WATER
+#if defined( FX_GROUND ) || defined( FX_WATER )
 uniform sampler2D uShore;
 #endif
 #ifdef FX_GROUND
 uniform sampler2D uMask;
+uniform sampler2D uSandD;
+uniform sampler2D uGrassD;
+uniform sampler2D uPaveD;
+// Relevo a partir da altura (canal A da textura de detalhe), por derivadas de tela.
+vec3 fxBump( vec3 N, vec3 pos, float h, float k ) {
+  vec2 dH = vec2( dFdx( h ), dFdy( h ) ) * k;
+  vec3 sx = dFdx( pos ), sy = dFdy( pos );
+  vec3 r1 = cross( sy, N ), r2 = cross( N, sx );
+  float det = dot( sx, r1 );
+  vec3 grad = sign( det ) * ( dH.x * r1 + dH.y * r2 );
+  return normalize( abs( det ) * N - grad );
+}
 // Ondulação de uma gota: devolve a inclinação (x, z) do anel no instante atual.
 vec2 fxRipple( vec2 p, float t ) {
   vec2 c = floor( p ), f = fract( p ) - 0.5;
@@ -83,6 +105,15 @@ vec2 fxRipple( vec2 p, float t ) {
   return d / r * ring * sin( ( r - w ) * 70.0 );
 }
 #endif
+#ifdef FX_WATER
+uniform sampler2D uWaveN;
+uniform vec3 uSkyTop;
+uniform vec3 uSkyHor;
+uniform vec3 uSunDir;
+uniform vec3 uSunCol;
+uniform float uSunI;
+vec3 fxSkyAdd;
+#endif
 `;
 
 // Depois de <normal_fragment_maps>: tudo o que mexe em cor, rugosidade e normal.
@@ -93,7 +124,7 @@ float fxIn = 0.0;                     // 1 = do lado de fora (sem teto em cima)
   fxIn = 1.0 - texture2D( uRoof, vFxW.xz / uWorld ).r;
   float fxWet = uWet * fxIn;
   float fxUp = smoothstep( 0.55, 0.92, fxN.y );
-  #if !defined( FX_GROUND ) && !defined( FX_NODETAIL )
+  #if !defined( FX_GROUND ) && !defined( FX_NODETAIL ) && !defined( FX_WATER )
   {
     vec2 fp = vFxO.xz + vFxO.y * 0.61;
     float fxA = fxNoise( fp * 2.3 ) - 0.5, fxB = fxNoise( fp * 9.0 ) - 0.5;
@@ -107,29 +138,71 @@ float fxIn = 0.0;                     // 1 = do lado de fora (sem teto em cima)
   #ifdef FX_GROUND
   {
     vec2 gp = vFxW.xz;
-    vec3 mk = texture2D( uMask, vMapUv ).rgb;          // r = asfalto, g = grama, b = calçada/piso
-    // detalhes finos somem com a distância (evita serrilhado e cintilação)
-    float fine = 1.0;
+    vec2 muv = vMapUv;
     #ifndef FX_NODETAIL
-    fine = 1.0 - smoothstep( 0.02, 0.07, max( fwidth( gp.x ), fwidth( gp.y ) ) );
-    {
-      float g1 = fxNoise( gp * 0.31 ), g2 = fxNoise( gp * 2.7 ), g3 = fxNoise( gp * 13.0 );
-      // grama: manchas largas, variação fina e um leve brilho de vento
-      diffuseColor.rgb *= 1.0 + ( ( g2 - 0.5 ) * 0.26 + ( g3 - 0.5 ) * 0.2 * fine ) * mk.g;
-      diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.16, 1.05, 0.72 ), smoothstep( 0.6, 0.92, g1 ) * 0.5 * mk.g );
-      diffuseColor.rgb *= 1.0 + 0.03 * sin( gp.x * 1.7 + gp.y * 1.1 + uTime * 1.6 ) * mk.g;
-      // tom mais natural (menos saturado)
-      float gl = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );
-      diffuseColor.rgb = mix( diffuseColor.rgb, vec3( gl ) * vec3( 0.9, 1.0, 0.76 ), 0.3 * mk.g ) * ( 1.0 - 0.1 * mk.g );
-      // asfalto: granulado
-      diffuseColor.rgb *= 1.0 + ( ( g3 - 0.5 ) * 0.3 * fine + ( g2 - 0.5 ) * 0.12 ) * mk.r;
-      diffuseColor.rgb *= 1.0 + ( g3 - 0.5 ) * 0.1 * fine * mk.b;
-      // relevo fino (quebra o reflexo especular); a água preenche o relevo quando chove
-      float e = 0.05;
-      float hx = fxNoise( ( gp + vec2( e, 0.0 ) ) * 13.0 ) - g3, hz = fxNoise( ( gp + vec2( 0.0, e ) ) * 13.0 ) - g3;
-      fxN = normalize( fxN + vec3( hx, 0.0, hz ) * ( 0.55 * mk.r + 0.3 * mk.b + 0.3 * mk.g ) * fine * ( 1.0 - 0.75 * fxWet ) );
-    }
+    // bordas naturais: grama e areia se misturam com ruído em vez de uma linha reta
+    muv += ( vec2( fxNoise( gp * 1.3 ), fxNoise( gp * 1.3 + 19.3 ) ) - 0.5 ) * 0.0026;
     #endif
+    vec4 mk = texture2D( uMask, muv );          // r = asfalto, g = grama, b = piso, a = areia
+    mk.g = smoothstep( 0.3, 0.7, mk.g );         // borda nítida (o ruído acima já a deixa irregular)
+    mk.a = smoothstep( 0.3, 0.7, mk.a );
+    float fine = 1.0 - smoothstep( 0.03, 0.1, max( fwidth( gp.x ), fwidth( gp.y ) ) );
+    float shore = ( texture2D( uShore, gp / uWorld ).r - 0.5 ) * 16.0;      // + terra, − mar
+    // ── grama
+    if ( mk.g > 0.004 ) {
+      vec4 gA = texture2D( uGrassD, gp * 0.37 );
+      vec4 gB = texture2D( uGrassD, gp * 0.061 + 0.43 );
+      vec3 gc = gA.rgb * ( 0.74 + 0.52 * gB.g );
+      #ifndef FX_NODETAIL
+      float n1 = fxNoise( gp * 0.11 + 7.0 );
+      gc = mix( gc, gc * vec3( 1.2, 1.08, 0.62 ), smoothstep( 0.5, 0.8, n1 ) * 0.5 );
+      gc *= 0.87 + 0.26 * fxNoise( gp * 0.47 + 3.0 );
+      gc *= 1.0 + 0.035 * sin( gp.x * 1.7 + gp.y * 1.1 + uTime * 1.6 );
+      #endif
+      diffuseColor.rgb = mix( diffuseColor.rgb, gc, mk.g );
+      roughnessFactor = mix( roughnessFactor, 0.93, mk.g );
+      fxN = mix( fxN, fxBump( fxN, -vViewPosition, gA.a, 0.045 ), mk.g * fine );
+    }
+    // ── areia: grãos, marcas de ondulação, faixa molhada e a lâmina d'água que avança e recua
+    if ( mk.a > 0.004 ) {
+      vec4 sA = texture2D( uSandD, gp * 0.43 );
+      vec4 sB = texture2D( uSandD, gp * 0.077 + 0.31 );
+      float swash = sin( uTime * 0.55 + fxNoise( gp * 0.07 ) * 6.2832 );
+      float edge = shore - 0.62 - swash * 0.3;                       // > 0 = acima da lâmina d'água
+      float wet = smoothstep( 2.4, 0.8, shore + ( sB.g - 0.5 ) * 1.3 );
+      float film = smoothstep( 0.24, -0.04, edge );
+      vec3 sc = diffuseColor.rgb * ( 0.8 + 0.4 * sA.r ) * ( 0.88 + 0.24 * sB.r );
+      sc *= mix( 1.0, 0.6, wet );
+      #ifndef FX_NODETAIL
+      float lace = fxNoise( gp * 2.7 + uTime * 0.3 );
+      float foam = smoothstep( 0.3, 0.0, abs( edge - 0.07 ) ) * smoothstep( 0.2, 0.7, lace + 0.25 );
+      sc = mix( sc, vec3( 0.95, 0.97, 0.99 ), foam * 0.9 );
+      #endif
+      sc = mix( sc, sc * vec3( 0.5, 0.78, 0.84 ) + vec3( 0.0, 0.025, 0.03 ), film * 0.62 );
+      diffuseColor.rgb = mix( diffuseColor.rgb, sc, mk.a );
+      roughnessFactor = mix( roughnessFactor, mix( 0.96, 0.32, wet ), mk.a );
+      roughnessFactor = mix( roughnessFactor, 0.07, film * mk.a );
+      fxN = mix( fxN, fxBump( fxN, -vViewPosition, sA.a, 0.028 * ( 1.0 - 0.8 * wet ) ), mk.a * fine );
+    }
+    // ── piso e asfalto
+    float hard = max( mk.b, mk.r );
+    if ( hard > 0.004 ) {
+      vec4 pA = texture2D( uPaveD, gp * 0.52 );
+      vec4 pB = texture2D( uPaveD, gp * 0.11 + 0.67 );
+      diffuseColor.rgb *= 1.0 + ( ( pA.r - 0.5 ) * mix( 0.24, 0.5, mk.r ) + ( pB.r - 0.5 ) * 0.3 ) * hard;
+      fxN = mix( fxN, fxBump( fxN, -vViewPosition, pA.a, mix( 0.012, 0.03, mk.r ) ), hard * fine );
+    }
+    // ── fundo do mar: cáusticas
+    float under = smoothstep( 0.3, -0.8, shore );
+    if ( under > 0.001 ) {
+      #ifndef FX_NODETAIL
+      vec2 cp = gp * 0.85;
+      float c1 = fxNoise( cp + vec2( uTime * 0.33, uTime * 0.21 ) );
+      float c2 = fxNoise( cp * 1.63 - vec2( uTime * 0.27, -uTime * 0.31 ) + 5.0 );
+      float ca = pow( clamp( 1.0 - abs( c1 - c2 ) * 2.6, 0.0, 1.0 ), 5.0 );
+      diffuseColor.rgb += vec3( 0.55, 0.62, 0.5 ) * ca * under * exp( shore * 0.5 ) * uSunShare * 0.6 * fine;
+      #endif
+    }
     if ( fxWet > 0.01 ) {
       float pn = fxNoise( gp * 0.42 ) * 0.72 + fxNoise( gp * 1.9 ) * 0.28;
       float pud = smoothstep( 0.54, 0.66, pn ) * max( mk.r, mk.b * 0.6 ) * fxWet;
@@ -148,31 +221,50 @@ float fxIn = 0.0;                     // 1 = do lado de fora (sem teto em cima)
   {
     vec2 wp = vFxW.xz;
     float sd = ( texture2D( uShore, wp / uWorld ).r - 0.5 ) * 16.0;        // + terra, − mar
-    float deep = smoothstep( 0.0, 7.5, -sd );
-    diffuseColor.rgb = mix( vec3( 0.10, 0.62, 0.62 ), vec3( 0.015, 0.17, 0.36 ), deep );
-    // ondulação: soma de ruídos que se deslocam
-    vec2 q = wp * 0.33;
-    float n1 = fxNoise( q + vec2( uTime * 0.21, uTime * 0.12 ) );
-    float n2 = fxNoise( q * 2.3 - vec2( uTime * 0.16, -uTime * 0.2 ) );
-    float n3 = fxNoise( q * 6.1 + vec2( -uTime * 0.29, uTime * 0.25 ) );
-    vec3 wn = normalize( vec3( ( n1 - 0.5 ) * 0.5 + ( n2 - 0.5 ) * 0.34 + ( n3 - 0.5 ) * 0.16, 1.0, ( n2 - 0.5 ) * 0.5 + ( n1 - 0.5 ) * 0.34 + ( n3 - 0.5 ) * 0.16 ) );
-    float calm = 1.0 - smoothstep( 50.0, 240.0, length( vFxO ) );            // de longe: sem cintilação
-    fxN = normalize( mix( vec3( 0.0, 1.0, 0.0 ), wn, 0.3 + 0.7 * calm ) );
-    // espuma na linha da costa
-    float wv = fxNoise( wp * 0.55 + vec2( uTime * 0.17, 0.0 ) );
-    float band = abs( sd + 0.5 + sin( uTime * 0.8 + wp.x * 0.21 + wp.y * 0.17 ) * 0.32 + wv * 0.7 );
-    float foam = smoothstep( 0.42, 0.0, band ) * ( 0.5 + 0.5 * fxNoise( wp * 3.1 + uTime * 0.35 ) );
-    foam += smoothstep( 0.3, 0.0, abs( sd + 2.7 + wv * 1.3 ) ) * 0.22;        // segunda onda, mais fraca
+    vec3 V = normalize( cameraPosition - vFxW );
+    // ondulação: três camadas do mapa de inclinações, em escalas e direções diferentes
+    vec2 s1 = texture2D( uWaveN, wp * 0.021 + uTime * vec2( 0.010, 0.006 ) ).xy - 0.5;
+    vec2 s2 = texture2D( uWaveN, wp * 0.057 + uTime * vec2( -0.017, 0.012 ) ).xy - 0.5;
+    vec2 s3 = texture2D( uWaveN, wp * 0.153 + uTime * vec2( 0.022, -0.026 ) ).xy - 0.5;
+    float calm = 1.0 - smoothstep( 70.0, 280.0, length( vFxO ) );           // de longe: sem cintilação
+    float shoal = smoothstep( 0.0, 5.0, -sd );                              // perto da costa as ondas são fracas
+    vec2 slope = ( s1 * 0.55 + s2 * 0.8 + s3 * 0.6 ) * ( 0.22 + 0.78 * calm ) * mix( 0.3, 1.0, shoal );
+    vec3 wn = normalize( vec3( slope.x * 0.42, 1.0, slope.y * 0.42 ) );
+    float fres = 0.02 + 0.98 * pow( 1.0 - max( dot( wn, V ), 0.0 ), 5.0 );
+    vec3 R = reflect( -V, wn );
+    vec3 sky = mix( uSkyHor, uSkyTop, pow( clamp( R.y, 0.0, 1.0 ), 0.55 ) );
+    // corpo d'água: turquesa raso → azul profundo
+    float dn = -sd + ( fxNoise( wp * 0.13 ) - 0.5 ) * 1.6;
+    float deep = smoothstep( 0.0, 8.5, dn );
+    vec3 body = mix( vec3( 0.05, 0.5, 0.5 ), vec3( 0.006, 0.105, 0.27 ), deep );
+    body *= 0.78 + 0.22 * smoothstep( -0.25, 0.55, dot( wn, uSunDir ) );    // cristas mais claras
+    // espuma: linha d'água que avança e recua + cristas de ondas que chegam
+    float swash = sin( uTime * 0.55 + fxNoise( wp * 0.07 ) * 6.2832 );
+    float edge = sd - 0.62 - swash * 0.3;
+    float lace = fxNoise( wp * 2.7 + uTime * 0.3 );
+    float band = 1.0 - smoothstep( 0.0, 0.3, abs( edge + 0.06 ) );
+    float foam = band * smoothstep( 0.34, 0.72, lace + band * 0.34 );
+    float ph = -sd * 1.25 + uTime * 0.7 + fxNoise( wp * 0.05 ) * 3.0;
+    float crest = smoothstep( 0.93, 1.0, sin( ph ) ) * smoothstep( 0.3, 0.8, lace * 0.6 + fxNoise( wp * 6.1 - uTime * 0.2 ) * 0.4 + 0.12 );
+    foam += crest * smoothstep( 6.0, 1.2, -sd ) * smoothstep( -0.2, 1.0, -sd ) * 0.55;
+    // carneirinhos: cristas das ondas quebrando perto da praia
+    float hgt = texture2D( uWaveN, wp * 0.057 + uTime * vec2( -0.017, 0.012 ) ).b;
+    foam += smoothstep( 0.7, 0.86, hgt ) * smoothstep( 5.5, 0.8, -sd ) * smoothstep( 0.2, 1.2, -sd ) * smoothstep( 0.3, 0.7, lace ) * 0.7;
     foam = clamp( foam, 0.0, 1.0 );
-    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.95, 0.97, 1.0 ), foam );
-    diffuseColor.a = clamp( mix( 0.3, 0.965, deep ) + foam, 0.0, 1.0 );
-    roughnessFactor = mix( 0.07, 0.55, foam );
+    diffuseColor.rgb = mix( body, vec3( 0.93, 0.96, 0.98 ), foam ) * ( 1.0 - fres * ( 1.0 - foam ) );
+    diffuseColor.a = clamp( mix( 0.32, 1.0, smoothstep( 0.0, 6.5, dn ) ) + foam, 0.0, 1.0 );
+    roughnessFactor = mix( 0.34, 0.6, foam );
+    // reflexo do céu e brilho do sol
+    float nh = max( dot( wn, normalize( uSunDir + V ) ), 0.0 );
+    float glint = pow( nh, 420.0 ) * 3.0 + pow( nh, 90.0 ) * 0.06;
+    fxSkyAdd = sky * fres * ( 1.0 - foam ) + uSunCol * ( uSunI * glint * uSunShare * ( 1.0 - foam ) );
+    fxN = wn;
     normal = normalize( ( viewMatrix * vec4( fxN, 0.0 ) ).xyz );
   }
   #endif
   // chuva: escurece e deixa a superfície brilhante
   diffuseColor.rgb *= mix( 1.0, mix( 0.88, 0.68, fxUp ), fxWet );
-  #ifndef FX_GROUND
+  #if !defined( FX_GROUND ) && !defined( FX_WATER )
   roughnessFactor = mix( roughnessFactor, mix( roughnessFactor * 0.7, min( roughnessFactor, 0.22 ), fxUp ), fxWet );
   #endif
   // anti-serrilhado especular: rugosidade maior onde a normal varia rápido na tela
@@ -181,9 +273,12 @@ float fxIn = 0.0;                     // 1 = do lado de fora (sem teto em cima)
 }
 `;
 
-// Depois de <emissivemap_fragment>: luz de preenchimento dentro dos prédios.
+// Depois de <emissivemap_fragment>: luz de preenchimento dentro dos prédios e reflexo do céu no mar.
 const FRAG_EMISSIVE = /* glsl */`
 totalEmissiveRadiance += diffuseColor.rgb * uFill * ( 1.0 - fxIn );
+#ifdef FX_WATER
+totalEmissiveRadiance += fxSkyAdd;
+#endif
 `;
 
 // Depois de <lights_fragment_end>: sombras de nuvens sobre a luz do sol.
@@ -236,7 +331,7 @@ export function enhance(m, opts = {}) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + FRAG_EMISSIVE)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FRAG_LIGHTS);
   };
-  m.customProgramCacheKey = () => 'fx1';
+  m.customProgramCacheKey = () => 'fx2';
   return m;
 }
 

@@ -267,13 +267,13 @@ const snapRough = (r) => ROUGH_LEVELS.reduce((a, b) => (Math.abs(b - r) < Math.a
 function classKey(m) {
   if (!m.isMeshStandardMaterial || m.transparent || m.emissive.getHex() !== 0 || m.emissiveMap || m.userData.noClass) return null;
   const r = snapRough(m.roughness), mt = m.metalness > 0.4 ? 0.85 : 0;
-  return { r, mt, key: 'r' + r + '|m' + mt + (m.map ? '|t' + m.map.uuid : '') + (m.flatShading ? '|f' : '') + (m.side !== THREE.FrontSide ? '|s' + m.side : '') };
+  return { r, mt, key: 'r' + r + '|m' + mt + (m.map ? '|t' + m.map.uuid : '') + (m.flatShading ? '|f' : '') + (m.side !== THREE.FrontSide ? '|s' + m.side : '') + (m.alphaTest > 0 ? '|a' + m.alphaTest : '') + (m.userData.wind ? '|w' : '') };
 }
 const classMats = new Map();
 function classMaterial(ck, sample) {
   let m = classMats.get(ck.key);
   if (!m) {
-    m = enhance(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: ck.r, metalness: ck.mt, map: sample.map, flatShading: sample.flatShading, side: sample.side }));
+    m = enhance(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: ck.r, metalness: ck.mt, map: sample.map, flatShading: sample.flatShading, side: sample.side, alphaTest: sample.alphaTest }), sample.userData.wind ? { wind: true } : {});
     classMats.set(ck.key, m);
   }
   return m;

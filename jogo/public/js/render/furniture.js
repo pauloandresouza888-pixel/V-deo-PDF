@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { mat, gloss, metal, fabric, wood, plaster, add, rbox, box, cyl, sph, cone, tor, lathe, ico, planeGeo, mergeStatic, std } from './geo.js';
+import { palmTree as buildPalm, tree as buildTree } from './flora.js';
 
 export { mat };
 
@@ -797,24 +798,7 @@ const BUILDERS = {
     }
   },
 
-  tree(g, v) {
-    const greens = [0x4fae5a, 0x5cbd66, 0x46a053, 0x3f9a58];
-    const trunk = mat(0x8a5a3c, { roughness: 0.95, flatShading: true });
-    cyl(g, 0.16, 0.24, 0.16, trunk, 0, 0.08, 0, 7);
-    cyl(g, 0.13, 0.22, 1.5, trunk, 0, 0.75, 0, 7);
-    const br = cyl(g, 0.05, 0.08, 0.7, trunk, 0.22, 1.45, 0.05, 5);
-    br.rotation.z = -0.8;
-    const br2 = cyl(g, 0.05, 0.08, 0.6, trunk, -0.2, 1.5, -0.1, 5);
-    br2.rotation.z = 0.7;
-    const L = (i) => leafy(greens[(v + i) % greens.length]);
-    ico(g, 0.95, L(0), 0, 2.2, 0, 1, 0.88, 1, 1);
-    ico(g, 0.62, L(1), 0.6, 1.75, 0.2, 1, 0.9, 1, 1);
-    ico(g, 0.6, L(2), -0.55, 1.85, -0.25, 1, 0.9, 1, 1);
-    ico(g, 0.58, L(3), 0.05, 2.95, -0.05, 1, 0.9, 1, 1);
-    ico(g, 0.5, L(1), -0.1, 1.8, 0.55, 1, 0.85, 1, 1);
-    ico(g, 0.45, L(2), 0.15, 2.0, -0.65, 1, 0.85, 1, 1);
-  },
-
+  tree(g, v) { buildTree(g, v); },
   cafeCounter(g, v) {
     const w = wood(0x9b6b43), wd = wood(WOOD), top = gloss(0xf3e9dc, { roughness: 0.3 });
     rbox(g, 1.94, 0.08, 0.56, dark(), 0, 0.04, -0.05, 0.01);
@@ -1192,35 +1176,7 @@ const BUILDERS = {
   },
 
   // ───────── Praia, rua e lazer
-  palmTree(g, v) {
-    const trunk = mat(0x9a7b54, { roughness: 0.95 }), ringM = mat(0x7d6242, { roughness: 0.95 });
-    const leafA = leafy(0x3fa35a), leafB = leafy(0x2f8a4a);
-    const seg = 7, H = 4.6;
-    let px = 0, py = 0;
-    for (let i = 0; i < seg; i++) {
-      const t0 = i / seg, t1 = (i + 1) / seg;
-      const x0 = 0.55 * t0 * t0, x1 = 0.55 * t1 * t1, y1 = H * t1;
-      const len = Math.hypot(x1 - x0, y1 - py);
-      const c = cyl(g, 0.17 - 0.07 * t1, 0.19 - 0.07 * t0, len * 1.05, trunk, (x0 + x1) / 2, (py + y1) / 2, 0, 8);
-      c.rotation.z = -Math.atan2(x1 - x0, y1 - py);
-      ring(g, 0.185 - 0.07 * t1, 0.02, ringM, x1, y1, 0);
-      py = y1; px = x1;
-    }
-    const crown = new THREE.Group();
-    crown.position.set(px, py, 0);
-    g.add(crown);
-    const n = 9;
-    for (let i = 0; i < n; i++) {
-      const f = new THREE.Group();
-      f.rotation.y = i * (Math.PI * 2 / n) + (v % 3) * 0.3;
-      crown.add(f);
-      const a = box(f, 0.5, 0.035, 0.9, i % 2 ? leafA : leafB, 0, 0.12, 0.45); a.rotation.x = -0.3;
-      const b = box(f, 0.42, 0.03, 0.9, i % 2 ? leafB : leafA, 0, 0.2, 1.25); b.rotation.x = 0.12;
-      const c = box(f, 0.26, 0.025, 0.9, i % 2 ? leafA : leafB, 0, -0.115, 2.06); c.rotation.x = 0.62;
-    }
-    for (let i = 0; i < 3; i++) { const a = i * 2.1 + 0.4; sph(g, 0.11, mat(0x6b4a2f, { roughness: 0.8 }), px + Math.cos(a) * 0.16, py - 0.14, Math.sin(a) * 0.16, 1, 1, 1, true); }
-  },
-
+  palmTree(g, v) { buildPalm(g, v); },
   sunLounger(g, v) {
     const fr = wood(0xf3ead8), acc = ACCENTS[v % 8];
     for (const [lx, lz] of [[-0.3, -0.8], [0.3, -0.8], [-0.3, 0.8], [0.3, 0.8]]) rbox(g, 0.07, 0.26, 0.07, fr, lx, 0.13, lz, 0.015);

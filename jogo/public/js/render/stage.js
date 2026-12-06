@@ -170,6 +170,10 @@ export class Stage {
 
     const sky = buildSky();
     this.skyMat = sky.mat;
+    // O mar reflete o próprio céu e o sol (as mesmas cores do céu, sem uniforms extras para atualizar)
+    fx.uSkyTop.value = sky.mat.uniforms.top.value;
+    fx.uSkyHor.value = sky.mat.uniforms.horizon.value;
+    fx.uSunCol.value = this.sun.color;
     this.sky = sky.dome;
     this.scene.add(this.sky);
     const envDome = new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16), this.skyMat);
@@ -198,6 +202,7 @@ export class Stage {
     this.scene.add(this.rain.lines);
 
     this.sunDir = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
+    fx.uSunDir.value = this.sunDir;
     this.hour = 12;
     this.night = 0;           // 0 = dia, 1 = noite
     this.skyColor = new THREE.Color(0xd6ecff);
@@ -471,6 +476,7 @@ export class Stage {
     fx.uCloud.value = 0.36 * (1 - this.night) * (1 - 0.85 * oc);
     fx.uSunShare.value = 1 - this.night;
     fx.uFill.value.setRGB(1.0, 0.78, 0.52).multiplyScalar(0.38 * this.night);
+    fx.uSunI.value = this.sun.intensity;
   }
 
   update(dt) {
