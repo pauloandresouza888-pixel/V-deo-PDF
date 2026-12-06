@@ -28,7 +28,7 @@ const win = (x, a, b, ramp = 0.5) => (x <= a || x >= b ? 0 : ease(Math.min((x - 
 const JOINT_KEYS = ['legL', 'legR', 'kneeL', 'kneeR', 'footL', 'footR', 'armL', 'armR', 'armLz', 'armRz', 'elbL', 'elbR',
   'bodyY', 'bodyRx', 'bodyRz', 'torsoRx', 'torsoRy', 'torsoRz', 'headRx', 'headRy', 'headRz'];
 /** Posições em que o personagem não deve virar a cabeça para os outros. */
-const NO_LOOK = new Set(['sleep', 'faint', 'sunbathe', 'relax', 'shower', 'bathe', 'toilet', 'movie', 'ride', 'rideStop', 'bike', 'work', 'study', 'read', 'playKeys', 'play', 'craft', 'cook']);
+const NO_LOOK = new Set(['sleep', 'faint', 'sunbathe', 'relax', 'shower', 'bathe', 'towel', 'toilet', 'movie', 'ride', 'rideStop', 'bike', 'work', 'study', 'read', 'playKeys', 'play', 'craft', 'cook', 'shoot']);
 /** Passada: metros percorridos por ciclo completo (duas passadas). */
 const STRIDE = { walk: 1.5, jog: 2.0, stride: 1.2, run: 2.5 };
 
@@ -160,7 +160,17 @@ function targets(pose, t, ph, seed, o) {
       break;
     }
     case 'rideStop': o.legL = -0.9; o.kneeL = 1.7; o.legR = -1.5; o.kneeR = 1.9; o.armL = o.armR = -1.0; o.armLz = 0.1; o.armRz = -0.1; o.bodyY = -0.2; o.bodyRx = 0.08; break;
-    case 'sleep': o.bodyRx = -PI / 2; o.bodyY = 0.66 + br * 0.012; o.armLz = 0.14; o.armRz = -0.14; o.torsoRx = br * 0.015; break;
+    case 'sleep': {
+      // Dormindo deitado: corpo deitado, braço sob a cabeça, respiração e leve movimento das pernas
+      o.bodyRx = -PI / 2; o.bodyY = 0.66 + br * 0.012; o.bodyRz = s(t * 0.3 + seed) * 0.02;
+      o.armLz = 0.5; o.armRz = -0.14;
+      o.armL = s(t * 0.4 + seed) * 0.04; o.armR = s(t * 0.3 + seed * 2) * 0.03;
+      o.elbL = -1.4; o.elbR = -0.15;
+      o.torsoRx = br * 0.015; o.torsoRz = s(t * 0.4 + seed) * 0.015;
+      o.legL = s(t * 0.35 + seed) * 0.05; o.legR = -s(t * 0.3 + seed) * 0.05;
+      o.kneeL = 0.08 + Math.max(0, s(t * 0.3 + seed)) * 0.12; o.kneeR = 0.06 + Math.max(0, -s(t * 0.3 + seed)) * 0.12;
+      break;
+    }
     case 'faint': o.bodyRx = -PI / 2; o.bodyY = 0.15; o.armLz = 0.5; o.armRz = -0.5; break;
     case 'sunbathe': {
       o.bodyRx = -(PI / 2 - 0.16); o.bodyY = 0.45 + br * 0.008;
@@ -189,8 +199,12 @@ function targets(pose, t, ph, seed, o) {
       break;
     }
     case 'cook': {
-      o.armR = -1.0 + s(t * 6) * 0.24; o.elbR = -0.75; o.armL = -0.78 - s(t * 6) * 0.13; o.elbL = -0.9;
-      o.torsoRx = 0.11; o.headRx = 0.22; o.torsoRy = s(t * 6) * 0.05;
+      // Cozinhar no fogão: mexe a panela com uma mão, vira com a outra, inclina-se sobre o fogo
+      const stir = s(t * 6);
+      o.armR = -1.05 + stir * 0.22; o.elbR = -0.78 + c(t * 6) * 0.1; o.armRz = 0.08;   // mexendo
+      o.armL = -0.85 - stir * 0.14; o.elbL = -0.95; o.armLz = -0.08;                    // segurando/virar
+      o.torsoRx = 0.13; o.headRx = 0.24 + s(t * 3) * 0.03; o.torsoRy = stir * 0.06;
+      o.bodyRz = s(t * 1.5 + seed) * 0.02;
       break;
     }
     case 'read': {
@@ -213,9 +227,14 @@ function targets(pose, t, ph, seed, o) {
     }
     case 'kiss': o.armL = o.armR = -0.95; o.elbL = o.elbR = -0.9; o.armLz = -0.2; o.armRz = 0.2; o.torsoRx = 0.3; o.headRx = -0.22; o.headRz = 0.14; break;
     case 'eat': {
-      const k = 0.5 + 0.5 * s(t * 4.4);
-      o.armR = -1.3 - k * 0.75; o.elbR = -1.1 - k * 0.75; o.armRz = 0.1; o.armL = -0.3; o.elbL = -0.7;
-      o.headRx = 0.1 + k * 0.08 + s(t * 9) * 0.015; o.torsoRx = 0.05;
+      // Lanche em pé: leva ao mouth, mastiga e olha em volta
+      const cycle = (t * 4.4) % (PI * 2);
+      const k = 0.5 + 0.5 * s(cycle);
+      const chew = Math.max(0, s(cycle * 2 + 1)) * 0.55;
+      o.armR = -1.25 - k * 0.8; o.elbR = -1.05 - k * 0.7; o.armRz = 0.12;
+      o.armL = -0.35 + s(t * 1.2 + seed) * 0.05; o.elbL = -0.75; o.armLz = 0.1;
+      o.headRx = 0.12 + k * 0.1 + chew * 0.05 + s(t * 9) * 0.012;
+      o.torsoRx = 0.06 + chew * 0.02; o.bodyRz = sway * 0.02;
       break;
     }
     case 'shower': {
@@ -256,13 +275,27 @@ function targets(pose, t, ph, seed, o) {
     case 'angry': o.armL = o.armR = -0.6 + s(t * 22) * 0.015; o.armLz = -0.5; o.armRz = 0.5; o.elbL = o.elbR = -1.5; o.headRx = 0.1; o.torsoRx = 0.1; break;
     case 'love': o.armL = o.armR = -1.2; o.armLz = -0.6; o.armRz = 0.6; o.elbL = o.elbR = -1.25; o.bodyRz = s(t * 3) * 0.05; o.headRz = s(t * 3) * 0.1; o.headRx = 0.06; break;
     case 'eatSit': {
-      const k = 0.5 + 0.5 * s(t * 4.2);
+      // Comer sentado: leva a comida à boca, mastiga (queixo move) e repousa a outra mão na mesa
+      const cycle = (t * 4.2) % (PI * 2);
+      const k = 0.5 + 0.5 * s(cycle);              // fase de levar à boca / repouso
+      const chew = Math.max(0, s(cycle * 2 + 1)) * 0.6;  // mastigação quando a boca está cheia
       o.legL = o.legR = -PI / 2; o.kneeL = o.kneeR = PI / 2; o.bodyY = -0.33;
-      o.armL = -0.7; o.elbL = -0.9; o.armR = -1.25 - k * 0.75; o.elbR = -1.1 - k * 0.7; o.armRz = 0.12;
-      o.headRx = 0.14 + k * 0.08 + s(t * 9) * 0.012; o.torsoRx = 0.08;
+      o.armL = -0.55 + s(t * 1.1 + seed) * 0.04; o.elbL = -1.05; o.armLz = 0.1;   // outra mão na mesa
+      o.armR = -1.3 - k * 0.7; o.elbR = -1.15 - k * 0.6; o.armRz = 0.14;          // mão com a comida
+      o.headRx = 0.12 + k * 0.1 + chew * 0.05 + s(t * 9) * 0.012;
+      o.torsoRx = 0.07 + chew * 0.02;
+      o.torsoRz = s(t * 0.6 + seed) * 0.02;
       break;
     }
     case 'bathe': o.legL = o.legR = -1.45; o.kneeL = o.kneeR = 0.12; o.bodyY = -0.56; o.armL = o.armR = -0.5; o.armLz = 0.6; o.armRz = -0.6; o.elbL = o.elbR = -0.6; o.headRx = -0.16; o.bodyRx = -0.1; o.headRz = s(t * 0.4) * 0.08; break;
+    case 'towel': {
+      // Saída do banho: enrolado numa toalha, braços segurando-a à frente, postura relaxada
+      o.armL = -1.0 + s(t * 1.4 + seed) * 0.05; o.armR = -1.0 - s(t * 1.4) * 0.05;
+      o.armLz = 0.32; o.armRz = -0.32; o.elbL = -0.95; o.elbR = -0.95;
+      o.torsoRx = 0.06 + br * 0.01; o.bodyRz = sway * 0.025; o.bodyY = br * 0.004;
+      o.headRx = 0.05 + s(t * 0.5) * 0.03; o.headRy = s(t * 0.3 + seed) * 0.1;
+      break;
+    }
     case 'movie': o.legL = o.legR = -PI / 2; o.kneeL = o.kneeR = PI / 2; o.bodyY = -0.36; o.armL = o.armR = -0.55; o.armLz = 0.28; o.armRz = -0.28; o.elbL = o.elbR = -0.7; o.headRx = -0.12; o.torsoRx = -0.05; o.headRz = s(t * 0.3 + seed) * 0.04; break;
     case 'barber': o.legL = o.legR = -PI / 2; o.kneeL = o.kneeR = PI / 2; o.bodyY = -0.3; o.armL = o.armR = -0.5; o.armLz = 0.3; o.armRz = -0.3; o.elbL = o.elbR = -0.8; o.headRx = s(t * 0.6) * 0.05; break;
     case 'barberWork': {
@@ -351,6 +384,16 @@ function targets(pose, t, ph, seed, o) {
       o.armR = -2.7; o.armRz = 0.25; o.elbR = -0.6;
       o.armL = 0.1; o.elbL = -0.15; o.armLz = 0.08;
       o.torsoRx = -0.02; o.torsoRz = sway * 0.02; o.headRx = s(t * 2) * 0.03; o.headRy = s(t * 0.5 + seed) * 0.08;
+      break;
+    }
+    case 'shoot': {
+      // Apontar e disparar: ambas as mãos na arma, inclinação à frente e recuo cíclico
+      const rec = Math.max(0, s(t * 7)) ** 2;          // recuo do tiro
+      o.armL = -1.55 + rec * 0.25; o.elbL = -0.5 - rec * 0.15; o.armLz = 0.12;
+      o.armR = -1.7 + rec * 0.25; o.elbR = -0.45 - rec * 0.15; o.armRz = -0.12;
+      o.torsoRx = 0.12 + rec * 0.06; o.torsoRy = 0.04; o.bodyRz = sway * 0.02;
+      o.headRx = 0.08 + rec * 0.04; o.headRy = s(t * 0.6 + seed) * 0.05;
+      o.kneeL = 0.18 + rec * 0.1; o.kneeR = 0.12; o.legL = -0.05 - rec * 0.1;
       break;
     }
     case 'point': {
@@ -466,7 +509,7 @@ export class Avatar {
     this._look = 0;
     this.look = { ...look };
     this._blanketColor = 0x8ecae6;
-    this.blanket = null; this.bike = null; this.crank = null; this.cape = null; this.guitar = null;
+    this.blanket = null; this.bike = null; this.crank = null; this.cape = null; this.guitar = null; this.towel = null; this.gun = null;
     this.model = null; this.b = null; this.tb = null; this.head = null;
     this.ready = false;
     this.height = 1.9;         // altura aproximada (m), para balões e cristal
@@ -499,12 +542,12 @@ export class Avatar {
       this.body.remove(this.model);
     }
     if (this._tplId) { releaseAvatar(this._tplId); this._tplId = null; }
-    for (const g of [this.cape, this.guitar, this.blanket, this.bike]) {
+    for (const g of [this.cape, this.guitar, this.blanket, this.bike, this.towel, this.gun]) {
       if (!g) continue;
       if (g.parent) g.parent.remove(g);
       g.traverse((o) => { if (o.isMesh && o.userData.merged) o.geometry.dispose(); });
     }
-    this.model = this.b = this.tb = this.head = this.cape = this.guitar = this.blanket = this.bike = this.crank = null;
+    this.model = this.b = this.tb = this.head = this.cape = this.guitar = this.blanket = this.bike = this.crank = this.towel = this.gun = null;
     this.ready = false;
   }
 
@@ -535,7 +578,7 @@ export class Avatar {
     this.body.add(inst);
     this.tb = this._holder(BONE.spine);        // eixos do modelo, preso à coluna (capa, violão)
     this.head = this._holder(BONE.head);
-    this._makeCape(); this._makeGuitar(); this._makeBlanket(); this._makeBike();
+    this._makeCape(); this._makeGuitar(); this._makeBlanket(); this._makeBike(); this._makeTowel(); this._makeGun();
     this.ready = true;
   }
 
@@ -633,6 +676,40 @@ export class Avatar {
     this._makeBlanket();
   }
 
+  /** Toalha enrolada no corpo (aparece na pose "towel", ao sair do banho). */
+  _makeTowel() {
+    const tw = this.towel = new THREE.Group();
+    const c = 0xf1f3f5;
+    // toalha enrolada na cintura/tronco inferior
+    rbox(tw, 0.66, 0.34, 0.3, fabric(c), 0, 0.92, 0.06, 0.08);
+    rbox(tw, 0.66, 0.1, 0.32, fabric(0xe3e7eb), 0, 1.08, 0.06, 0.03);
+    // pedaço segurando à frente
+    rbox(tw, 0.5, 0.22, 0.06, fabric(c), 0, 1.0, 0.2, 0.015);
+    mergeStatic(tw);
+    tw.scale.setScalar(this.height / 1.95);
+    tw.visible = this.pose === 'towel';
+    this.body.add(tw);
+  }
+
+  /** Arma de fogo (aparece na pose "shoot"). */
+  _makeGun() {
+    const g = this.gun = new THREE.Group();
+    const metalGun = metal(0x2b2d42, { roughness: 0.35, metalness: 0.8 });
+    const grip = mat(0x1a1a1a, { roughness: 0.7 });
+    // corpo da arma
+    rbox(g, 0.06, 0.12, 0.34, metalGun, 0, 0, 0.05, 0.01);
+    rbox(g, 0.05, 0.08, 0.16, metalGun, 0, -0.02, 0.2, 0.008);   // cano
+    rbox(g, 0.05, 0.1, 0.1, grip, 0, -0.09, -0.02, 0.01);        // cabo
+    rbox(g, 0.04, 0.03, 0.08, metalGun, 0, 0.04, 0.05, 0.008);  // mira
+    mergeStatic(g);
+    g.scale.setScalar(this.k * 0.95);
+    // posição entre as mãos, à frente do tronco
+    g.position.set(0.02 * this.k, 1.18 * this.k, 0.34 * this.k);
+    g.rotation.z = -0.05;
+    g.visible = this.pose === 'shoot';
+    this.tb.add(g);
+  }
+
   setLook(look) {
     const same = avatarIdOf(look) === avatarIdOf(this.look) && (look.height ?? 1) === (this.look.height ?? 1) && (look.bikeColor ?? null) === (this.look.bikeColor ?? null);
     if (same) { this.look = { ...look }; return; }
@@ -670,6 +747,8 @@ export class Avatar {
     const want = canLook && Math.abs(this.lookYaw) < 2.1 ? clamp(this.lookYaw, -1.05, 1.05) : 0;
     this._look += (want - this._look) * (1 - Math.exp(-dt * 6));
     if (this.blanket) this.blanket.visible = pose === 'sleep';
+    if (this.towel) this.towel.visible = pose === 'towel';
+    if (this.gun) this.gun.visible = pose === 'shoot';
     if (this.cape) this.cape.visible = pose === 'barber';
     if (this.guitar) this.guitar.visible = pose === 'play';
     if (this.bike) {

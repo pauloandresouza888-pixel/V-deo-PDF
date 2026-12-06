@@ -110,6 +110,60 @@ const RUGS = [[0x2a9d8f, 0xf1faee], [0xe76f51, 0xfef3c7], [0x457b9d, 0xe0fbfc], 
 const WOOD = 0xb07d4f, WOOD_D = 0x8d6e63, WOOD_L = 0xd2a679, METAL = 0x9aa5ad, DARK = 0x2d3748, WHITE_C = 0xfafafa;
 const glass = () => mat(0xbfe9ff, { transparent: true, opacity: 0.32, roughness: 0.06, metalness: 0.1 });
 const water = () => mat(0x5cc8f5, { transparent: true, opacity: 0.85, emissive: 0x2a9fd6, emissiveIntensity: 0.25, roughness: 0.08 });
+
+// ───────────────────────── Água do chuveiro (gotas caindo)
+// Partículas de gotas que caem do chuveiro até o piso e somem. Ativada enquanto alguém toma banho.
+const _showerWaters = [];
+function makeShowerWater(x, y, z) {
+  const N = 120;
+  const pos = new Float32Array(N * 3);
+  const vel = new Float32Array(N * 3);
+  const life = new Float32Array(N);
+  for (let i = 0; i < N; i++) { pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z; life[i] = Math.random(); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.PointsMaterial({
+    color: 0xbfe9ff, size: 0.028, transparent: true, opacity: 0.85,
+    emissive: 0x4cc9f0, emissiveIntensity: 0.5, depthWrite: false, sizeAttenuation: true,
+  });
+  const pts = new THREE.Points(geo, m);
+  pts.userData = { x, y, z, vel, life, N, geo, m };
+  pts.visible = false;
+  pts.frustumCulled = false;
+  _showerWaters.push(pts);
+  return pts;
+}
+/** Atualiza todas as águas de chuveiro ativas. `dt` em segundos; `active` alterna as gotas. */
+export function updateShowerWaters(dt, active) {
+  for (const pts of _showerWaters) {
+    if (!pts.visible) continue;
+    const u = pts.userData, pos = u.geo.attributes.position.array;
+    for (let i = 0; i < u.N; i++) {
+      u.life[i] += dt * 1.3;
+      if (u.life[i] > 1) {
+        // renasce no chuveiro com leve afastamento
+        u.life[i] = 0;
+        pos[i * 3] = u.x + (Math.random() - 0.5) * 0.18;
+        pos[i * 3 + 1] = u.y;
+        pos[i * 3 + 2] = u.z + (Math.random() - 0.5) * 0.18;
+        u.vel[i * 3] = (Math.random() - 0.5) * 0.15;
+        u.vel[i * 3 + 1] = -2.4 - Math.random() * 0.8;
+        u.vel[i * 3 + 2] = (Math.random() - 0.5) * 0.15;
+      } else {
+        pos[i * 3] += u.vel[i * 3] * dt;
+        pos[i * 3 + 1] += u.vel[i * 3 + 1] * dt;
+        pos[i * 3 + 2] += u.vel[i * 3 + 2] * dt;
+        // gravidade leve
+        u.vel[i * 3 + 1] -= dt * 1.5;
+      }
+    }
+    u.geo.attributes.position.needsUpdate = true;
+  }
+}
+/** Ativa/desativa a água de todos os chuveiros (chamado pela ação shower). */
+export function setShowerWater(active) {
+  for (const pts of _showerWaters) pts.visible = active;
+}
 const ceramic = () => gloss(0xffffff, { roughness: 0.14 });
 const chrome = () => metal(0xd9dee3, { roughness: 0.16 });
 const dark = () => mat(DARK, { roughness: 0.55 });
@@ -221,6 +275,82 @@ export function updateMovie(time) {
   _movie.last = f;
   drawMovie(_movie.c, f / 5);
   _movie.tex.needsUpdate = true;
+}
+
+// ───────────────────────── TV com conteúdo animado
+// Uma tela de TV que mostra "canais" com conteúdo em movimento (programa, jornal, natureza,
+// esportes…). A textura é redesenhada algumas vezes por segundo quando alguma TV está ligada.
+const _tv = { cv: null, c: null, tex: null, last: -1, ch: 0, chT: 0 };
+const TV_CHANNELS = [
+  { name: 'Natureza', bg: ['#1b3a2b', '#3f6b4a', '#7fb069'] },
+  { name: 'Jornal', bg: ['#0f2030', '#1d3a55', '#2c5277'] },
+  { name: 'Aventura', bg: ['#2a1a45', '#5a3a7a', '#8a5fb0'] },
+  { name: 'Esportes', bg: ['#0a3d2e', '#1a5f3f', '#3f9a58'] },
+];
+function drawTV(c, t) {
+  // cicla os canais a cada ~18s
+  const ch = Math.floor(t / 18) % TV_CHANNELS.length;
+  const chan = TV_CHANNELS[ch];
+  const g = c.createLinearGradient(0, 0, 0, 80);
+  g.addColorStop(0, chan.bg[0]); g.addColorStop(0.6, chan.bg[1]); g.addColorStop(1, chan.bg[2]);
+  c.fillStyle = g; c.fillRect(0, 0, 128, 80);
+  if (ch === 0) {
+    // Natureza: árvores balançando e um sol pulsante
+    c.fillStyle = '#ffe066'; c.beginPath(); c.arc(100, 18, 9 + Math.sin(t * 2) * 1.2, 0, 7); c.fill();
+    for (let i = 0; i < 4; i++) {
+      const x = 14 + i * 30, sw = Math.sin(t * 1.5 + i) * 4;
+      c.fillStyle = '#2d5a3a'; c.beginPath(); c.ellipse(x + sw, 50, 14, 22, 0, 0, 7); c.fill();
+      c.fillStyle = '#1b3a2b'; c.fillRect(x - 1, 50, 2, 20);
+    }
+  } else if (ch === 1) {
+    // Jornal: caixa de texto com linhas que "revezam" e um ícone de transmissão
+    c.fillStyle = '#e8f0f5'; c.fillRect(12, 12, 78, 30);
+    c.fillStyle = '#c0392b'; c.fillRect(12, 12, 78, 5);
+    c.fillStyle = '#2c3e50';
+    for (let i = 0; i < 4; i++) c.fillRect(18, 22 + i * 5, 50 - ((t * 3 + i * 7) % 12), 2);
+    c.fillStyle = '#fff'; c.font = 'bold 10px sans-serif'; c.fillText('BN', 96, 22);
+    const blink = Math.sin(t * 6) > 0;
+    if (blink) { c.fillStyle = '#e63946'; c.fillRect(96, 60, 22, 8); }
+  } else if (ch === 2) {
+    // Aventura: um personagem se movendo e explosões de pontos
+    const px = 20 + ((t * 14) % 88);
+    c.fillStyle = '#f4d35e'; c.beginPath(); c.arc(px, 48, 6, 0, 7); c.fill();
+    c.fillStyle = '#3a2a5a'; c.fillRect(px - 2, 54, 4, 14);
+    c.fillStyle = '#ffd166';
+    for (let i = 0; i < 10; i++) { c.globalAlpha = 0.4 + 0.5 * Math.abs(Math.sin(t * 3 + i)); c.fillRect((i * 23 + t * 8) % 128, 10 + (i * 11) % 40, 3, 3); }
+    c.globalAlpha = 1;
+  } else {
+    // Esportes: campo com bola rolando
+    c.fillStyle = '#2e7d32'; c.fillRect(0, 55, 128, 25);
+    c.strokeStyle = '#fff'; c.lineWidth = 1; c.strokeRect(20, 58, 88, 18);
+    const bx = 20 + ((t * 20) % 88);
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(bx, 67, 5, 0, 7); c.fill();
+    c.fillStyle = '#000'; c.font = 'bold 9px sans-serif'; c.fillText('LIVE', 4, 12);
+  }
+  // logo do canal + volume
+  c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(0, 72, 128, 8);
+  c.fillStyle = '#fff'; c.font = '8px sans-serif'; c.fillText('BV TV · ' + chan.name, 4, 79);
+}
+export function tvTexture() {
+  if (!_tv.tex) {
+    _tv.cv = document.createElement('canvas');
+    _tv.cv.width = 128; _tv.cv.height = 80;
+    _tv.c = _tv.cv.getContext('2d');
+    drawTV(_tv.c, 0);
+    _tv.tex = new THREE.CanvasTexture(_tv.cv);
+    _tv.tex.colorSpace = THREE.SRGBColorSpace;
+    _tv.tex.anisotropy = 4;
+  }
+  return _tv.tex;
+}
+/** Avança o conteúdo da TV (time em segundos). Só redesenha ~5 vezes por segundo. */
+export function updateTV(time) {
+  if (!_tv.tex) return;
+  const f = Math.floor(time * 5);
+  if (f === _tv.last) return;
+  _tv.last = f;
+  drawTV(_tv.c, f / 5);
+  _tv.tex.needsUpdate = true;
 }
 let _boardMat = null;
 const _rugs = {};
@@ -440,6 +570,9 @@ const BUILDERS = {
     cyl(g, 0.025, 0.025, 0.09, mat(0xffd166), 0.28, 1.255, -0.38, 10);
     rod(g, 0.015, 0.5, fr, 0.45, 1.05, 0.12, 'z');
     rbox(g, 0.04, 0.34, 0.3, fabric(0x7fb7be), 0.475, 0.9, 0.12, 0.015);
+    // Sistema de gotas de água caindo do chuveiro (atuado pelo updateShowerWaters)
+    g.userData.water = makeShowerWater(-0.31, 1.88, -0.08);
+    g.add(g.userData.water);
   },
 
   sink(g) {
@@ -515,7 +648,7 @@ const BUILDERS = {
     rbox(g, 0.1, 0.16, 0.06, bk, 0, 0.57, -0.1, 0.015);
     rbox(g, 1.6, 0.94, 0.06, gloss(0x1e2227, { roughness: 0.35 }), 0, 1.1, -0.08, 0.025);
     const screenMat = std({
-      color: 0x101418, roughness: 0.18, metalness: 0.1, emissive: 0x000000, emissiveIntensity: 0, map: screenTexture('tv'), emissiveMap: screenTexture('tv'),
+      color: 0x101418, roughness: 0.18, metalness: 0.1, emissive: 0x000000, emissiveIntensity: 0, map: tvTexture(), emissiveMap: tvTexture(),
     });
     screenMat.userData.keepUV = true;
     screenMat.userData.noClass = true;   // liga/desliga em tempo de execução: precisa continuar sendo o mesmo material
@@ -618,6 +751,21 @@ const BUILDERS = {
     cyl(g, 0.02, 0.014, 0.1, mat(0x4cc9f0), 0.28, 0.73, 0.09, 8);
     cyl(g, 0.02, 0.014, 0.1, mat(0xef476f), 0.23, 0.73, 0.1, 8);
     cyl(g, 0.035, 0.03, 0.07, mat(0xf8f9fa), -0.22, 0.72, 0.09, 10);
+  },
+
+  target(g) {
+    // Alvo de tiro: estante com alvo em camadas (cone, anéis e pontos de impacto)
+    const w = wood(WOOD_D);
+    for (const sx of [-1, 1]) rbox(g, 0.05, 1.5, 0.05, w, sx * 0.35, 0.75, 0, 0.012);
+    rbox(g, 0.82, 0.05, 0.06, w, 0, 0.04, 0, 0.015);
+    rbox(g, 0.82, 1.0, 0.04, mat(0x3a3a3a, { roughness: 0.7 }), 0, 1.2, 0, 0.01);
+    // alvo em camadas
+    const cx = 0, cz = 0.045;
+    rbox(g, 0.56, 0.56, 0.02, mat(0xf4f4f4, { roughness: 0.9 }), cx, 1.35, cz, 0.01);
+    rbox(g, 0.42, 0.42, 0.022, mat(0x1f2937), cx, 1.35, cz + 0.002, 0.01);
+    rbox(g, 0.3, 0.3, 0.024, mat(0xf4f4f4), cx, 1.35, cz + 0.004, 0.01);
+    rbox(g, 0.18, 0.18, 0.026, mat(0x2563eb), cx, 1.35, cz + 0.006, 0.01);
+    rbox(g, 0.06, 0.06, 0.028, mat(0xf4f4f4), cx, 1.35, cz + 0.008, 0.01);
   },
 
   musicStool(g) {

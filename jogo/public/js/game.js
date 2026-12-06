@@ -12,7 +12,7 @@ import { BuildMode } from './build.js';
 import { Input } from './input.js';
 import { Action, ActionRunner, ACTIONS, SOCIAL, applySocial, isWorkTime, actionBlock, relIdOf } from './actions.js';
 import { audio } from './audio.js';
-import { applyNight, updateMovie } from './render/furniture.js';
+import { applyNight, updateMovie, updateTV, updateShowerWaters } from './render/furniture.js';
 import { Avatar } from './render/character.js';
 import { CATALOG } from '/shared/catalog.js';
 import { LOT_BY_ID, HOUSE_IDS, defaultHouseFurniture, W, H, PREVIEW_SPOT, findLotAt, ISLAND_BY_ID, LOTS } from '/shared/world.js';
@@ -383,6 +383,8 @@ export class Game {
     this.stage.setHour(this.clock.hour + this.clock.minute / 60);
     applyNight(this.stage.night);
     updateMovie(performance.now() / 1000);
+    updateTV(performance.now() / 1000);
+    updateShowerWaters(dt);
 
     if (this.started) {
       const st = this.state, p = this.player;

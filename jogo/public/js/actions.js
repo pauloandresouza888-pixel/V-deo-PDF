@@ -1,6 +1,7 @@
 // Ações do jogador: definições, fila e execução.
 
 import { GIFTS, jobOf, JOBS, isWorkTime, shiftActive, currentShift } from './state.js';
+import { setShowerWater } from './render/furniture.js';
 // isWorkTime vive em state.js (horário de expediente); reexportado para compatibilidade.
 export { isWorkTime };
 import { pick, clamp } from './util.js';
@@ -93,7 +94,7 @@ export const ACTIONS = {
   },
   shower: {
     label: 'Tomar banho', icon: '🚿', dur: 7, pose: 'shower',
-    begin: (g, a) => { g.audio.play('water'); g.fx.emoji(a.player.x, a.player.z, '🫧'); a.fxT = 0.4; },
+    begin: (g, a) => { g.audio.play('water'); g.fx.emoji(a.player.x, a.player.z, '🫧'); a.fxT = 0.4; setShowerWater(true); },
     // Gotas caindo e vapor enquanto o banho acontece
     tick: (g, a, dt) => {
       a.fxT -= dt;
@@ -103,15 +104,16 @@ export const ACTIONS = {
       if (Math.random() < 0.6) g.fx.emoji(p.x, p.z, '💧', { y: 2.0, dur: 0.7, rise: -1.6, dx, dz });
       else g.fx.emoji(p.x, p.z, '♨️', { y: 1.9, dur: 1.2, rise: 0.5, dx, dz });
     },
-    done: (g) => { g.state.needs.hygiene = 100; g.state.stats.showers++; g.ui.toast('Fresquinho!', '✨', 'good'); },
+    done: (g, a) => { g.state.needs.hygiene = 100; g.state.stats.showers++; g.ui.toast('Fresquinho!', '✨', 'good'); setShowerWater(false); a.player.setPose('towel'); },
   },
   bath: {
     label: 'Banho de banheira', icon: '🛁', dur: 10, pose: 'bathe',
     begin: (g, a) => { g.audio.play('water'); fx(g, a, '🫧'); a.fxT = 0.8; },
     tick: (g, a, dt) => { a.fxT -= dt; if (a.fxT <= 0) { a.fxT = 1.2; fx(g, a, '🫧'); } },
-    done: (g) => {
+    done: (g, a) => {
       g.state.needs.hygiene = 100; need(g, 'fun', 18); need(g, 'energy', 6);
       g.state.stats.showers++; g.ui.toast('Que relaxante!', '🛁', 'good');
+      a.player.setPose('towel');
     },
   },
   dressUp: {
@@ -239,6 +241,24 @@ export const ACTIONS = {
       g.ui.toast(`1h no ${j.name} (${shiftInfo.label}): +§${pay}`, j.icon);
       if (!st.jobPlace && !g.runner.queue.length) g.runner.addFirst(new Action(g, 'work', { kind: 'furniture', inst: a.inst }));
     },
+  },
+  shoot: {
+    label: 'Atirar', icon: '🎯', dur: 1.2, pose: 'shoot',
+    begin: (g, a) => { g.audio.play('pop'); a.fxT = 0; },
+    tick: (g, a, dt) => {
+      // muzzle flash no início do disparo
+      a.fxT -= dt;
+      if (a.fxT <= 0 && a.t < 0.25) {
+        a.fxT = 0.25;
+        const p = a.player;
+        const yaw = p.targetYaw || 0;
+        const fx = p.x + Math.sin(yaw) * 0.5, fz = p.z + Math.cos(yaw) * 0.5;
+        g.fx.emoji(fx, fz, '💥', { y: 1.3, dur: 0.25, rise: 0.1 });
+        g.fx.emoji(fx, fz, '💨', { y: 1.2, dur: 0.35, rise: 0.05 });
+        g.audio.play('pop');
+      }
+    },
+    done: (g) => { need(g, 'fun', 6); need(g, 'energy', -3); },
   },
   paint: {
     label: 'Pintar um quadro', icon: '🎨', dur: 12, pose: 'paint',

@@ -160,6 +160,12 @@ export const CATALOG = {
     slots: [{ x: 0.5, z: 1.5, yaw: NORTH, pose: 'paint' }],
     actions: ['paint'],
   },
+  target: {
+    name: 'Alvo de tiro', icon: '🎯', cat: 'escritorio', price: 300, w: 1, d: 1, build: true,
+    desc: 'Aponte e atire no alvo.',
+    slots: [{ x: 0.5, z: 1.6, yaw: NORTH, pose: 'shoot' }],
+    actions: ['shoot'],
+  },
 
   // ───────────── Lazer
   musicStool: {
