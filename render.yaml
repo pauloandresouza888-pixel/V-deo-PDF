@@ -1,0 +1,12 @@
+# Configuração de deploy do Bairro Vivo no Render (grátis, Node.js + WebSocket).
+# O app está na subpasta jogo/ — o Render monta e executa ele lá.
+services:
+  - type: web
+    name: bairro-vivo
+    runtime: node
+    rootDir: jogo
+    plan: free
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: '3000'
