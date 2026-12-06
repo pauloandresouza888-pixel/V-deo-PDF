@@ -41,6 +41,25 @@ window.__bvReport = (title, msg, detail) => {
   fatal(title, msg, detail);
 };
 
+// ───────────────────────── Captura de erros do dispositivo
+// Celulares (Safari/iOS) podem fechar a página silenciosamente por falta de memória da GPU
+// ou por erros JS não tratados. Capturamos ambos, reportamos ao servidor (POST /report) e
+// mostramos a tela de erro — assim o fechamento inesperado tem uma causa registrada.
+function reportDevice(title, msg, detail) {
+  try {
+    const payload = JSON.stringify({ title, msg: String(msg).slice(0, 300), detail: String(detail || '').slice(0, 1500), ua: navigator.userAgent, mem: (navigator.deviceMemory != null ? navigator.deviceMemory : null) });
+    fetch('/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true }).catch(() => {});
+  } catch { /* sem rede */ }
+  window.__bvReport(title, msg, detail);
+}
+window.addEventListener('error', (e) => {
+  reportDevice('Erro não tratado', (e && e.message) || 'erro de JS', (e && e.error && e.error.stack) || (e && e.filename));
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const r = e && e.reason;
+  reportDevice('Promessa rejeitada', (r && r.message) || 'promessa rejeitada', (r && r.stack) || '');
+});
+
 // ───────────────────────── Abertura: tela de carregamento com progresso
 const bootEl = $('boot'), bootBar = $('bootBar'), bootStatus = $('bootStatus');
 const setBoot = (p, text) => {

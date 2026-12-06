@@ -51,6 +51,7 @@ export class Game {
     this.clock = { gameTime: 10.5 * 60, day: 1, weekday: 0, hour: 10, minute: 30 };
     this.started = false;
     this.uid = null; this.lotId = null; this.player = null; this.preview = null; this.island = 'paraiso';
+    this.mobile = isMobile();
     this.socialLock = null; this.faint = null; this.hungerZero = 0;
     this.lastDay = 1; this.reminded = -1; this.shiftEnd = -1;
     this.pet = null; this.petWarn = -1;
@@ -75,11 +76,14 @@ export class Game {
       setAvatarDetail('low');
       setAvatarBudget(8);
       setNpcRange(80);
+      this.stage.applyQuality(Math.max(this.stage.q, 4)); // qualidade mínima: evita crash de renderização no celular
     } else {
       setAvatarDetail(this.stage.q <= 1 ? 'high' : this.stage.q <= 3 ? 'medium' : 'low');
     }
     await progress(0.3, 'Construindo as ilhas…');
-    this.world.build(Object.fromEntries(HOUSE_IDS.map((id) => [id, defaultHouseFurniture(id)])));
+    // Celular: monta só a ilha atual (o mundo completo tem milhões de triângulos e estoura a memória da GPU)
+    const lotFurniture = Object.fromEntries(HOUSE_IDS.map((id) => [id, defaultHouseFurniture(id)]));
+    this.world.build(lotFurniture, this.mobile ? this.island : null);
     this.stage.setLamps(this.world.lampSpots());
     await progress(0.62, 'Acordando os vizinhos…');
     for (const def of NPCS) this.actors.addNpc(def);
@@ -780,6 +784,7 @@ export class Game {
       p.setPose('idle');
       this.island = isl.id;
       this.world.clearLoot();
+      if (this.mobile) this.world.rebuildIsland(isl.id, this.world.lotFurniture);
       this.stage.rig.follow = p;
       this.ui.toast(`Balsa até ${isl.name}.`, '⛴️');
       this.fx.emoji(p.x, p.z, '⛴️');
@@ -808,7 +813,7 @@ export class Game {
       p.x = lot.door.x; p.z = lot.door.z;
       p.yaw = p.targetYaw = lot.face === 'S' ? 0 : Math.PI;
       p.setPose('idle');
-      if (other) { this.island = lot.island; this.world.clearLoot(); }
+      if (other) { this.island = lot.island; this.world.clearLoot(); if (this.mobile) this.world.rebuildIsland(lot.island, this.world.lotFurniture); }
       this.stage.rig.follow = p;
       st.stats.taxiRides++;
       this.ui.toast(`${other ? 'Táxi até outra ilha' : 'Táxi até ' + lot.name}: −§${fare}`, '🚕');

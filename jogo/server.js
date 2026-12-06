@@ -57,6 +57,17 @@ function resolvePath(url) {
 }
 
 const server = http.createServer((req, res) => {
+  // Relatório de erros do dispositivo (celulares que fecham sem aviso): o cliente POSTa
+  // erros não tratados aqui, e o servidor registra no console.
+  if (req.method === 'POST' && (req.url || '').startsWith('/report')) {
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 4000) req.destroy(); });
+    req.on('end', () => {
+      console.error('[relatório de dispositivo]', body.slice(0, 4000));
+      res.writeHead(204); res.end();
+    });
+    return;
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405); res.end(); return;
   }

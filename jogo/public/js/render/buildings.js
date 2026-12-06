@@ -164,7 +164,8 @@ function signTexture(text, accent) {
 }
 
 export class Buildings {
-  constructor(grid) {
+  constructor(grid, island = null) {
+    this.island = island;              // no celular: só a ilha atual é construída
     this.group = new THREE.Group();
     this.walls = [];
     this.windowMat = std({ color: 0xa9dcf5, roughness: 0.08, metalness: 0.35, emissive: 0xffd98a, emissiveIntensity: 0 });
@@ -191,6 +192,7 @@ export class Buildings {
     for (const lot of LOTS) {
       const s = lot.shell;
       if (!s || s.closed) continue;
+      if (this.island && lot.island !== this.island) continue;
       const w = s.x1 - s.x0 + 1, d = s.z1 - s.z0 + 1;
       const style = styleOf(lot);
       const wallC = C(style.wall), trimC = C(0xfdfbf7);
@@ -287,6 +289,7 @@ export class Buildings {
     for (const lot of LOTS) {
       const s = lot.shell;
       if (!s || s.closed) continue;
+      if (this.island && lot.island !== this.island) continue;
       const style = styleOf(lot);
       const rooms = s.rooms && s.rooms.length ? s.rooms : [{ x0: s.x0, z0: s.z0, x1: s.x1, z1: s.z1, floor: 'style' }];
       for (const r of rooms) {
@@ -344,6 +347,7 @@ export class Buildings {
       if (r.n === 4) lot = findLotAt(px + 0.5, pz + 0.5) || findLotAt(px - 0.5, pz - 0.5);
       else lot = findLotAt(px - NX[r.n] * 0.5, pz - NZ[r.n] * 0.5);
       if (!lot || !lot.shell || lot.shell.closed) continue;
+      if (this.island && lot.island !== this.island) continue;
       const color = styleOf(lot).wall;
       const vertical = r.o === 'V';
       const trim = new THREE.Color(lot.type === 'house' ? 0xffffff : 0xf4f6f8);
@@ -409,6 +413,7 @@ export class Buildings {
       if (d.n === 4) lot = findLotAt(px + 0.5, pz + 0.5) || findLotAt(px - 0.5, pz - 0.5);
       else lot = findLotAt(px - NX[d.n] * 0.5, pz - NZ[d.n] * 0.5);
       if (!lot || !lot.shell || lot.shell.closed || d.n === 4) continue;
+      if (this.island && lot.island !== this.island) continue;
       const g = new THREE.Group();
       g.position.set(px, 0, pz);
       g.rotation.y = d.o === 'H' ? 0 : Math.PI / 2;
@@ -446,6 +451,7 @@ export class Buildings {
   _signs() {
     for (const lot of LOTS) {
       if (!lot.sign) continue;
+      if (this.island && lot.island !== this.island) continue;
       const faceS = lot.face === 'S' || (!lot.face && lot.z < 45);
       const g = new THREE.Group();
       const x = lot.door.x + 2.6;
@@ -474,6 +480,7 @@ export class Buildings {
     const rnd = lcg(991);
     for (const lot of LOTS) {
       if (!lot.decor) continue;
+      if (this.island && lot.island !== this.island) continue;
       const s = lot.shell, f = lot.facade || {};
       const w = s.x1 - s.x0 + 1, d = s.z1 - s.z0 + 1;
       const g = new THREE.Group();

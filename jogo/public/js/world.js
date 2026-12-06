@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { CATALOG, itemCenter, worldSlots, footprint } from '/shared/catalog.js';
-import { buildGrid, publicFurniture, LOTS, LOT_BY_ID, heightAt } from '/shared/world.js';
+import { buildGrid, publicFurniture, LOTS, LOT_BY_ID, heightAt, islandAt } from '/shared/world.js';
 import { SEA_LEVEL } from './render/ground.js';
 import { PathFinder } from '/shared/path.js';
 import { uid } from './util.js';
@@ -53,6 +53,11 @@ export class FurnitureInstance {
 }
 
 const _p = new THREE.Vector3();
+/** Ilha de um item público (pela posição, para lotes sintéticos como 'litoral-ruas'). */
+function islandAtPublic(item) {
+  const d = islandAt(item.x, item.z);
+  return d ? d.id : null;
+}
 /** Altura da base do objeto: barcos flutuam no mar; o resto acompanha o relevo (a casa é plana). */
 function baseY(item, isPublic) {
   if (item.type === 'boat') return SEA_LEVEL + 0.1;
@@ -126,11 +131,17 @@ export class WorldView {
     return out;
   }
 
-  build(lotFurniture) {
-    this.buildings = new Buildings(buildGrid(null));
+  /**
+   * Monta o mundo. Com `islandId`, monta só a mobília e os prédios dessa ilha (perfil móvel:
+   * as outras ilhas não são construídas, economizando memória da GPU).
+   */
+  build(lotFurniture, islandId = null) {
+    this.island = islandId;
+    this.buildings = new Buildings(buildGrid(null), islandId);
     this.group.add(this.buildings.group);
     const pub = publicFurniture();
     LOTS.forEach((lot, i) => {
+      if (islandId && lot.island !== islandId) return;
       for (const f of pub) {
         if (f.lot === lot.id) this._add(f, lot.id, i, true);
       }
@@ -139,15 +150,35 @@ export class WorldView {
     const extra = new Set();
     for (const f of pub) {
       if (LOT_BY_ID[f.lot]) continue;
+      if (islandId && !islandAtPublic(f)) continue;
       this._add(f, f.lot, -1, true);
       extra.add(f.lot);
     }
     for (const lot of LOTS) {
+      if (islandId && lot.island !== islandId) continue;
       if (lot.type === 'house' && lotFurniture[lot.id]) this.setLotFurniture(lot.id, lotFurniture[lot.id], false);
     }
-    for (const lot of LOTS) this.refreshLot(lot.id);
+    for (const lot of LOTS) {
+      if (islandId && lot.island !== islandId) continue;
+      this.refreshLot(lot.id);
+    }
     for (const id of extra) this.refreshLot(id);
     this.rebuildGrid();
+  }
+
+  /** Reconstrói o mundo para outra ilha (troca de ilha no celular): descarta o que havia e rebuilda. */
+  rebuildIsland(islandId, lotFurniture) {
+    if (this.buildings) { this.group.remove(this.buildings.group); disposeGroup(this.buildings.group); }
+    this.buildings = null;
+    for (const inst of this.items) {
+      inst.dead = true;
+      this.group.remove(inst.group);
+      disposeGroup(inst.group);
+    }
+    this.items = [];
+    this.byLot = {};
+    this.lotMeshes = {};
+    this.build(lotFurniture || this.lotFurniture, islandId);
   }
 
   _add(item, lotId, lotIndex, isPublic) {
