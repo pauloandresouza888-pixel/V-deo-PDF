@@ -320,6 +320,7 @@ function showMenu() {
   let lostTimer = 0;
   game.stage.onLost = () => {
     clearTimeout(lostTimer);
+    reportDevice('A imagem do jogo caiu', 'A conexão gráfica do navegador foi interrompida (perda de contexto WebGL).', 'stage.lost');
     fatal('A imagem do jogo caiu', 'A conexão gráfica do navegador foi interrompida. Estamos tentando retomar…', '');
     lostTimer = setTimeout(() => {
       if (game.stage.lost) $('fatalMsg').textContent = 'Não foi possível retomar a imagem. Recarregue a página ou abra o jogo em modo leve.';
@@ -327,6 +328,15 @@ function showMenu() {
   };
   game.stage.onRestored = () => { clearTimeout(lostTimer); $('fatal').classList.add('hidden'); };
   game.onFatal = (e) => fatal('O jogo parou', 'Ocorreu um erro interno que se repete em todos os quadros. Recarregue a página para continuar.', e && e.message);
+
+  // Botões da tela de erro grave
+  $('btnReload').addEventListener('click', () => { location.reload(); });
+  $('btnSafe').addEventListener('click', () => {
+    // Reabre no modo mais leve possível (qualidade mínima + perfil móvel), para escapar da perda de contexto
+    const p = new URLSearchParams(location.search);
+    p.set('q', '5'); p.set('mobile', '1');
+    location.href = location.pathname + '?' + p.toString();
+  });
 
   // ── Etiqueta com o nome sobre o personagem (acompanha a câmera)
   function trackTag() {

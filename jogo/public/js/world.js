@@ -5,7 +5,7 @@ import { CATALOG, itemCenter, worldSlots, footprint } from '/shared/catalog.js';
 import { buildGrid, publicFurniture, LOTS, LOT_BY_ID, heightAt, islandAt } from '/shared/world.js';
 import { SEA_LEVEL } from './render/ground.js';
 import { PathFinder } from '/shared/path.js';
-import { uid } from './util.js';
+import { uid, isMobile } from './util.js';
 import { buildFurniture, buildOutline, buildLootBox, blanketColor } from './render/furniture.js';
 import { disposeGroup, mergeWorld } from './render/geo.js';
 import { buildGround } from './render/ground.js';
@@ -70,7 +70,7 @@ export class WorldView {
     this.stage = stage;
     this.group = new THREE.Group();
     stage.scene.add(this.group);
-    this.group.add(buildGround(stage));
+    this.group.add(buildGround(stage, isMobile()));
     this.lotFurniture = {};
     this.items = [];
     this.byLot = {};

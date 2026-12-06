@@ -56,17 +56,17 @@ function seabed(sd) {
   return [24, 92, 128];
 }
 
-function paintGround() {
+function paintGround(scale = S, maskScale = SM) {
   const cv = document.createElement('canvas');
-  cv.width = W * S; cv.height = H * S;
+  cv.width = W * scale; cv.height = H * scale;
   const c = cv.getContext('2d');
-  const MW = W * SM, MH = H * SM;
+  const MW = W * maskScale, MH = H * maskScale;
   let md = new Uint8Array(MW * MH * 4);
   const rnd = lcg(20240607);
   const R = (a, b) => a + rnd() * (b - a);
-  const cell = (x, z, w, h, color) => { c.fillStyle = color; c.fillRect(x * S, z * S, w * S, h * S); };
+  const cell = (x, z, w, h, color) => { c.fillStyle = color; c.fillRect(x * scale, z * scale, w * scale, h * scale); };
   const mcell = (x, z, w, h, ch) => {
-    for (let j = 0; j < h * SM; j++) for (let i = 0; i < w * SM; i++) md[((x * SM + i) + (z * SM + j) * MW) * 4 + ch] = 255;
+    for (let j = 0; j < h * maskScale; j++) for (let i = 0; i < w * maskScale; i++) md[((x * maskScale + i) + (z * maskScale + j) * MW) * 4 + ch] = 255;
   };
   const surf = (x, z) => (x < 0 || z < 0 || x >= W || z >= H ? -1 : SURFACES[x + z * W]);
   const isAsph = (x, z) => surf(x, z) === SURF.asphalt;
@@ -74,9 +74,9 @@ function paintGround() {
 
   // ── Base: uma cor por célula; o tom varia com ruído suave (sem mosaico) e as bordas são suavizadas
   const bv = document.createElement('canvas');
-  bv.width = W * S; bv.height = H * S;
+  bv.width = W * scale; bv.height = H * scale;
   const b = bv.getContext('2d');
-  const bcell = (x, z, color) => { b.fillStyle = color; b.fillRect(x * S, z * S, S, S); };
+  const bcell = (x, z, color) => { b.fillStyle = color; b.fillRect(x * scale, z * scale, scale, scale); };
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
     const i = x + z * W, s = SURFACES[i];
     if (s === SURF.water) { bcell(x, z, rgb(seabed(SD[i]), 0.97 + hash2(x, z) * 0.06)); continue; }
@@ -100,21 +100,21 @@ function paintGround() {
     const i = x + z * W;
     if (SURFACES[i] === SURF.sand && SD[i] < 1.6) {
       c.fillStyle = `rgba(120,96,50,${0.1 + (1.6 - SD[i]) * 0.07})`;
-      c.fillRect(x * S, z * S, S, S);
+      c.fillRect(x * scale, z * scale, scale, scale);
     }
   }
   for (let i = 0; i < 260000; i++) {
     const x = Math.floor(R(0, W)), z = Math.floor(R(0, H)), s = SURFACES[x + z * W];
-    if (s === SURF.sand) { c.fillStyle = rnd() < 0.5 ? 'rgba(255,250,225,0.5)' : 'rgba(150,120,70,0.22)'; c.fillRect(x * S + R(0, S - 2), z * S + R(0, S - 2), 2, 2); }
-    else if (s === SURF.grass) { c.fillStyle = ['#86cf74', '#73bd63', '#8ad47a', '#6fb85f'][Math.floor(rnd() * 4)]; c.fillRect(x * S + R(0, S - 2), z * S + R(0, S - 2), 2, 2); }
-    else if (s === SURF.asphalt) { c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.12)'; c.fillRect(x * S + R(0, S - 2), z * S + R(0, S - 2), 2, 2); }
+    if (s === SURF.sand) { c.fillStyle = rnd() < 0.5 ? 'rgba(255,250,225,0.5)' : 'rgba(150,120,70,0.22)'; c.fillRect(x * scale + R(0, scale - 2), z * scale + R(0, scale - 2), 2, 2); }
+    else if (s === SURF.grass) { c.fillStyle = ['#86cf74', '#73bd63', '#8ad47a', '#6fb85f'][Math.floor(rnd() * 4)]; c.fillRect(x * scale + R(0, scale - 2), z * scale + R(0, scale - 2), 2, 2); }
+    else if (s === SURF.asphalt) { c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.12)'; c.fillRect(x * scale + R(0, scale - 2), z * scale + R(0, scale - 2), 2, 2); }
   }
   // Manchas suaves na grama
   for (let i = 0; i < 2600; i++) {
     const x = Math.floor(R(0, W)), z = Math.floor(R(0, H));
     if (SURFACES[x + z * W] !== SURF.grass) continue;
     c.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,70,0,0.06)';
-    c.beginPath(); c.ellipse(x * S, z * S, R(10, 34), R(6, 20), R(0, 3), 0, 7); c.fill();
+    c.beginPath(); c.ellipse(x * scale, z * scale, R(10, 34), R(6, 20), R(0, 3), 0, 7); c.fill();
   }
 
   // ── Calçadas: juntas; asfalto: meio-fio
@@ -122,25 +122,25 @@ function paintGround() {
     const s = surf(x, z);
     if (s === SURF.sidewalk) {
       c.strokeStyle = 'rgba(90,80,60,0.22)'; c.lineWidth = 1;
-      c.strokeRect(x * S + 0.5, z * S + 0.5, S - 1, S - 1);
+      c.strokeRect(x * scale + 0.5, z * scale + 0.5, scale - 1, scale - 1);
     } else if (s === SURF.asphalt) {
       c.fillStyle = '#3d4148';
-      if (isWalk(x - 1, z)) c.fillRect(x * S, z * S, 2, S);
-      if (isWalk(x + 1, z)) c.fillRect((x + 1) * S - 2, z * S, 2, S);
-      if (isWalk(x, z - 1)) c.fillRect(x * S, z * S, S, 2);
-      if (isWalk(x, z + 1)) c.fillRect(x * S, (z + 1) * S - 2, S, 2);
+      if (isWalk(x - 1, z)) c.fillRect(x * scale, z * scale, 2, scale);
+      if (isWalk(x + 1, z)) c.fillRect((x + 1) * scale - 2, z * scale, 2, scale);
+      if (isWalk(x, z - 1)) c.fillRect(x * scale, z * scale, scale, 2);
+      if (isWalk(x, z + 1)) c.fillRect(x * scale, (z + 1) * scale - 2, scale, 2);
     } else if (s === SURF.plaza) {
       c.strokeStyle = 'rgba(110,95,70,0.16)'; c.lineWidth = 1;
-      c.strokeRect(x * S + 0.5, z * S + 0.5, S - 1, S - 1);
+      c.strokeRect(x * scale + 0.5, z * scale + 0.5, scale - 1, scale - 1);
     } else if (s === SURF.deck) {
       c.fillStyle = 'rgba(70,40,15,0.35)';
-      for (let k = 1; k < 4; k++) c.fillRect(x * S, z * S + k * (S / 4), S, 1);
+      for (let k = 1; k < 4; k++) c.fillRect(x * scale, z * scale + k * (S / 4), scale, 1);
     } else if (s === SURF.court) {
       c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 1.5;
-      if (surf(x - 1, z) !== SURF.court) { c.beginPath(); c.moveTo(x * S + 2, z * S); c.lineTo(x * S + 2, (z + 1) * S); c.stroke(); }
-      if (surf(x + 1, z) !== SURF.court) { c.beginPath(); c.moveTo((x + 1) * S - 2, z * S); c.lineTo((x + 1) * S - 2, (z + 1) * S); c.stroke(); }
-      if (surf(x, z - 1) !== SURF.court) { c.beginPath(); c.moveTo(x * S, z * S + 2); c.lineTo((x + 1) * S, z * S + 2); c.stroke(); }
-      if (surf(x, z + 1) !== SURF.court) { c.beginPath(); c.moveTo(x * S, (z + 1) * S - 2); c.lineTo((x + 1) * S, (z + 1) * S - 2); c.stroke(); }
+      if (surf(x - 1, z) !== SURF.court) { c.beginPath(); c.moveTo(x * scale + 2, z * scale); c.lineTo(x * scale + 2, (z + 1) * scale); c.stroke(); }
+      if (surf(x + 1, z) !== SURF.court) { c.beginPath(); c.moveTo((x + 1) * scale - 2, z * scale); c.lineTo((x + 1) * scale - 2, (z + 1) * scale); c.stroke(); }
+      if (surf(x, z - 1) !== SURF.court) { c.beginPath(); c.moveTo(x * scale, z * scale + 2); c.lineTo((x + 1) * scale, z * scale + 2); c.stroke(); }
+      if (surf(x, z + 1) !== SURF.court) { c.beginPath(); c.moveTo(x * scale, (z + 1) * scale - 2); c.lineTo((x + 1) * scale, (z + 1) * scale - 2); c.stroke(); }
     }
   }
 
@@ -153,12 +153,12 @@ function paintGround() {
     if (r.w > r.h) {
       for (let x = r.x; x < r.x + r.w; x++) {
         if (!isAsph(x, r.z + Math.floor(r.h / 2)) || verts.some((v) => x >= v.x && x < v.x + v.w && r.z < v.z + v.h && r.z + r.h > v.z)) continue;
-        c.beginPath(); c.moveTo(x * S, (r.z + r.h / 2) * S); c.lineTo((x + 1) * S, (r.z + r.h / 2) * S); c.stroke();
+        c.beginPath(); c.moveTo(x * scale, (r.z + r.h / 2) * scale); c.lineTo((x + 1) * scale, (r.z + r.h / 2) * scale); c.stroke();
       }
     } else {
       for (let z = r.z; z < r.z + r.h; z++) {
         if (!isAsph(r.x + Math.floor(r.w / 2), z) || horzs.some((h) => z >= h.z && z < h.z + h.h && r.x < h.x + h.w && r.x + r.w > h.x)) continue;
-        c.beginPath(); c.moveTo((r.x + r.w / 2) * S, z * S); c.lineTo((r.x + r.w / 2) * S, (z + 1) * S); c.stroke();
+        c.beginPath(); c.moveTo((r.x + r.w / 2) * scale, z * scale); c.lineTo((r.x + r.w / 2) * scale, (z + 1) * scale); c.stroke();
       }
     }
   }
@@ -166,8 +166,8 @@ function paintGround() {
   const zebra = (x, z, w, h, horizontal) => {
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (!isAsph(x + i, z + j)) return;
     c.fillStyle = '#f4f1e6';
-    if (horizontal) for (let i = 0; i < h * 2; i++) c.fillRect(x * S + 1, z * S + i * (S / 2) + 2, w * S - 2, S / 2 - 5);
-    else for (let i = 0; i < w * 2; i++) c.fillRect(x * S + i * (S / 2) + 2, z * S + 1, S / 2 - 5, h * S - 2);
+    if (horizontal) for (let i = 0; i < h * 2; i++) c.fillRect(x * scale + 1, z * scale + i * (S / 2) + 2, w * scale - 2, scale / 2 - 5);
+    else for (let i = 0; i < w * 2; i++) c.fillRect(x * scale + i * (S / 2) + 2, z * scale + 1, scale / 2 - 5, h * scale - 2);
   };
   for (const v of verts) for (const h of horzs) {
     if (v.island !== h.island || v.x >= h.x + h.w || h.x >= v.x + v.w || v.z >= h.z + h.h || h.z >= v.z + v.h) continue;
@@ -179,14 +179,14 @@ function paintGround() {
   for (const r of ROADS) {
     if (r.kind !== 'promenade') continue;
     c.save();
-    c.beginPath(); c.rect(r.x * S, r.z * S, r.w * S, r.h * S); c.clip();
-    c.fillStyle = '#ece7db'; c.fillRect(r.x * S, r.z * S, r.w * S, r.h * S);
+    c.beginPath(); c.rect(r.x * scale, r.z * scale, r.w * scale, r.h * scale); c.clip();
+    c.fillStyle = '#ece7db'; c.fillRect(r.x * scale, r.z * scale, r.w * scale, r.h * scale);
     c.strokeStyle = '#b3ab9b'; c.lineWidth = 4;
-    for (let k = -1; k < r.h * S / 16 + 1; k++) {
+    for (let k = -1; k < r.h * scale / 16 + 1; k++) {
       c.beginPath();
-      for (let px = 0; px <= r.w * S; px += 4) {
-        const y = r.z * S + k * 16 + 8 + Math.sin((r.x * S + px) * 0.075) * 5;
-        if (px) c.lineTo(r.x * S + px, y); else c.moveTo(r.x * S + px, y);
+      for (let px = 0; px <= r.w * scale; px += 4) {
+        const y = r.z * scale + k * 16 + 8 + Math.sin((r.x * scale + px) * 0.075) * 5;
+        if (px) c.lineTo(r.x * scale + px, y); else c.moveTo(r.x * scale + px, y);
       }
       c.stroke();
     }
@@ -205,19 +205,19 @@ function paintGround() {
         mcell(dx, pz, 1, 1, sandy ? CH_SAND : CH_PAVE);
         for (let j = 0; j < 2; j++) {
           c.fillStyle = sandy ? (j % 2 ? '#c79b68' : '#b38350') : (j % 2 ? '#e3d7bd' : '#d8caa9');
-          c.fillRect(dx * S + (sandy ? 0 : 2), pz * S + j * (S / 2) + (sandy ? 0 : 1), S - (sandy ? 0 : 4), S / 2 - (sandy ? 1 : 2));
+          c.fillRect(dx * scale + (sandy ? 0 : 2), pz * scale + j * (S / 2) + (sandy ? 0 : 1), scale - (sandy ? 0 : 4), scale / 2 - (sandy ? 1 : 2));
         }
       }
       if (!sandy) {
         // Canteiro na frente da casa
-        const bz = lot.face === 'S' ? (s.z1 + 1) * S : s.z0 * S - 6;
+        const bz = lot.face === 'S' ? (s.z1 + 1) * scale : s.z0 * scale - 6;
         c.fillStyle = '#6b4a34';
-        c.fillRect(s.x0 * S, bz, (s.x1 - s.x0 + 1) * S, 6);
+        c.fillRect(s.x0 * scale, bz, (s.x1 - s.x0 + 1) * scale, 6);
         for (let i = 0; i < 70; i++) {
           c.fillStyle = '#' + FLOWERS[Math.floor(rnd() * FLOWERS.length)].toString(16).padStart(6, '0');
-          c.fillRect(R(s.x0 * S, (s.x1 + 1) * S), bz + R(1, 4), 2, 2);
+          c.fillRect(R(s.x0 * scale, (s.x1 + 1) * scale), bz + R(1, 4), 2, 2);
         }
-        for (let i = 0; i < 40; i++) { c.fillStyle = '#4fae5a'; c.fillRect(R(s.x0 * S, (s.x1 + 1) * S), bz + R(1, 4), 2, 2); }
+        for (let i = 0; i < 40; i++) { c.fillStyle = '#4fae5a'; c.fillRect(R(s.x0 * scale, (s.x1 + 1) * scale), bz + R(1, 4), 2, 2); }
       }
       // Flores espalhadas pelo jardim (poucas e pequenas)
       for (let i = 0; i < 16; i++) {
@@ -225,7 +225,7 @@ function paintGround() {
         const inside = fx > s.x0 && fx < s.x1 + 1 && fz > s.z0 && fz < s.z1 + 1;
         if (inside || SURFACES[Math.floor(fx) + Math.floor(fz) * W] === SURF.plaza) continue;
         c.fillStyle = '#' + FLOWERS[Math.floor(rnd() * FLOWERS.length)].toString(16).padStart(6, '0');
-        c.fillRect(fx * S, fz * S, 2, 2); c.fillRect(fx * S + 2, fz * S + 2, 1, 1);
+        c.fillRect(fx * scale, fz * scale, 2, 2); c.fillRect(fx * scale + 2, fz * scale + 2, 1, 1);
       }
     } else if (lot.type === 'park') {
       const n = Math.round((lot.w * lot.h) / 16);
@@ -233,7 +233,7 @@ function paintGround() {
         const fx = x + R(0.3, w - 0.3), fz = z + R(0.3, h - 0.3);
         if (SURFACES[Math.floor(fx) + Math.floor(fz) * W] !== SURF.grass) continue;
         c.fillStyle = '#' + FLOWERS[Math.floor(rnd() * FLOWERS.length)].toString(16).padStart(6, '0');
-        c.fillRect(fx * S, fz * S, 2, 2); c.fillRect(fx * S + 2, fz * S + 2, 1, 1);
+        c.fillRect(fx * scale, fz * scale, 2, 2); c.fillRect(fx * scale + 2, fz * scale + 2, 1, 1);
       }
     } else if (lot.shell && lot.shell.doors.length && !lot.decor) {
       // Faixa de boas-vindas na frente da porta
@@ -307,9 +307,10 @@ function terrainGeometry() {
   return geo;
 }
 
-export function buildGround(stage) {
+export function buildGround(stage, mobile = false) {
   const group = new THREE.Group();
-  const { cv, mask } = paintGround();
+  // Celular: textura do chão menor — o canvas em resolução completa consome ~45 MB de memória da GPU
+  const { cv, mask } = paintGround(mobile ? 4 : S, SM);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(8, stage.renderer.capabilities.getMaxAnisotropy());
