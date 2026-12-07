@@ -1,0 +1,38 @@
+{
+  "piloto": 1,
+  "titulo": "Nino & Cida",
+  "duracao": 32.92,
+  "fps": 24,
+  "resolucao_web": "720x1280",
+  "fonte": "1080x1920",
+  "planos": [
+    "geral 0-3.7",
+    "dois 3.7-10.6",
+    "close Cida 10.6-21.1",
+    "close Nino 21.1-27.6",
+    "reação Cida 27.6-29.2",
+    "geral 29.2-fim"
+  ],
+  "falas": [
+    {
+      "quem": "narração",
+      "arquivo": "nar1.mp3"
+    },
+    {
+      "quem": "Nino",
+      "arquivo": "nino1.mp3"
+    },
+    {
+      "quem": "Dona Cida",
+      "arquivo": "cida1.mp3"
+    },
+    {
+      "quem": "Nino",
+      "arquivo": "nino2.mp3"
+    },
+    {
+      "quem": "narração",
+      "arquivo": "nar2.mp3"
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nino & Cida — piloto</title>
+<style>
+  :root{--bg:#0b0908;--ink:#f6efe6;--dim:#9c9188;--amber:#e8a34a;--red:#d95a3c}
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:radial-gradient(ellipse 80% 50% at 50% -10%,#2a1a10,#0b0908 60%) no-repeat,#0b0908;
+       color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;
+       min-height:100vh;display:flex;align-items:center;justify-content:center;padding:26px 18px 60px}
+  .wrap{width:100%;max-width:1100px;display:grid;grid-template-columns:minmax(0,420px) 1fr;gap:44px;align-items:center}
+  @media(max-width:880px){.wrap{grid-template-columns:1fr;gap:26px;max-width:460px}}
+  .frame{position:relative;border-radius:26px;overflow:hidden;background:#000;
+         box-shadow:0 40px 90px -35px #000,0 0 0 1px rgba(255,255,255,.09);}
+  video{width:100%;display:block;aspect-ratio:9/16;background:#000}
+  .live{position:absolute;top:12px;left:12px;font-size:.58rem;letter-spacing:.16em;font-weight:800;
+        background:rgba(0,0,0,.55);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.18);
+        padding:5px 9px;border-radius:7px;z-index:2}
+  .tag{font-size:.64rem;letter-spacing:.26em;text-transform:uppercase;color:var(--amber);font-weight:800}
+  h1{font-size:clamp(2.1rem,6vw,3.2rem);line-height:.95;letter-spacing:-.04em;font-weight:900;margin:12px 0 14px}
+  h1 em{font-style:normal;color:var(--amber)}
+  p.log{color:#cfc4b8;font-size:.98rem;line-height:1.6;max-width:44ch}
+  .meta{display:flex;gap:7px;flex-wrap:wrap;margin:18px 0 22px}
+  .chip{font-size:.64rem;font-weight:700;padding:6px 10px;border-radius:20px;
+        border:1px solid rgba(255,255,255,.12);color:#c9bdb1;background:rgba(255,255,255,.03)}
+  .row{display:flex;gap:9px;flex-wrap:wrap}
+  button{font:inherit;font-size:.8rem;font-weight:800;padding:12px 16px;border-radius:12px;cursor:pointer;
+         border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:#fff;transition:.16s}
+  button:hover{background:rgba(255,255,255,.13)}
+  button.main{background:linear-gradient(135deg,#e8a34a,#d95a3c);border:0;color:#1a1008}
+  .note{margin-top:26px;border-left:3px solid var(--red);background:rgba(217,90,60,.08);
+        border-radius:0 12px 12px 0;padding:14px 16px;font-size:.82rem;line-height:1.6;color:#f0d6cc}
+  .note b{color:#fff}
+  .cast{display:flex;gap:14px;margin-top:24px;flex-wrap:wrap}
+  .cast div{display:flex;align-items:center;gap:10px;font-size:.78rem;color:#bdb1a5}
+  .cast img{width:44px;height:44px;border-radius:50%;object-fit:cover;border:1px solid rgba(255,255,255,.16)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="frame">
+    <div class="live">● PILOTO · 33s</div>
+    <video src="out/piloto-web.mp4" poster="out/poster.jpg" controls playsinline preload="metadata"></video>
+  </div>
+  <div>
+    <div class="tag">Animação de marionete · piloto 01</div>
+    <h1>Nino &amp; <em>Cida</em></h1>
+    <p class="log">Todo domingo, 9h47, a mesma cozinha e a mesma discussão: o pão de queijo não cresceu. Só que, desta vez, o Nino resolveu responder.</p>
+    <div class="meta">
+      <span class="chip">1080×1920 → 720×1280</span>
+      <span class="chip">24 fps</span>
+      <span class="chip">33 s</span>
+      <span class="chip">PT-BR</span>
+      <span class="chip">Ficção · livre</span>
+    </div>
+    <div class="row">
+      <button class="main" onclick="document.querySelector('video').requestFullscreen()">▶ Tela cheia</button>
+      <button onclick="document.querySelector('video').currentTime=0;document.querySelector('video').play()">↺ Do começo</button>
+    </div>
+    <div class="cast">
+      <div><img src="assets/nino-base.jpg" alt="">Nino · pão de queijo</div>
+      <div><img src="assets/cida-base.jpg" alt="">Dona Cida · cafeteira</div>
+    </div>
+    <div class="note">
+      <b>Como foi feito:</b> arte dos personagens gerada por IA, falas em voz sintética, e a animação — boca abrindo no ritmo exato do áudio, piscada, respiração, câmera e legendas — renderizada quadro a quadro aqui. É animação de marionete: viva, mas sem o movimento 3D fluido de um Sora/Veo.
+    </div>
+  </div>
+</div>
+</body>
+</html>
