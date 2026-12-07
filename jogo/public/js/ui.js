@@ -1,6 +1,6 @@
 // Interface: HUD, menus de interação, painéis, bate-papo, avisos e modais.
 
-import { NEEDS, SKILLS, CAREER, GIFTS, GOALS, JOBS, PlayerState, BIKE, PET_KINDS, taxiFare, shiftActive, currentShift, ASPIRATIONS, EMOTIONS, EMOTION_BY_ID, PERK_BONUS, REP_LEVELS, repLevelOf, MEMORY_KINDS, MAX_MEMORIES } from './state.js';
+import { NEEDS, SKILLS, CAREER, GIFTS, GOALS, JOBS, PlayerState, BIKE, PET_KINDS, taxiFare, shiftActive, currentShift, ASPIRATIONS, EMOTIONS, EMOTION_BY_ID, PERK_BONUS, REP_LEVELS, repLevelOf, MEMORY_KINDS, MAX_MEMORIES, SKILL_MASTERY, HOLIDAYS } from './state.js';
 import { CATALOG, CATEGORIES } from '/shared/catalog.js';
 import { LOT_BY_ID, LOTS, W, H, ISLANDS, ISLAND_BY_ID, SURFACES, SURF } from '/shared/world.js';
 import { WEATHERS, weatherAt, weatherChangesIn } from '/shared/weather.js';
@@ -570,6 +570,7 @@ const PANELS = {
       if (tab === 'perfil') {
         const s = st.stats;
         const em = EMOTION_BY_ID[st.emotion] || EMOTION_BY_ID.calm;
+        const hol = st.todaysHoliday();
         return `<h3>${esc(st.name)}</h3>
           <div class="row"><span class="ico">${st.moodEmoji}</span><div class="grow"><b>${st.moodLabel}</b><small>Humor atual</small></div></div>
           <div class="row"><span class="ico">${em.icon}</span><div class="grow"><b>${em.name}</b><small>Emoção atual</small></div></div>
@@ -586,6 +587,9 @@ const PANELS = {
           <div class="row"><span class="ico">🖼️</span><div class="grow"><b>${s.paintings}</b><small>pinturas vendidas</small></div></div>
           <div class="row"><span class="ico">💪</span><div class="grow"><b>${s.workouts}</b><small>treinos</small></div></div>
           <div class="row"><span class="ico">🎁</span><div class="grow"><b>${s.gifts}</b><small>presentes dados</small></div></div>
+          <div class="row"><span class="ico">💕</span><div class="grow"><b>${s.dates}</b><small>encontros</small></div></div>
+          <h3>Calendário</h3>
+          <div class="row"><span class="ico">${hol ? hol.icon : '📅'}</span><div class="grow"><b>${hol ? hol.name : 'Dia comum'}</b><small>${hol ? esc(hol.desc) : 'Nenhum feriado hoje.'}</small></div></div>
           <h3>Memórias</h3>
           ${st.memories.length
             ? `<div class="memlist">${st.memories.slice(-6).reverse().map((m) => `<div class="mem"><span class="ic">${m.icon}</span><span>${esc(m.text)}</span></div>`).join('')}</div>`
@@ -595,8 +599,12 @@ const PANELS = {
       if (tab === 'habilidades') {
         return '<h3>Habilidades</h3>' + SKILLS.map((sk) => {
           const lv = st.skillLevel(sk.id);
-          return `<div class="row"><span class="ico">${sk.icon}</span><div class="grow"><b>${sk.name}</b> <span class="pill">Nível ${lv}</span><small>${sk.desc}</small>${meter(st.skillProgress(sk.id) * 100)}</div></div>`;
-        }).join('') + '<p style="margin-top:12px">As habilidades sobem praticando: cozinhando, conversando, trabalhando, malhando e pintando.</p>';
+          const m = SKILL_MASTERY[sk.id] || {};
+          const mastery = [];
+          for (const [lvl, def] of Object.entries(m)) if (Number(lvl) <= lv) mastery.push(def.label);
+          return `<div class="row"><span class="ico">${sk.icon}</span><div class="grow"><b>${sk.name}</b> <span class="pill">Nível ${lv}</span><small>${sk.desc}</small>${meter(st.skillProgress(sk.id) * 100)}</div></div>`
+            + (mastery.length ? `<div class="mastery">🏅 ${mastery.join(' · ')}</div>` : '');
+        }).join('') + '<p style="margin-top:12px">As habilidades sobem praticando: cozinhando, conversando, trabalhando, malhando e pintando. Aos níveis 5, 8 e 10 cada habilidade concede um bônus (mastery).</p>';
       }
       if (tab === 'carreira') {
         const lv = st.job.level, next = CAREER[lv + 1];

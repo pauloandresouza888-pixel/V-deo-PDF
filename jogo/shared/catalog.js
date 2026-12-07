@@ -72,7 +72,7 @@ export const CATALOG = {
       { x: 0.3, z: 1.0, yaw: EAST, pose: 'sit' },
       { x: 1.7, z: 1.0, yaw: WEST, pose: 'sit' },
     ],
-    actions: ['eat', 'sit'],
+    actions: ['eat', 'sit', 'dateDine'],
     seats: true,
   },
 
@@ -264,7 +264,7 @@ export const CATALOG = {
   cafeCounter: {
     name: 'Balcão', icon: '☕', cat: 'publico', price: 0, w: 2, d: 1, build: false,
     slots: [{ x: 1.0, z: 1.5, yaw: NORTH, pose: 'use' }],
-    actions: ['coffee', 'cake'],
+    actions: ['coffee', 'cake', 'dateCoffee'],
   },
   coffeeMachine: {
     name: 'Cafeteira', icon: '☕', cat: 'publico', price: 0, w: 1, d: 1, build: false,
@@ -315,7 +315,7 @@ export const CATALOG = {
   theaterSeat: {
     name: 'Poltrona de cinema', icon: '🎬', cat: 'publico', price: 0, w: 1, d: 1, build: false,
     slots: [{ x: 0.5, z: 0.5, yaw: SOUTH, pose: 'movie' }],
-    actions: ['watchMovie'],
+    actions: ['watchMovie', 'dateMovie'],
   },
   cinemaScreen: {
     name: 'Tela de cinema', icon: '🎞️', cat: 'publico', price: 0, w: 4, d: 1, build: false,

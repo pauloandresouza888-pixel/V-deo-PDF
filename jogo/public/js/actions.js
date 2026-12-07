@@ -1,6 +1,6 @@
 // Ações do jogador: definições, fila e execução.
 
-import { GIFTS, jobOf, JOBS, isWorkTime, shiftActive, currentShift, PERK_BONUS } from './state.js';
+import { GIFTS, jobOf, JOBS, isWorkTime, shiftActive, currentShift, PERK_BONUS, masteryAll } from './state.js';
 import { setShowerWater } from './render/furniture.js';
 // isWorkTime vive em state.js (horário de expediente); reexportado para compatibilidade.
 export { isWorkTime };
@@ -32,6 +32,20 @@ const xp = (g, id, v) => g.state.addSkill(id, v);
 const fx = (g, a, emoji) => g.fx.emoji(a.player.x, a.player.z, emoji);
 const gain = (g, n) => { g.fx.text(g.player.x, g.player.z, (n > 0 ? '+' : '−') + '§' + Math.abs(Math.round(n)), n > 0 ? 'money' : 'bad'); };
 
+/** Encontra o parceiro romântico do jogador por perto (status dating/married, actor visível). */
+function partnerNear(g) {
+  const st = g.state, p = g.player;
+  for (const [id, r] of Object.entries(st.rels)) {
+    if (r.status !== 'dating' && r.status !== 'married') continue;
+    const uid = id.slice(2);
+    let a = null;
+    if (id.startsWith('npc:')) a = g.actors.getNpc(uid);
+    else a = g.actors.getPlayer(uid);
+    if (a && a.visible !== false && !a.gone && Math.hypot(a.x - p.x, a.z - p.z) < 30) return { a, r };
+  }
+  return null;
+}
+
 /** Definições das ações em objetos. */
 export const ACTIONS = {
   walk: { label: 'Ir até aqui', icon: '👣', dur: 0 },
@@ -58,7 +72,8 @@ export const ACTIONS = {
     begin: (g, a) => { g.audio.play('eat'); fx(g, a, '🍳'); fx(g, a, '♨️'); },
     done: (g, a) => {
       const st = g.state;
-      xp(g, 'cooking', 9);
+      const m = masteryAll(st);
+      xp(g, 'cooking', Math.round(9 * (1 + (m.cookXp || 0))));
       // Com mesa por perto, a refeição fica pronta e o personagem vai sentar para comer.
       const table = g.world.inLot(a.inst.lot).find((i) => !i.dead && i.type === 'diningTable' && (i.item.acts || i.def.actions || []).includes('eat'));
       if (table && !st.mealReady) {
@@ -66,7 +81,7 @@ export const ACTIONS = {
         g.ui.toast('Refeição pronta! Sente-se à mesa para comer.', '🍽️');
         g.runner.addFirst(new Action(g, 'eat', { kind: 'furniture', inst: table }));
       } else {
-        need(g, 'hunger', 70 + 3 * st.skillLevel('cooking')); need(g, 'fun', 6);
+        need(g, 'hunger', 70 + 3 * st.skillLevel('cooking') + (m.mealHunger || 0) * 60); need(g, 'fun', 6);
         st.stats.meals++; g.ui.toast('Você comeu direto da panela.', '🍲', 'good');
       }
     },
@@ -76,16 +91,16 @@ export const ACTIONS = {
     can: (g) => (g.state.mealReady ? null : 'Cozinhe uma refeição no fogão antes'),
     begin: (g, a) => { g.audio.play('eat'); g.fx.emoji(a.inst.cx, a.inst.cz, '🍽️', { y: 1.0, dur: 4, rise: 0.05 }); },
     done: (g) => {
-      const st = g.state;
+      const st = g.state, m = masteryAll(st);
       st.mealReady = false;
-      need(g, 'hunger', 75 + 3 * st.skillLevel('cooking')); need(g, 'fun', 8);
+      need(g, 'hunger', (75 + 3 * st.skillLevel('cooking')) * (1 + (m.mealHunger || 0))); need(g, 'fun', 8);
       st.stats.meals++; g.ui.toast('Refeição deliciosa!', '🍽️', 'good');
     },
   },
   meal: {
     label: 'Almoçar', icon: '🍝', dur: 9, cost: 22, pose: 'eatSit',
     begin: (g, a) => { g.audio.play('buy'); g.audio.play('eat'); g.fx.emoji(a.inst.cx, a.inst.cz, '🍝', { y: 1.0, dur: 4, rise: 0.05 }); },
-    done: (g) => { need(g, 'hunger', 90); need(g, 'fun', 22); g.state.stats.meals++; g.ui.toast('Prato do dia: uma delícia!', '🍝', 'good'); },
+    done: (g) => { const m = masteryAll(g.state); need(g, 'hunger', 90 * (1 + (m.mealHunger || 0))); need(g, 'fun', 22); g.state.stats.meals++; g.ui.toast('Prato do dia: uma delícia!', '🍝', 'good'); },
   },
   useToilet: {
     label: 'Usar o vaso', icon: '🚽', dur: 4, pose: 'toilet',
@@ -130,7 +145,8 @@ export const ACTIONS = {
     label: 'Estudar', icon: '✏️', dur: 12, pose: 'study',
     begin: (g, a) => { g.audio.play('pop'); fx(g, a, '📚'); },
     done: (g) => {
-      xp(g, 'logic', 10); need(g, 'fun', -4); need(g, 'energy', -3);
+      const m = masteryAll(g.state);
+      xp(g, 'logic', Math.round(10 * (1 + (m.studyXp || 0)))); need(g, 'fun', -4); need(g, 'energy', -3);
       g.state.stats.studies++; g.ui.toast('Você estudou bastante!', '🎓', 'good');
     },
   },
@@ -193,9 +209,10 @@ export const ACTIONS = {
   workHome: {
     label: 'Trabalhar em casa', icon: '💼', dur: 30, pose: 'work',
     done: (g) => {
-      const st = g.state, perf = 0.5 + 0.5 * st.mood + 0.03 * st.skillLevel('logic');
-      const pay = Math.round(st.wage * 0.5 * perf);
-      st.addMoney(pay); st.addJobXp(6 * perf); xp(g, 'logic', 5); st.stats.workHours += 1;
+      const st = g.state, m = masteryAll(st);
+      const perf = 0.5 + 0.5 * st.mood + 0.03 * st.skillLevel('logic');
+      const pay = Math.round(st.wage * 0.5 * perf * (1 + (m.wage || 0)) * st.repMult);
+      st.addMoney(pay); st.addJobXp(6 * perf * (1 + (m.jobXp || 0))); xp(g, 'logic', 5); st.stats.workHours += 1;
       gain(g, pay); g.audio.play('coin'); g.ui.toast(`1 hora de trabalho em casa: +§${pay}`, '💼');
     },
   },
@@ -232,9 +249,10 @@ export const ACTIONS = {
       const active = st.jobPlace === placeId ? st.jobShift : currentShift(g.clock);
       const shiftInfo = j.shifts[active];
       const perks = PERK_BONUS(st);
-      const perf = (0.5 + 0.5 * st.mood + 0.03 * st.skillLevel(j.skill)) * (1 + 0.05 * (perks.work || 0));
+      const m = masteryAll(st);
+      const perf = (0.5 + 0.5 * st.mood + 0.03 * st.skillLevel(j.skill)) * (1 + 0.05 * (perks.work || 0)) * (1 + (m.wage || 0));
       const pay = Math.round(st.jobWage() * perf * st.repMult);
-      st.addMoney(pay); st.addJobXp(13 * perf); xp(g, j.skill, 5);
+      st.addMoney(pay); st.addJobXp(13 * perf * (1 + (m.jobXp || 0))); xp(g, j.skill, 5);
       st.addWorkHours(1, g.clock);
       st.earnings.total += pay; st.earnings.today += pay;
       // reputação cresce com trabalho bem feito; noite esgota mais
@@ -267,9 +285,11 @@ export const ACTIONS = {
     label: 'Pintar um quadro', icon: '🎨', dur: 12, pose: 'paint',
     begin: (g, a) => fx(g, a, '🖌️'),
     done: (g, a) => {
-      const st = g.state, bonus = (a.inst && a.inst.item.bonus) || 1;
-      const pay = Math.round((8 + 6 * st.skillLevel('creativity') + Math.floor(Math.random() * 7)) * bonus);
-      st.addMoney(pay); need(g, 'fun', 25); xp(g, 'creativity', 11); st.stats.paintings++;
+      const st = g.state, m = masteryAll(st);
+      const hol = st.todaysHoliday();
+      const bonus = (a.inst && a.inst.item.bonus) || 1;
+      const pay = Math.round((8 + 6 * st.skillLevel('creativity') + Math.floor(Math.random() * 7)) * bonus * (1 + (m.paintPay || 0) + (hol && hol.mod.art ? hol.mod.art : 0)));
+      st.addMoney(pay); need(g, 'fun', 25); xp(g, 'creativity', Math.round(11 * (1 + (m.paintXp || 0)))); st.stats.paintings++;
       gain(g, pay); g.audio.play('coin'); g.ui.toast(`Você vendeu a pintura por §${pay}!`, '🖼️', 'gold');
     },
   },
@@ -282,8 +302,10 @@ export const ACTIONS = {
     label: 'Malhar', icon: '🏋️', dur: 12, pose: 'lift',
     begin: (g, a) => { g.audio.play('pop'); },
     done: (g) => {
-      need(g, 'fun', 9); need(g, 'hygiene', -18); need(g, 'energy', -9); need(g, 'hunger', -7);
-      xp(g, 'fitness', 11); g.state.stats.workouts++; g.ui.toast('Treino concluído!', '💪', 'good');
+      const m = masteryAll(g.state);
+      const drain = 1 + (m.workoutDrain || 0);          // mastery reduz o desgaste
+      need(g, 'fun', 9 * (1 + (m.workoutFun || 0))); need(g, 'hygiene', -18); need(g, 'energy', -9 * drain); need(g, 'hunger', -7);
+      xp(g, 'fitness', Math.round(11 * (1 + (m.workoutXp || 0)))); g.state.stats.workouts++; g.ui.toast('Treino concluído!', '💪', 'good');
     },
   },
   chess: {
@@ -450,6 +472,62 @@ export const ACTIONS = {
     },
     done: (g) => { need(g, 'fun', 24); need(g, 'energy', -5); },
   },
+
+  // ───────────────────────── Encontros românticos
+  // Requerem um parceiro (namorando/casado) por perto e um local apropriado.
+  dateDine: {
+    label: 'Sair para jantar', icon: '🍽️', dur: 14, pose: 'eatSit',
+    can: (g) => (partnerNear(g) ? null : 'Você precisa de um parceiro por perto'),
+    begin: (g, a) => { g.audio.play('buy'); fx(g, a, '💑'); const p = partnerNear(g); if (p) g.labels.say(p.a, pick(['Que noite especial!', 'Adoro jantar com você.', 'Cada momento com você é bom.']), 'npc'); },
+    done: (g, a) => {
+      const st = g.state, p = partnerNear(g);
+      const m = masteryAll(st);
+      st.addRel(relIdOf(p.a), p.a.name, { friend: 6, romance: 16 * (1 + (m.romance || 0)) }, !!p.a.isNpc);
+      need(g, 'fun', 30); need(g, 'social', 22); need(g, 'hunger', 40);
+      st.addRep(0.6); st.stats.dates++; st.remember('Jantar romântico com ' + p.a.name, 'social');
+      g.audio.play('success'); g.ui.toast('Jantar inesquecível! 💑', '🍽️', 'gold');
+      g.fx.hearts(g.player.x, g.player.z, 6);
+    },
+  },
+  dateMovie: {
+    label: 'Assistir filme juntos', icon: '🎬', dur: 18, pose: 'sit',
+    can: (g) => (partnerNear(g) ? null : 'Você precisa de um parceiro por perto'),
+    begin: (g, a) => { g.audio.play('buy'); fx(g, a, '🎬'); },
+    done: (g, a) => {
+      const st = g.state, p = partnerNear(g);
+      st.addRel(relIdOf(p.a), p.a.name, { friend: 5, romance: 12 }, !!p.a.isNpc);
+      need(g, 'fun', 36); need(g, 'social', 16);
+      st.stats.movies++; st.stats.dates++; st.addRep(0.4);
+      st.remember('Filme com ' + p.a.name, 'social');
+      g.ui.toast('Filme a dois: dosagem de romance! 🎬', '🍿', 'gold');
+    },
+  },
+  dateCoffee: {
+    label: 'Café a dois', icon: '☕', dur: 10, pose: 'sit',
+    can: (g) => (partnerNear(g) ? null : 'Você precisa de um parceiro por perto'),
+    begin: (g, a) => { g.audio.play('buy'); fx(g, a, '☕'); },
+    done: (g, a) => {
+      const st = g.state, p = partnerNear(g);
+      st.addRel(relIdOf(p.a), p.a.name, { friend: 5, romance: 8 }, !!p.a.isNpc);
+      need(g, 'fun', 16); need(g, 'social', 18); need(g, 'energy', 10);
+      st.stats.dates++; st.addRep(0.3);
+      st.remember('Café com ' + p.a.name, 'social');
+      g.ui.toast('Café tranquilo a dois ☕', '☕', 'good');
+    },
+  },
+  dateWalk: {
+    label: 'Passear a dois', icon: '🚶', dur: 12, pose: 'walk', free: true,
+    can: (g) => (partnerNear(g) ? null : 'Você precisa de um parceiro por perto'),
+    begin: (g, a) => { fx(g, a, '💕'); },
+    done: (g, a) => {
+      const st = g.state, p = partnerNear(g);
+      st.addRel(relIdOf(p.a), p.a.name, { friend: 4, romance: 10 }, !!p.a.isNpc);
+      need(g, 'fun', 20); need(g, 'social', 16); need(g, 'energy', -3);
+      st.stats.dates++; st.addRep(0.3);
+      st.remember('Passeio com ' + p.a.name, 'social');
+      g.ui.toast('Um passeio a dois agradou! 💕', '🚶', 'good');
+    },
+  },
 };
 
 /** Ações sociais (alvo = outro personagem). */
@@ -516,7 +594,8 @@ export const relIdOf = (actor) => (actor.isNpc ? 'npc:' + actor.id : 'p:' + acto
 /** Aplica os efeitos de uma ação social sobre o estado local. */
 export function applySocial(g, def, relId, name, isNpc, giftId = null) {
   const st = g.state;
-  const mult = 1 + 0.1 * st.skillLevel('charisma');
+  const m = masteryAll(st);
+  const mult = (1 + 0.1 * st.skillLevel('charisma')) * (1 + (m.social || 0));
   if (def.needs) for (const k in def.needs) st.addNeed(k, def.needs[k] * (k === 'social' ? mult : 1));
   if (def.xp) for (const k in def.xp) st.addSkill(k, def.xp[k]);
   const f = { friend: def.fx.friend || 0, romance: def.fx.romance || 0 };
@@ -525,7 +604,12 @@ export function applySocial(g, def, relId, name, isNpc, giftId = null) {
     st.items[giftId] = Math.max(0, st.items[giftId] - 1);
     st.stats.gifts++;
   }
-  const r = st.addRel(relId, name, { friend: f.friend * (f.friend > 0 ? mult : 1), romance: f.romance }, isNpc);
+  const hol = st.todaysHoliday();
+  const holRom = hol && hol.mod.romance ? hol.mod.romance : 0;
+  const r = st.addRel(relId, name, {
+    friend: f.friend * (f.friend > 0 ? mult * (1 + (m.friend || 0)) : 1),
+    romance: f.romance * (1 + (m.romance || 0) + holRom),
+  }, isNpc);
   if (def.setStatus) r.status = def.setStatus;
   if (def.stat) st.stats[def.stat]++;
   // Reputação: interações positivas ajudam, negativas (briga/insult) prejudicam.
@@ -828,4 +912,4 @@ export class ActionRunner {
   }
 }
 
-export { PLAYER_LINES, clamp };
+export { PLAYER_LINES, clamp, partnerNear };

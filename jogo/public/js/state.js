@@ -62,6 +62,54 @@ export const SKILLS = [
 // XP necessário para atingir cada nível (0..10)
 export const SKILL_XP = [0, 15, 40, 80, 140, 220, 320, 450, 600, 800, 1000];
 
+/**
+ * Mastery de habilidades — em níveis-chave (5, 8, 10) cada habilidade concede um
+ * bônus passivo concreto, aprofundando o sistema de habilidades e ligando-o a
+ * carreira, aspirações e atividades.
+ */
+export const SKILL_MASTERY = {
+  cooking: {
+    5:  { label: 'Chefe doméstico',  eff: 'Refeições satisfazem mais.', mod: { mealHunger: 0.12 } },
+    8:  { label: 'Cozinheiro experiente', eff: 'Cozinhar custa menos.', mod: { cookCost: -0.2 } },
+    10: { label: 'Mestre da cozinha', eff: 'Refeições em dobro de necessidade.', mod: { mealHunger: 0.25, cookXp: 0.4 } },
+  },
+  charisma: {
+    5:  { label: 'Carismático',  eff: 'Ganhos sociais +15%.', mod: { social: 0.15 } },
+    8:  { label: 'Empático',     eff: 'Amizade cresce mais.', mod: { friend: 0.2 } },
+    10: { label: 'Mestre dos relacionamentos', eff: 'Romance e status mais fortes.', mod: { romance: 0.25, friend: 0.1 } },
+  },
+  logic: {
+    5:  { label: 'Analítico',  eff: 'Salário +10%.', mod: { wage: 0.1 } },
+    8:  { label: 'Estrategista', eff: 'Estudo dá mais XP.', mod: { studyXp: 0.4 } },
+    10: { label: 'Mente brilhante', eff: 'Salário +8% e XP de trabalho +.', mod: { wage: 0.08, jobXp: 0.3 } },
+  },
+  fitness: {
+    5:  { label: 'Atido',      eff: 'Treino consome menos energia.', mod: { workoutDrain: -0.2 } },
+    8:  { label: 'Atleta',     eff: 'Recuperação de energia +.', mod: { energyRegen: 0.15 } },
+    10: { label: 'Lenda dos treinos', eff: 'Treino dá mais necessidade e XP.', mod: { workoutXp: 0.4, workoutFun: 0.15 } },
+  },
+  creativity: {
+    5:  { label: 'Artista promissor', eff: 'Pinturas valem +10%.', mod: { paintPay: 0.1 } },
+    8:  { label: 'Artista consagrado', eff: 'Pinturas valem +20%.', mod: { paintPay: 0.2 } },
+    10: { label: 'Mestre das artes', eff: 'Pinturas +30% e XP +.', mod: { paintPay: 0.3, paintXp: 0.4 } },
+  },
+};
+/** Retorna os bônus de mastery acumulados até o nível atual de uma habilidade. */
+export const masteryOf = (skills, id) => {
+  const out = {};
+  const lv = skillLevelFromXp(skills[id]);
+  const m = SKILL_MASTERY[id];
+  if (!m) return out;
+  for (const [lvl, def] of Object.entries(m)) if (Number(lvl) <= lv) Object.assign(out, def.mod);
+  return out;
+};
+/** Bônus de mastery combinados de todas as habilidades. */
+export const masteryAll = (skills) => {
+  const out = {};
+  for (const id of Object.keys(SKILL_MASTERY)) Object.assign(out, masteryOf(skills, id));
+  return out;
+};
+
 export const CAREER = [
   { title: 'Estagiário', wage: 12, xp: 0 },
   { title: 'Assistente', wage: 18, xp: 120 },
@@ -222,6 +270,45 @@ export const PERK_BONUS = (s) => {
   return out;
 };
 
+// ───────────────────────── Eventos de vida
+/**
+ * Eventos de vida aleatórios — mantêm o mundo vivo e acrescentam imprevisibilidade
+ * típica de simuladores de vida. Cada evento tem um efeito e uma frequência (weight).
+ */
+export const LIFE_EVENTS = [
+  { id: 'inheritance', icon: '📜', text: 'Você herdou uma pequena quantia de um parente distante.', weight: 6, money: [150, 400], rep: 0, mem: 'herdança' },
+  { id: 'lottery', icon: '🎟️', text: 'Seu bilhete de loteria foi premiado!', weight: 3, money: [80, 250], rep: 0, mem: 'premiação de loteria' },
+  { id: 'findMoney', icon: '💰', text: 'Você encontrou dinheiro no chão.', weight: 10, money: [20, 90], rep: 0, mem: 'encontrou dinheiro' },
+  { id: 'gift', icon: '🎁', text: 'Um amigo lhe deixou um pequeno presente.', weight: 9, money: [0, 0], rep: 1, need: { fun: 10, social: 8 }, mem: 'recebeu um presente' },
+  { id: 'inspiration', icon: '💡', text: 'Uma inspiração repentina! Você aprendeu algo novo.', weight: 9, skill: 'creativity', skillXp: 25, rep: 0, mem: 'momento de inspiração' },
+  { id: 'windfall', icon: '💸', text: 'Um trabalho extra rendeu um bônus.', weight: 7, money: [40, 140], rep: 0, mem: 'bônus de trabalho extra' },
+  { id: 'sickness', icon: '🤒', text: 'Você sentiu uma indisposição e perdeu algumas necessidades.', weight: 6, money: [-30, 0], need: { energy: -18, hunger: -12, hygiene: -10 }, rep: -1, mem: 'indisposição' },
+  { id: 'strangerHelp', icon: '🤝', text: 'Um stranger ajudou você — você se sente reconfortado.', weight: 8, rep: 1, need: { social: 14, fun: 8 }, mem: 'ajudado por um stranger' },
+  { id: 'donate', icon: '🎗️', text: 'Você doou para uma causa e ganhou respeito na cidade.', weight: 5, money: [-50, -20], rep: 3, mem: 'doou para uma causa' },
+  { id: 'hardWork', icon: '💪', text: 'Sua dedicação rendeu frutos — você aprimorou uma habilidade.', weight: 7, skill: 'logic', skillXp: 20, rep: 1, mem: 'dedicação recompensada' },
+  { id: 'discovery', icon: '🗺️', text: 'Sua fama cresceu — mais moradores conhecem você.', weight: 5, rep: 2, need: { social: 6 }, mem: 'ganhou notoriedade' },
+  { id: 'findItem', icon: '🎒', text: 'Você encontrou um item útil.', weight: 6, item: 'chocolate', rep: 0, mem: 'encontrou um item' },
+];
+
+// ───────────────────────── Feriados e festivais
+/**
+ * Calendário de dias especiais (ciclo de 30 dias de jogo). Cada feriado concede
+ * um bônus no dia e um aviso.
+ */
+export const HOLIDAYS = [
+  { day: 1,  icon: '🎉', name: 'Ano Novo',     desc: 'Bônus de energia para começar o ano.', mod: { energy: 0.15 } },
+  { day: 8,  icon: '💝', name: 'Dia do Romance', desc: 'Romance cresce mais rápido hoje.', mod: { romance: 0.3 } },
+  { day: 14, icon: '🎨', name: 'Festa das Artes', desc: 'Pinturas e criatividade valem mais.', mod: { art: 0.2 } },
+  { day: 20, icon: '🎪', name: 'Festival da Cidade', desc: 'Diversão e social em dobro.', mod: { fun: 0.25, social: 0.2 } },
+  { day: 25, icon: '👨‍👩‍👧', name: 'Dia da Família', desc: 'Reputação cresce mais rápido.', mod: { rep: 0.3 } },
+];
+/** Bônus do feriado ativo no dia atual (null se não for dia de feriado). */
+export const holidayOf = (day) => {
+  const mod = 30;
+  const d = ((day - 1) % mod) + 1;
+  return HOLIDAYS.find((h) => h.day === d) || null;
+};
+
 export function skillLevelFromXp(xp) {
   let lv = 0;
   for (let i = 1; i < SKILL_XP.length; i++) if (xp >= SKILL_XP[i]) lv = i;
@@ -231,6 +318,7 @@ export function skillLevelFromXp(xp) {
 const DEFAULT_STATS = {
   meals: 0, sleeps: 0, showers: 0, chats: 0, workHours: 0, workHoursToday: 0, workDay: 0, furnitureBought: 0, paintings: 0,
   workouts: 0, gifts: 0, kisses: 0, movies: 0, studies: 0, haircuts: 0, rainDances: 0, bikeDist: 0, taxiRides: 0, petPets: 0, petPlays: 0, petFeeds: 0,
+  lifeEventsToday: 0, dates: 0,
 };
 
 export class PlayerState extends Emitter {
@@ -532,6 +620,40 @@ export class PlayerState extends Emitter {
     if (after > before) { this.emit('skill', { id, level: after }); return true; }
     return false;
   }
+
+  // ── Mastery de habilidades
+  /** Bônus de mastery acumulados para uma habilidade. */
+  mastery(id) { return masteryOf(this.skills, id); }
+  /** Bônus combinado de mastery (todas as habilidades). */
+  masteryAll() { return masteryAll(this.skills); }
+
+  // ── Eventos de vida
+  /** Rolagem de um evento de vida (retorno null se nenhum ocorrer). Aplica o efeito. */
+  rollLifeEvent(rng = Math.random) {
+    const pool = LIFE_EVENTS.filter((e) => !this.stats.lifeEventsToday || this.stats.lifeEventsToday < 3);
+    if (!pool.length) return null;
+    const total = pool.reduce((a, e) => a + e.weight, 0);
+    let roll = rng() * total, chosen = null;
+    for (const e of pool) { roll -= e.weight; if (roll <= 0) { chosen = e; break; } }
+    if (!chosen) return null;
+    // aplicar efeito
+    if (chosen.money) {
+      const [lo, hi] = chosen.money;
+      this.addMoney(Math.round(lo + Math.random() * (hi - lo)));
+    }
+    if (chosen.need) for (const k in chosen.need) this.addNeed(k, chosen.need[k]);
+    if (chosen.skill && chosen.skillXp) this.addSkill(chosen.skill, chosen.skillXp);
+    if (chosen.item && this.items[chosen.item] != null) this.items[chosen.item]++;
+    if (chosen.rep) this.addRep(chosen.rep);
+    this.remember(`${chosen.icon} ${chosen.mem}`, 'money');
+    return chosen;
+  }
+
+  // ── Feriados
+  /** Bônus do feriado ativo hoje. */
+  todaysHoliday() { return holidayOf(this._curDay || 1); }
+  /** Define o dia atual (usado pelo jogo para feriados). */
+  setCurDay(day) { this._curDay = day; }
 
   // ── Carreira
   get career() { return CAREER[this.job.level]; }

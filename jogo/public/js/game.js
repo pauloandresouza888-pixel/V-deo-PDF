@@ -10,7 +10,7 @@ import { Overlay } from './overlay.js';
 import { UI } from './ui.js';
 import { BuildMode } from './build.js';
 import { Input } from './input.js';
-import { Action, ActionRunner, ACTIONS, SOCIAL, applySocial, isWorkTime, actionBlock, relIdOf } from './actions.js';
+import { Action, ActionRunner, ACTIONS, SOCIAL, applySocial, isWorkTime, actionBlock, relIdOf, partnerNear } from './actions.js';
 import { audio } from './audio.js';
 import { applyNight, updateMovie, updateTV, updateShowerWaters } from './render/furniture.js';
 import { Avatar } from './render/character.js';
@@ -415,6 +415,8 @@ export class Game {
       // Emosião atualiza junto das necessidades; reputação acompanha o humor.
       st.tickEmotion(dt * TIME_RATE);
       this._reputation(dt);
+      this._applyHoliday(dt);
+      this._lifeEvents(dt);
       this._needs(dt);
       this.runner.update(dt);
       if (this.socialLock) this._updateSocialLock();
@@ -490,6 +492,35 @@ export class Game {
     }
   }
 
+  // ───────────────────────── Feriados e eventos de vida
+  /** Aplica os bônus do feriado do dia (necessidades, reputação). */
+  _applyHoliday(dt) {
+    const st = this.state, hol = st.todaysHoliday();
+    if (!hol) return;
+    const gm = dt * TIME_RATE;
+    if (hol.mod.energy) st.addNeed('energy', 0.06 * gm * (1 + hol.mod.energy));
+    if (hol.mod.fun) st.addNeed('fun', 0.05 * gm * hol.mod.fun);
+    if (hol.mod.social) st.addNeed('social', 0.05 * gm * hol.mod.social);
+    if (hol.mod.rep) st.addRep(0.02 * gm * (1 + hol.mod.rep));
+  }
+
+  /** Disparo periódico de eventos de vida aleatórios (espaçado, com chance). */
+  _lifeEvents(dt) {
+    const st = this.state;
+    if (st.stats.lifeEventsToday >= 3) return;
+    this.lifeT = (this.lifeT || 0) + dt * TIME_RATE;
+    if (this.lifeT < 24) return;             // a cada ~24 min de jogo, checa
+    this.lifeT = 0;
+    if (Math.random() < 0.55) {
+      const ev = st.rollLifeEvent();
+      if (ev) {
+        st.stats.lifeEventsToday++;
+        this.ui.toast(`${ev.icon} ${ev.text}`, ev.icon, ev.money && ev.money[0] > 0 ? 'gold' : '');
+        audio.play(ev.money && ev.money[0] > 0 ? 'coin' : 'notify');
+      }
+    }
+  }
+
   // ───────────────────────── Necessidades críticas
   _needs(dt) {
     const st = this.state, n = st.needs, p = this.player;
@@ -534,10 +565,12 @@ export class Game {
   // ───────────────────────── Eventos do dia
   _daily() {
     const c = this.clock, st = this.state;
+    st.setCurDay(c.day);
     if (c.day !== this.lastDay) {
       this.lastDay = c.day;
       st.stats.workHoursToday = 0;
       st.stats.workDay = c.day;
+      st.stats.lifeEventsToday = 0;
       this.ui.toast(`${WEEKDAYS[c.weekday]} — Dia ${c.day}`, '📅');
       if (st.lastBillDay < c.day) {
         const bill = 40 + Math.round(this._furnitureValue() * 0.02);
@@ -545,6 +578,13 @@ export class Game {
         st.addMoney(-bill);
         this.ui.toast(`Contas da casa: −§${bill}${st.money < 0 ? '. Você ficou no vermelho!' : ''}`, '🧾', st.money < 0 ? 'bad' : '');
       }
+    }
+    // Feriado do dia: aviso único por dia
+    const hol = st.todaysHoliday();
+    if (hol && this._lastHoliday !== c.day) {
+      this._lastHoliday = c.day;
+      this.ui.toast(`${hol.icon} ${hol.name}! ${hol.desc}`, hol.icon, 'gold');
+      audio.play('notify');
     }
     if (c.weekday < 5) {
       if (c.hour === 8 && c.minute >= 45 && this.reminded !== c.day) {
@@ -719,6 +759,10 @@ export class Game {
     ];
     if (this.weather === 'rain' && !this.indoors) {
       items.push({ icon: '💃', label: 'Dançar na chuva', onClick: () => this.enqueue('danceRain', { kind: 'point', x: this.player.x, z: this.player.z }) });
+    }
+    const partner = partnerNear(this);
+    if (partner) {
+      items.push({ icon: '💕', label: 'Passear a dois', small: partner.a.name, onClick: () => this.enqueue('dateWalk', { kind: 'point', x: this.player.x, z: this.player.z }) });
     }
     if (st.items.bike > 0) {
       items.push({ icon: '🚲', label: this.player.riding ? 'Descer da bicicleta' : 'Montar na bicicleta', onClick: () => this.toggleBike() });
