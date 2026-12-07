@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Python Academy — Curso Completo de Programação</title>
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+<style>
+  :root{--bg:#0b1220;--card:#121f38;--card2:#16263f;--yellow:#FFD43B;--blue:#4B8BBE;--green:#2ecc71;--text:#e8eef7;--muted:#93a4bd;--line:rgba(255,255,255,.08)}
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+  /* NAV */
+  nav{display:flex;align-items:center;justify-content:space-between;padding:14px 22px;border-bottom:1px solid var(--line);background:rgba(11,18,32,.9);position:sticky;top:0;z-index:50;backdrop-filter:blur(8px)}
+  .logo{font-weight:900;font-size:1.05rem;display:flex;align-items:center;gap:9px}
+  .logo .snake{font-size:1.5rem}
+  .logo span{color:var(--yellow)}
+  .nav-prog{display:flex;align-items:center;gap:10px;font-size:.8rem;color:var(--muted)}
+  .nav-prog .bar{width:130px;height:9px;background:rgba(255,255,255,.08);border-radius:6px;overflow:hidden}
+  .nav-prog .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--yellow));transition:width .5s}
+  .nav-prog b{color:var(--yellow)}
+  /* HERO */
+  .hero{padding:38px 22px 22px;text-align:center;background:radial-gradient(ellipse at top,rgba(55,118,171,.3),transparent 65%)}
+  .hero h1{font-size:1.9rem;font-weight:900}
+  .hero h1 span{color:var(--yellow)}
+  .hero p{color:var(--muted);font-size:.9rem;margin-top:8px;max-width:560px;margin-left:auto;margin-right:auto;line-height:1.6}
+  .stats{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 18px}
+  .stat b{font-size:1.2rem;color:var(--yellow);display:block}
+  .stat small{color:var(--muted);font-size:.68rem;text-transform:uppercase;letter-spacing:.5px}
+  /* LAYOUT */
+  .layout{display:grid;grid-template-columns:1fr 380px;gap:20px;max-width:1240px;margin:0 auto;padding:10px 20px 60px;align-items:start}
+  @media(max-width:900px){.layout{grid-template-columns:1fr}}
+  /* PLAYER */
+  .player-wrap{position:sticky;top:70px}
+  @media(max-width:900px){.player-wrap{position:static}}
+  .player-box{background:#000;border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+  .player-box video{width:100%;display:block;aspect-ratio:16/9;background:#000}
+  .now{padding:18px 20px}
+  .now .mod{font-size:.7rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:var(--blue)}
+  .now h2{font-size:1.25rem;margin:5px 0 6px}
+  .now p{color:var(--muted);font-size:.87rem;line-height:1.6}
+  .now .meta{display:flex;gap:14px;margin-top:10px;font-size:.75rem;color:var(--muted);flex-wrap:wrap}
+  .now .meta i{color:var(--yellow);margin-right:5px}
+  .nav-btns{display:flex;gap:10px;margin-top:14px}
+  .btn{border:none;border-radius:11px;padding:11px 18px;font-size:.85rem;font-weight:800;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:8px;transition:transform .15s}
+  .btn:active{transform:scale(.96)}
+  .btn-next{background:linear-gradient(135deg,var(--yellow),#f5b301);color:#1a1a1a}
+  .btn-ghost{background:rgba(255,255,255,.07);color:var(--text);border:1px solid var(--line)}
+  .btn:disabled{opacity:.45;pointer-events:none}
+  /* PLAYLIST */
+  .module{margin-bottom:18px}
+  .module-head{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:13px 16px;margin-bottom:8px}
+  .module-head b{font-size:.88rem}
+  .module-head small{display:block;color:var(--muted);font-size:.72rem;margin-top:2px}
+  .lesson{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:13px;padding:12px 14px;margin-bottom:8px;cursor:pointer;transition:border-color .2s,transform .15s}
+  .lesson:hover{border-color:var(--blue)}
+  .lesson.active{border-color:var(--yellow);background:var(--card2)}
+  .lesson.locked{opacity:.55;cursor:not-allowed}
+  .lesson .num{width:38px;height:38px;flex-shrink:0;border-radius:11px;background:linear-gradient(135deg,#3776AB,#4B8BBE);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:.9rem}
+  .lesson.watched .num{background:linear-gradient(135deg,#27ae60,#2ecc71)}
+  .lesson .info{flex:1;min-width:0}
+  .lesson .info b{font-size:.85rem;display:block;line-height:1.35}
+  .lesson .info small{color:var(--muted);font-size:.72rem}
+  .lesson .st{flex-shrink:0;font-size:.95rem;color:var(--yellow)}
+  .lesson.watched .st{color:var(--green)}
+  .lesson.locked .st{color:var(--muted)}
+  footer{text-align:center;color:var(--muted);font-size:.78rem;padding:26px 16px 40px;line-height:1.7}
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(90px);background:var(--card2);border:1px solid var(--line);padding:12px 22px;border-radius:12px;font-size:.85rem;font-weight:700;z-index:99;transition:transform .35s;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:90%;text-align:center}
+  .toast.show{transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="logo"><span class="snake">🐍</span> Python <span>Academy</span></div>
+  <div class="nav-prog"><span>Progresso</span><div class="bar"><i id="progBar"></i></div><b id="progTxt">0%</b></div>
+</nav>
+
+<header class="hero">
+  <h1>Curso Completo de <span>Programação</span></h1>
+  <p>Trilha em construção: 3 vídeos disponíveis. A Aula 3 tem cerca de 7 minutos; as aulas 1 e 2 ainda são versões curtas.</p>
+  <p>Do zero absoluto até criar jogos com gráficos — videoaulas animadas com o professor digitando o código passo a passo. No seu ritmo, com foco em jogos com Pygame.</p>
+  <div class="stats">
+    <div class="stat"><b>20</b><small>Aulas planejadas</small></div>
+    <div class="stat"><b>4</b><small>Módulos</small></div>
+    <div class="stat"><b id="statReady">3</b><small>Vídeos prontos</small></div>
+    <div class="stat"><b>🎮</b><small>Até Pygame</small></div>
+  </div>
+</header>
+
+<div class="layout">
+  <section class="player-wrap">
+    <div class="player-box">
+      <video id="player" controls playsinline preload="metadata"></video>
+    </div>
+    <div class="now">
+      <div class="mod" id="nowMod">Módulo 1 — Fundamentos da Programação</div>
+      <h2 id="nowTitle">Aula 1 — Seu primeiro programa: print</h2>
+      <p id="nowDesc">Escreva seu primeiro programa em Python e veja o computador mostrar sua frase na tela.</p>
+      <div class="meta">
+        <span><i class="fa-solid fa-clock"></i><span id="nowDur">--:--</span></span>
+        <span><i class="fa-solid fa-video"></i>Videoaula animada</span>
+        <span><i class="fa-solid fa-code"></i>Código digitado ao vivo</span>
+      </div>
+      <div class="nav-btns">
+        <button class="btn btn-ghost" id="btnPrev" onclick="step(-1)"><i class="fa-solid fa-backward"></i> Anterior</button>
+        <button class="btn btn-next" id="btnNext" onclick="step(1)">Próxima aula <i class="fa-solid fa-forward"></i></button>
+      </div>
+    </div>
+  </section>
+
+  <aside id="playlist"></aside>
+</div>
+
+<footer>
+  🐍 Python Academy — Trilha de estudos independente<br>
+  Assista • Pratique • Crie • Repita 🚀
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const MODULES = [
+  { name:"Módulo 1 — Fundamentos da Programação", lessons:[
+    {n:1,  title:"Seu primeiro programa: print", desc:"Escreva seu primeiro programa em Python e veja o computador mostrar sua frase na tela.", video:"videos/aula1.mp4", poster:"videos/poster-aula1.jpg"},
+    {n:2,  title:"Variáveis e tipos de dados", desc:"Guarde informações na memória do computador com variáveis: texto, números inteiros e decimais.", video:"videos/aula2.mp4", poster:"videos/poster-aula2.mp4.jpg"},
+    {n:3,  title:"Input e condições (if/else)", desc:"Faça o programa conversar com você e tomar decisões com input e if/else.", video:"videos/aula3.mp4", poster:"videos/poster-aula3.mp4.jpg", dur:"7:03"},
+    {n:4,  title:"Loops: for e while", desc:"Faça o computador repetir tarefas mil vezes com loops."},
+    {n:5,  title:"Projeto: Jogo da Adivinhação", desc:"Junte tudo e crie seu primeiro jogo completo."},
+  ]},
+  { name:"Módulo 2 — Lógica e Jogos de Texto", lessons:[
+    {n:6,  title:"Listas: guardar vários valores", desc:"Armazene coleções de dados e percorra com loops."},
+    {n:7,  title:"Projeto: Pedra, Papel e Tesoura", desc:"Crie um jogo clássico jogando contra o computador."},
+    {n:8,  title:"Projeto: Jogo da Forca", desc:"Um jogo completo com palavras, tentativas e vidas."},
+    {n:9,  title:"Funções: blocos reutilizáveis", desc:"Organize seu código em funções poderosas."},
+    {n:10, title:"Projeto: RPG de texto", desc:"Uma aventura com escolhas, batalhas e história."},
+  ]},
+  { name:"Módulo 3 — Pygame: Jogos com Gráficos", lessons:[
+    {n:11, title:"Instalando o Pygame e sua primeira janela", desc:"Abra uma janela de jogo e desenhe na tela."},
+    {n:12, title:"Desenhando e movendo personagens", desc:"Controle um personagem com o teclado."},
+    {n:13, title:"Colisões, pontos e vidas", desc:"Sistema de pontos, vidas e detecção de colisão."},
+    {n:14, title:"Sons, imagens e efeitos", desc:"Deixe seu jogo profissional com sons e imagens."},
+    {n:15, title:"Projeto: seu jogo completo em Pygame", desc:"Um jogo inteiro, do zero até a tela final."},
+  ]},
+  { name:"Módulo 4 — Projetos e Carreira", lessons:[
+    {n:16, title:"Publicando seu jogo na internet", desc:"Compartilhe seu jogo com o mundo."},
+    {n:17, title:"Montando seu portfólio de programador", desc:"Mostre seus projetos e conquiste oportunidades."},
+    {n:18, title:"Git e GitHub para iniciantes", desc:"Guarde seu código na nuvem como um profissional."},
+    {n:19, title:"Como conseguir seu primeiro emprego ou freela", desc:"O caminho para sua primeira renda com programação."},
+    {n:20, title:"Projeto final: revisão e apresentação", desc:"Apresente um jogo autoral e revise os conceitos do curso."},
+  ]},
+];
+const ALL = MODULES.flatMap(m => m.lessons.map(l => ({...l, module:m.name})));
+const KEY = "pyacademy-watched-v1";
+let watched = {}; try{ watched = JSON.parse(localStorage.getItem(KEY)||"{}"); }catch(e){ watched = {}; }
+let current = 0;
+let started = false;
+
+const player = document.getElementById('player');
+const playlist = document.getElementById('playlist');
+
+function fmt(t){ if(!isFinite(t)||!t) return "--:--"; const m=Math.floor(t/60), s=Math.floor(t%60); return m+":"+String(s).padStart(2,'0'); }
+
+function renderPlaylist(){
+  playlist.innerHTML = MODULES.map(m => `
+    <div class="module">
+      <div class="module-head"><b>${m.name}</b><small>${m.lessons.filter(l=>l.video).length} de ${m.lessons.length} vídeos prontos</small></div>
+      ${m.lessons.map(l => {
+        const idx = ALL.findIndex(x=>x.n===l.n);
+        const locked = !l.video;
+        return `<div class="lesson ${idx===current?'active':''} ${watched[l.n]?'watched':''} ${locked?'locked':''}" onclick="select(${idx})">
+          <div class="num">${watched[l.n]?'✓':l.n}</div>
+          <div class="info"><b>${l.title}</b><small>${locked?'🔒 Aula planejada — indisponível':'🎬 '+(l.dur||'Vídeo')}</small></div>
+          <div class="st">${locked?'<i class="fa-solid fa-lock"></i>':(watched[l.n]?'<i class="fa-solid fa-circle-check"></i>':'<i class="fa-solid fa-play"></i>')}</div>
+        </div>`;
+      }).join('')}
+    </div>`).join('');
+  updateProgress();
+}
+
+function updateProgress(){
+  const ready = ALL.filter(l=>l.video);
+  const done = ready.filter(l=>watched[l.n]).length;
+  const pct = Math.round(done/ALL.length*100);
+  document.getElementById('progBar').style.width = pct+"%";
+  document.getElementById('progTxt').textContent = pct+"%";
+  document.getElementById('statReady').textContent = ready.length;
+}
+
+function select(idx){
+  const l = ALL[idx];
+  if(!l.video){ toast("🔒 Esta aula está planejada, mas o vídeo ainda não está disponível."); return; }
+  current = idx;
+  player.src = l.video; player.poster = l.poster || "";
+  document.getElementById('nowMod').textContent = l.module;
+  document.getElementById('nowTitle').textContent = "Aula "+l.n+" — "+l.title;
+  document.getElementById('nowDesc').textContent = l.desc;
+  document.getElementById('btnPrev').disabled = idx===0;
+  document.getElementById('btnNext').disabled = !ALL.slice(idx+1).some(x=>x.video);
+  document.getElementById('nowDur').textContent = '--:--';
+  renderPlaylist();
+  if (started) player.play().catch(()=>{});
+  started = true;
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+
+function step(d){
+  let i = current + d;
+  while(i>=0 && i<ALL.length && !ALL[i].video) i += d;
+  if(i>=0 && i<ALL.length) select(i);
+}
+
+player.addEventListener('loadedmetadata', ()=>{ document.getElementById('nowDur').textContent = fmt(player.duration); });
+player.addEventListener('ended', ()=>{
+  const l = ALL[current];
+  if(!watched[l.n]){ watched[l.n]=true; localStorage.setItem(KEY, JSON.stringify(watched)); renderPlaylist(); toast("✅ Aula "+l.n+" concluída!"); }
+  let i = current+1;
+  while(i<ALL.length && !ALL[i].video) i++;
+  if(i<ALL.length) setTimeout(()=>select(i), 1200);
+});
+
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('show'), 3200);
+}
+
+renderPlaylist();
+select(0);
+</script>
+</body>
+</html>
