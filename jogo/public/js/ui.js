@@ -187,6 +187,16 @@ export class UI {
     for (const b of document.querySelectorAll('#tools button')) {
       const tool = b.dataset.tool;
       b.classList.toggle('active', (tool === 'build' && g.build.active) || (tool === 'bike' && g.player && g.player.riding) || (this.panel && this.panel === tool));
+      // badge de mensagens não lidas no telefone
+      if (tool === 'phone') {
+        const n = g.state.unreadCount();
+        let badge = b.querySelector('.badge');
+        if (n > 0) {
+          if (!badge) { badge = document.createElement('span'); badge.className = 'badge'; b.appendChild(badge); }
+          badge.textContent = String(n);
+          b.classList.add('has-badge');
+        } else { if (badge) badge.remove(); b.classList.remove('has-badge'); }
+      }
     }
   }
 
@@ -389,6 +399,8 @@ export class UI {
     const g = this.game, st = g.state;
     switch (act) {
       case 'autonomy': st.autonomy = Number(arg); g.audio.play('click'); this.refreshPanel(); break;
+      case 'readMsg': st.markMessagesRead(); g.audio.play('click'); this.refreshPanel(); break;
+      case 'setBirthday': st.birthdayDay = clamp(Number(arg) || 1, 1, 30); g.audio.play('click'); this.ui.toast('Aniversário definido para o dia ' + st.birthdayDay, '🎂'); this.refreshPanel(); break;
       case 'look': this.openLookEditor(); break;
       case 'cat': this.cat = arg; this.refreshPanel(); break;
       case 'place': g.build.startPlacing(arg); break;
@@ -587,6 +599,7 @@ const PANELS = {
           <div class="row"><span class="ico">🖼️</span><div class="grow"><b>${s.paintings}</b><small>pinturas vendidas</small></div></div>
           <div class="row"><span class="ico">💪</span><div class="grow"><b>${s.workouts}</b><small>treinos</small></div></div>
           <div class="row"><span class="ico">🎁</span><div class="grow"><b>${s.gifts}</b><small>presentes dados</small></div></div>
+          <div class="row"><span class="ico">🌱</span><div class="grow"><b>${s.harvests || 0}</b><small>colheitas</small></div></div>
           <div class="row"><span class="ico">💕</span><div class="grow"><b>${s.dates}</b><small>encontros</small></div></div>
           <h3>Calendário</h3>
           <div class="row"><span class="ico">${hol ? hol.icon : '📅'}</span><div class="grow"><b>${hol ? hol.name : 'Dia comum'}</b><small>${hol ? esc(hol.desc) : 'Nenhum feriado hoje.'}</small></div></div>
@@ -687,6 +700,23 @@ const PANELS = {
       const st = g.state;
       return `<p>Complete metas para ganhar dinheiro extra. <b>${st.completedGoals}/${GOALS.length}</b> concluídas.</p>`
         + GOALS.map((gl) => `<div class="goal ${st.goals[gl.id] ? 'done' : ''}"><span class="ic"><span>${gl.icon}</span></span><span class="grow">${gl.text}</span><span class="reward">+§${gl.reward}</span></div>`).join('');
+    },
+  },
+
+  phone: {
+    title: '📱 Telefone',
+    render(g) {
+      const st = g.state;
+      const unread = st.unreadCount();
+      const rows = st.messages.length
+        ? st.messages.slice().reverse().map((m) => `<div class="mem"><span class="ic">${m.icon}</span><div class="grow"><b>${esc(m.from)}</b><small>${esc(m.text)}</small></div><small>${esc(m.time)}</small></div>`).join('')
+        : '<div class="empty">Nenhum contato ainda.<br>Converse com moradores para receber mensagens!</div>';
+      return `<div class="row"><span class="ico">👤</span><div class="grow"><b>${esc(st.name)}</b><small>${st.age} anos · aniversário no dia ${st.birthdayDay}</small></div></div>`
+        + `<div class="row"><span class="ico">📩</span><div class="grow"><b>${st.messages.length} mensagens</b><small>${unread ? unread + ' não lidas' : ' todas lidas'}</small></div>`
+          + (unread ? `<button class="btn small" data-act="readMsg">Ler</button>` : '') + '</div>'
+        + `<h3>Conversas</h3><div class="memlist">${rows}</div>`
+        + `<h3>Aniversário</h3><p>Seu aniversário é no dia <b>${st.birthdayDay}</b> do ciclo. No dia, você envelhece e ganha um presente.</p>`
+        + `<div style="margin-top:10px"><button class="btn block" data-act="setBirthday" data-arg="${(st.birthdayDay % 30) + 1}">Trocar dia do aniversário</button></div>`;
     },
   },
 

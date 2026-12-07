@@ -248,6 +248,12 @@ export const CATALOG = {
     slots: [{ x: 0.5, z: 1.5, yaw: NORTH, pose: 'use' }],
     actions: ['smellFlowers'],
   },
+  gardenPlot: {
+    name: 'Horto', icon: '🌱', cat: 'decoracao', price: 120, w: 1, d: 1, build: true,
+    desc: 'Cultive plantas: plante, regue e colha para vender.',
+    slots: [{ x: 0.5, z: 1.5, yaw: NORTH, pose: 'use' }],
+    actions: ['plantSeed', 'waterPlant', 'harvest'],
+  },
   tree: {
     name: 'Árvore', icon: '🌳', cat: 'decoracao', price: 120, w: 1, d: 1, build: true,
     desc: 'Dá sombra e abraços.',

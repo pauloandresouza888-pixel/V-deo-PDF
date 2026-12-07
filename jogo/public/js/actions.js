@@ -528,6 +528,79 @@ export const ACTIONS = {
       g.ui.toast('Um passeio a dois agradou! 💕', '🚶', 'good');
     },
   },
+
+  // ───────────────────────── Horticultura
+  plantSeed: {
+    label: 'Plantar semente', icon: '🌱', dur: 4, cost: 5, pose: 'use',
+    can: (g) => {
+      const st = g.state, d = g.clock.day;
+      if (st.garden.plantedDay === d) return 'Já plantou hoje';
+      return st.mastery('gardening').freeSeeds ? null : (st.canAfford(5) ? null : '§5 para sementes');
+    },
+    begin: (g, a) => { fx(g, a, '🌱'); g.audio.play('pop'); },
+    done: (g, a) => {
+      const st = g.state, m = masteryAll(st);
+      const cost = m.freeSeeds ? 0 : 5;
+      if (cost > 0) st.spend(cost);
+      st.plantCrop(g.clock.day);
+      xp(g, 'gardening', 8);
+      g.ui.toast('Semente plantada! Regue amanhã e colha no dia seguinte.', '🌱', 'good');
+    },
+  },
+  waterPlant: {
+    label: 'Regar a plantação', icon: '💧', dur: 3, pose: 'use',
+    can: (g) => (g.state.garden.plantedDay === g.clock.day ? null : 'Não há planta para regar hoje'),
+    begin: (g, a) => { g.audio.play('water'); fx(g, a, '💧'); },
+    done: (g) => {
+      const st = g.state;
+      st.waterCrop(g.clock.day);
+      xp(g, 'gardening', 5); need(g, 'fun', 6);
+      g.ui.toast('Planta regada! Amanhã estará pronta para colher.', '💧', 'good');
+    },
+  },
+  harvest: {
+    label: 'Colherar a plantação', icon: '🧺', dur: 5, pose: 'use',
+    can: (g) => (g.state.cropReady(g.clock.day) ? null : 'A planta ainda não está pronta (colhe amanhã)'),
+    begin: (g, a) => { fx(g, a, '🧺'); g.audio.play('coin'); },
+    done: (g) => {
+      const st = g.state, m = masteryAll(st);
+      const pay = st.harvestCrop(g.clock.day, m);
+      st.addMoney(pay); xp(g, 'gardening', 12);
+      st.stats.harvests = (st.stats.harvests || 0) + 1;
+      st.addRep(0.2); st.remember('Colheita vendida (+§' + pay + ')', 'money');
+      gain(g, pay); g.ui.toast(`Colheita! Produtos vendidos: +§${pay}`, '🧺', 'gold');
+    },
+  },
+
+  // ───────────────────────── Jantar fora (restaurantes públicos)
+  dineOut: {
+    label: 'Jantar no restaurante', icon: '🍽️', dur: 12, cost: 35, pose: 'eatSit',
+    can: (g) => (g.state.canAfford(35) ? null : '§35'),
+    begin: (g, a) => { g.audio.play('buy'); g.audio.play('eat'); g.fx.emoji(a.inst.cx, a.inst.cz, '🍽️', { y: 1.0, dur: 4, rise: 0.05 }); },
+    done: (g) => {
+      const st = g.state, m = masteryAll(st);
+      st.spend(35);
+      need(g, 'hunger', 85 * (1 + (m.mealHunger || 0))); need(g, 'fun', 18); need(g, 'social', 10);
+      st.stats.meals++; st.addRep(0.2);
+      g.ui.toast('Uma refeição no restaurante!', '🍽️', 'good');
+    },
+  },
+
+  // ───────────────────────── Truques de pet
+  petTrick: {
+    label: 'Ensinar truque', icon: '🐾', dur: 8, pose: 'use',
+    can: (g) => (g.state.pet ? null : 'Você não tem um pet'),
+    begin: (g, a) => { g.audio.play('pop'); fx(g, a, '🐾'); },
+    done: (g) => {
+      const st = g.state, P = g.pet;
+      if (!st.pet || !P) return;
+      st.pet.love = clamp(st.pet.love + 10, 0, 100);
+      xp(g, 'charisma', 4);
+      st.stats.petTrains = (st.stats.petTrains || 0) + 1;
+      const tricks = ['Senta! 🐕', 'Dá a pata! 🐾', 'Roda! 🔄', 'Faz o morto! 🐾'];
+      g.ui.toast(pick(tricks) + ' Seu pet aprendeu um truque!', '🐾', 'gold');
+    },
+  },
 };
 
 /** Ações sociais (alvo = outro personagem). */

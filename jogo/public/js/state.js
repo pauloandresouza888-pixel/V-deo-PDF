@@ -58,6 +58,7 @@ export const SKILLS = [
   { id: 'logic', name: 'Lógica', icon: '🧠', desc: 'Produtividade no trabalho.' },
   { id: 'fitness', name: 'Fitness', icon: '💪', desc: 'Mais disposição.' },
   { id: 'creativity', name: 'Criatividade', icon: '🎨', desc: 'Pinturas mais valiosas.' },
+  { id: 'gardening', name: 'Horticultura', icon: '🌱', desc: 'Cultivar e vender produtos.' },
 ];
 // XP necessário para atingir cada nível (0..10)
 export const SKILL_XP = [0, 15, 40, 80, 140, 220, 320, 450, 600, 800, 1000];
@@ -92,6 +93,11 @@ export const SKILL_MASTERY = {
     5:  { label: 'Artista promissor', eff: 'Pinturas valem +10%.', mod: { paintPay: 0.1 } },
     8:  { label: 'Artista consagrado', eff: 'Pinturas valem +20%.', mod: { paintPay: 0.2 } },
     10: { label: 'Mestre das artes', eff: 'Pinturas +30% e XP +.', mod: { paintPay: 0.3, paintXp: 0.4 } },
+  },
+  gardening: {
+    5:  { label: 'Jardineiro dedicado',  eff: 'Colheitas mais rentáveis.', mod: { harvestPay: 0.15 } },
+    8:  { label: 'Mestre das plantas',  eff: 'Colheitas +25% e cresce mais rápido.', mod: { harvestPay: 0.25, growSpeed: 0.2 } },
+    10: { label: 'Lenda da horticultura', eff: 'Colheitas +40%, XP + e sem sementes.', mod: { harvestPay: 0.4, growSpeed: 0.3, freeSeeds: 1 } },
   },
 };
 /** Retorna os bônus de mastery acumulados até o nível atual de uma habilidade. */
@@ -318,7 +324,7 @@ export function skillLevelFromXp(xp) {
 const DEFAULT_STATS = {
   meals: 0, sleeps: 0, showers: 0, chats: 0, workHours: 0, workHoursToday: 0, workDay: 0, furnitureBought: 0, paintings: 0,
   workouts: 0, gifts: 0, kisses: 0, movies: 0, studies: 0, haircuts: 0, rainDances: 0, bikeDist: 0, taxiRides: 0, petPets: 0, petPlays: 0, petFeeds: 0,
-  lifeEventsToday: 0, dates: 0,
+  lifeEventsToday: 0, dates: 0, harvests: 0, petTrains: 0,
 };
 
 export class PlayerState extends Emitter {
@@ -341,7 +347,11 @@ export class PlayerState extends Emitter {
     this.homes = [];           // ids das casas que o jogador comprou (pode morar em qualquer uma)
     this.homeId = null;        // id da casa em que mora atualmente
     this.job = { level: 0, xp: 0 };
-    this.skills = { cooking: 0, charisma: 0, logic: 0, fitness: 0, creativity: 0 };
+    this.skills = { cooking: 0, charisma: 0, logic: 0, fitness: 0, creativity: 0, gardening: 0 };
+    this.garden = { plantedDay: 0, watered: false };   // ciclo de horticultura
+    this.messages = [];                                  // telefone: mensagens recebidas
+    this.age = 22;                                       // idade do personagem
+    this.birthdayDay = 1;                                // dia do calendário do aniversário
     this.rels = {};
     this.items = { flowers: 0, chocolate: 0, teddy: 0, ring: 0, bike: 0 };
     this.pet = null;             // { kind: 'dog' | 'cat', name, hunger, love, energy, color }
@@ -387,6 +397,16 @@ export class PlayerState extends Emitter {
     if (s.skills && typeof s.skills === 'object') {
       for (const k of Object.keys(this.skills)) if (Number.isFinite(s.skills[k])) this.skills[k] = Math.max(0, s.skills[k]);
     }
+    if (s.garden && typeof s.garden === 'object') {
+      this.garden = { plantedDay: Number(s.garden.plantedDay) || 0, watered: !!s.garden.watered };
+    }
+    if (Array.isArray(s.messages)) {
+      this.messages = s.messages.filter((m) => m && typeof m === 'object').slice(-40).map((m) => ({
+        from: String(m.from || 'Alguém').slice(0, 16), text: String(m.text || '').slice(0, 120), icon: String(m.icon || '💬'), time: String(m.time || ''),
+      }));
+    }
+    if (Number.isFinite(s.age)) this.age = clamp(s.age, 18, 90);
+    if (Number.isFinite(s.birthdayDay)) this.birthdayDay = clamp(Math.round(s.birthdayDay), 1, 30);
     if (s.rels && typeof s.rels === 'object') {
       this.rels = {};
       for (const [id, r] of Object.entries(s.rels)) {
@@ -441,6 +461,7 @@ export class PlayerState extends Emitter {
       autonomy: this.autonomy, lastBillDay: this.lastBillDay, settings: this.settings, tutorial: this.tutorial,
       emotion: this.emotion, emotionT: this.emotionT, reputation: this.reputation,
       memories: this.memories, aspirationTier: this.aspirationTier, aspirationScore: this.aspirationScore,
+      garden: this.garden, messages: this.messages, age: this.age, birthdayDay: this.birthdayDay,
     };
   }
 
@@ -626,6 +647,60 @@ export class PlayerState extends Emitter {
   mastery(id) { return masteryOf(this.skills, id); }
   /** Bônus combinado de mastery (todas as habilidades). */
   masteryAll() { return masteryAll(this.skills); }
+
+  // ── Horticultura
+  /** Semente gratuita se o mestre de horticultura for nível 10. */
+  seedCost() { return this.mastery('gardening').freeSeeds ? 0 : 5; }
+  /** Planta uma semente no dia atual. */
+  plantCrop(day) {
+    if (this.garden.plantedDay === day) return false;
+    this.garden.plantedDay = day; this.garden.watered = false;
+    this.emit('garden', { action: 'plant' });
+    return true;
+  }
+  /** Rega a planta (se plantada hoje). */
+  waterCrop(day) {
+    if (this.garden.plantedDay !== day) return false;
+    this.garden.watered = true;
+    this.emit('garden', { action: 'water' });
+    return true;
+  }
+  /** Colheita: a planta está pronta no dia seguinte à sementeira. */
+  harvestCrop(day, mastery) {
+    if (!this.garden.plantedDay || this.garden.plantedDay >= day) return null;
+    const m = mastery || this.mastery('gardening');
+    const grow = 1 + (m.growSpeed || 0);
+    const base = 18 + this.skillLevel('gardening') * 4;
+    const pay = Math.round(base * grow * (1 + (m.harvestPay || 0)));
+    this.garden.plantedDay = 0; this.garden.watered = false;
+    this.emit('garden', { action: 'harvest', pay });
+    return pay;
+  }
+  /** A colheita está pronta (dia seguinte à sementeira). */
+  cropReady(day) { return !!this.garden.plantedDay && this.garden.plantedDay < day; }
+
+  // ── Telefone / mensagens
+  /** Registra uma mensagem recebida. */
+  addMessage(from, text, icon = '💬') {
+    this.messages.push({ from: String(from).slice(0, 16), text: String(text).slice(0, 120), icon, time: this._clockStr() });
+    if (this.messages.length > 40) this.messages.splice(0, this.messages.length - 40);
+    this.emit('message', { from, text, icon });
+  }
+  unreadCount() { return this._unread || 0; }
+  markMessagesRead() { this._unread = 0; this.emit('messages-read'); }
+
+  // ── Aniversário e idade
+  /** Hoje é o dia do aniversário? */
+  isBirthday(day) { return this.birthdayDay === (((day - 1) % 30) + 1); }
+  /** Celebra o aniversário: envelhece e concede um presente. */
+  celebrateBirthday(day) {
+    this.age = Math.min(90, this.age + 1);
+    const gift = 80 + this.age * 10;
+    this.addMoney(gift);
+    this.remember(`Aniversário: ${this.age} anos`, 'money');
+    this.emit('birthday', { age: this.age, gift });
+    return { age: this.age, gift };
+  }
 
   // ── Eventos de vida
   /** Rolagem de um evento de vida (retorno null se nenhum ocorrer). Aplica o efeito. */

@@ -319,6 +319,8 @@ button.chip:active { transform: scale(.96); }
 .mem .ic { font-size: 16px; }
 .mem span:last-child { color: #445; }
 .mastery { margin: 6px 0 0 32px; font-size: 12px; color: #b07d00; font-weight: 700; }
+#tools button .badge { position: absolute; top: -4px; right: -4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #ef476f; color: #fff; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+#tools button { position: relative; }
 .goal.done .ic span { display: none; }
 
 /* Loja */

@@ -198,6 +198,16 @@ export class Game {
       audio.play('levelup');
       if (this.player && tiers.length) this.overlay.confetti(this.player.x, this.player.z);
     });
+    st.on('birthday', ({ age, gift }) => {
+      ui.toast(`🎂 Feliz aniversário! Você completou ${age} anos (+§${gift}).`, '🎂', 'gold');
+      audio.play('levelup');
+      if (this.player) this.overlay.confetti(this.player.x, this.player.z);
+    });
+    st.on('message', ({ from, text, icon }) => {
+      st._unread = (st._unread || 0) + 1;
+      ui.toast(`${icon} ${from}: ${text}`, icon, '');
+      audio.play('notify');
+    });
   }
 
   // ───────────────────────── Rede
@@ -417,6 +427,7 @@ export class Game {
       this._reputation(dt);
       this._applyHoliday(dt);
       this._lifeEvents(dt);
+      this._messages(dt);
       this._needs(dt);
       this.runner.update(dt);
       if (this.socialLock) this._updateSocialLock();
@@ -521,6 +532,34 @@ export class Game {
     }
   }
 
+  /** Mensagens do telefone: moradores mandam mensagens ocasionalmente. */
+  _messages(dt) {
+    const st = this.state;
+    this.msgT = (this.msgT || 0) + dt * TIME_RATE;
+    if (this.msgT < 90) return;              // a cada ~90 min de jogo, checa
+    this.msgT = 0;
+    if (st.messages.length > 35) return;    // não sobrecarregar
+    // fonte: um NPC por perto ou um conhecido com alguma relação
+    const senders = [];
+    const p = this.player;
+    for (const a of this.actors.npcs) {
+      if (a.visible !== false && !a.gone && Math.hypot(a.x - p.x, a.z - p.z) < 120) senders.push(a);
+    }
+    for (const [id, r] of Object.entries(st.rels)) {
+      if (r.friend > 10) { const uid = id.slice(2); const a = id.startsWith('npc:') ? this.actors.getNpc(uid) : this.actors.getPlayer(uid); if (a && a.visible !== false) senders.push(a); }
+    }
+    if (!senders.length || Math.random() > 0.5) return;
+    const a = pick(senders);
+    const lines = {
+      chat: ['E aí, tudo bem?', 'Que bom te ver por aqui!', 'Vem conversar um pouco?'],
+      compliment: ['Você está batendo recordes!', 'Sua fama cresce a cada dia.'],
+      invite: ['Temos um plano hoje, vem?', 'Vamos tomar um café?'],
+      gift: ['Posso lhe dar algo?', 'Trouxe um presentinho pra você.'],
+    };
+    const kind = pick(Object.keys(lines));
+    st.addMessage(a.name, pick(lines[kind]), a.isNpc ? '🧑' : '👤');
+  }
+
   // ───────────────────────── Necessidades críticas
   _needs(dt) {
     const st = this.state, n = st.needs, p = this.player;
@@ -585,6 +624,11 @@ export class Game {
       this._lastHoliday = c.day;
       this.ui.toast(`${hol.icon} ${hol.name}! ${hol.desc}`, hol.icon, 'gold');
       audio.play('notify');
+    }
+    // Aniversário do personagem
+    if (st.isBirthday(c.day) && this._lastBirthday !== c.day) {
+      this._lastBirthday = c.day;
+      const b = st.celebrateBirthday(c.day);
     }
     if (c.weekday < 5) {
       if (c.hour === 8 && c.minute >= 45 && this.reminded !== c.day) {
