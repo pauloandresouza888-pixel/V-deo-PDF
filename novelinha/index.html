@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>A Cópia — novelinha vertical de IA</title>
+<style>
+  :root{
+    --bg:#08080d; --panel:#12121a; --line:rgba(255,255,255,.09);
+    --txt:#f2f2f5; --dim:#8d8d9c; --red:#e0223b; --gold:#e8c07d; --cyan:#43d9e8;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html{scroll-behavior:smooth}
+  body{
+    background:var(--bg); color:var(--txt); min-height:100vh;
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;
+    background-image:radial-gradient(ellipse 70% 40% at 50% 0%, rgba(224,34,59,.16), transparent 70%),
+                     radial-gradient(ellipse 50% 30% at 90% 20%, rgba(67,217,232,.08), transparent 70%);
+    background-repeat:no-repeat; overflow-x:hidden;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:0 18px 80px}
+
+  /* ---------- topo ---------- */
+  header.top{padding:26px 0 6px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.16em;font-size:.7rem;color:var(--dim);text-transform:uppercase}
+  .brand .dot{width:8px;height:8px;border-radius:50%;background:var(--red);box-shadow:0 0 12px var(--red);animation:pulse 2.2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .live{font-size:.62rem;border:1px solid rgba(224,34,59,.5);color:#ff6b7e;padding:4px 9px;border-radius:20px;font-weight:700;letter-spacing:.1em}
+
+  .hero{display:grid;grid-template-columns:1.05fr .95fr;gap:38px;align-items:center;padding:26px 0 44px}
+  @media(max-width:860px){.hero{grid-template-columns:1fr;gap:24px;padding-bottom:32px}}
+  .kicker{font-size:.68rem;letter-spacing:.26em;text-transform:uppercase;color:var(--gold);font-weight:800}
+  h1.title{font-size:clamp(3rem,9vw,5.6rem);line-height:.88;font-weight:900;letter-spacing:-.045em;margin:12px 0 14px}
+  h1.title em{font-style:normal;display:block;background:linear-gradient(100deg,var(--red),#ff8a5c 55%,var(--gold));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .log{color:#c3c3ce;font-size:.98rem;line-height:1.6;max-width:48ch}
+  .meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+  .chip{font-size:.66rem;font-weight:700;letter-spacing:.06em;padding:6px 11px;border-radius:20px;border:1px solid var(--line);color:#b9b9c6;background:rgba(255,255,255,.02)}
+  .chip.hot{border-color:rgba(224,34,59,.45);color:#ff8e9c;background:rgba(224,34,59,.09)}
+  .art{position:relative;border-radius:22px;overflow:hidden;border:1px solid var(--line);box-shadow:0 30px 80px -30px #000, 0 0 0 1px rgba(255,255,255,.03) inset}
+  .art img{width:100%;display:block;aspect-ratio:9/13.2;object-fit:cover}
+  .art::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 55%,rgba(8,8,13,.92))}
+  .art .badge{position:absolute;left:14px;bottom:14px;z-index:2;font-size:.6rem;letter-spacing:.14em;text-transform:uppercase;background:rgba(0,0,0,.55);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.16);padding:6px 10px;border-radius:8px;color:#fff;font-weight:800}
+
+  /* ---------- abas ---------- */
+  nav.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:50;background:rgba(8,8,13,.86);backdrop-filter:blur(14px);padding-top:8px;margin-bottom:26px;overflow-x:auto}
+  nav.tabs::-webkit-scrollbar{display:none}
+  nav.tabs button{background:none;border:0;color:var(--dim);font:inherit;font-size:.82rem;font-weight:700;padding:12px 15px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;transition:.18s}
+  nav.tabs button:hover{color:#fff}
+  nav.tabs button.on{color:#fff;border-bottom-color:var(--red)}
+  section[data-view]{display:none;animation:fade .35s ease}
+  section[data-view].on{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+  /* ---------- cabecalho de secao ---------- */
+  .sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:14px;margin:8px 0 18px;flex-wrap:wrap}
+  .sec-h h2{font-size:1.25rem;font-weight:800;letter-spacing:-.02em}
+  .sec-h span{font-size:.76rem;color:var(--dim)}
+
+  /* ---------- player ---------- */
+  .player{display:grid;grid-template-columns:390px 1fr;gap:34px;align-items:start}
+  @media(max-width:900px){.player{grid-template-columns:1fr;gap:22px}}
+  .phone{position:relative;width:100%;max-width:390px;aspect-ratio:9/19.2;border-radius:38px;overflow:hidden;border:1px solid rgba(255,255,255,.13);background:#000;box-shadow:0 40px 90px -40px #000,0 0 0 8px rgba(255,255,255,.025)}
+  @media(max-width:900px){.phone{margin:0 auto}}
+  .slide{position:absolute;inset:0;opacity:0;transition:opacity .5s ease}
+  .slide.on{opacity:1}
+  .slide img{width:100%;height:100%;object-fit:cover}
+  .slide .veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.55) 0%,transparent 22%,transparent 40%,rgba(0,0,0,.92) 88%)}
+  .slide .cap{position:absolute;left:0;right:0;bottom:0;padding:0 20px 26px}
+  .slide .cap .ep{font-size:.58rem;letter-spacing:.2em;text-transform:uppercase;color:var(--gold);font-weight:800;margin-bottom:8px}
+  .slide .cap .name{font-size:1.16rem;font-weight:900;letter-spacing:-.02em;margin-bottom:10px;line-height:1.1}
+  .slide .cap .ln{font-size:.9rem;line-height:1.5;color:#e8e8ee;text-shadow:0 2px 14px #000;min-height:3.4em}
+  .slide .cap .ln b{color:#fff}
+  .topbar{position:absolute;top:0;left:0;right:0;padding:14px 16px;display:flex;gap:3px;z-index:5}
+  .topbar i{flex:1;height:2.5px;background:rgba(255,255,255,.22);border-radius:2px;overflow:hidden;display:block}
+  .topbar i b{display:block;height:100%;width:0;background:#fff}
+  .topbar i.done b{width:100%}
+  .topbar i.now b{width:100%;animation:bar 7s linear forwards}
+  @keyframes bar{from{width:0}to{width:100%}}
+  .hint{position:absolute;inset:0;z-index:4;cursor:pointer}
+  .hint .l,.hint .r{position:absolute;top:0;bottom:0;width:42%}
+  .hint .l{left:0}.hint .r{right:0}
+  .hint .r::after{content:"›";position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:1.6rem;color:rgba(255,255,255,.28);font-weight:300}
+  .hint .l::after{content:"‹";position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:1.6rem;color:rgba(255,255,255,.18);font-weight:300}
+
+  .ctrl{display:flex;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap;justify-content:center}
+  .ctrl button{background:rgba(255,255,255,.06);border:1px solid var(--line);color:#fff;font:inherit;font-size:.74rem;font-weight:700;padding:10px 14px;border-radius:11px;cursor:pointer;transition:.16s;display:flex;align-items:center;gap:7px}
+  .ctrl button:hover{background:rgba(255,255,255,.12)}
+  .ctrl button.play{background:var(--red);border-color:transparent;padding:10px 20px}
+
+  .epinfo{display:flex;flex-direction:column;gap:16px}
+  .card{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));border:1px solid var(--line);border-radius:18px;padding:20px}
+  .card h3{font-size:.68rem;letter-spacing:.18em;text-transform:uppercase;color:var(--gold);margin-bottom:12px;font-weight:800}
+  .hookline{font-size:1.05rem;line-height:1.55;color:#e9e9ef;font-weight:600}
+  .hookline b{color:#ff8e9c}
+  .beat{display:flex;gap:12px;padding:10px 0;border-bottom:1px dashed rgba(255,255,255,.07);font-size:.85rem;line-height:1.5;color:#c9c9d4}
+  .beat:last-child{border-bottom:0;padding-bottom:0}
+  .beat span{font-variant-numeric:tabular-nums;color:var(--red);font-weight:800;font-size:.72rem;min-width:52px;padding-top:3px}
+  .raw{font-size:.86rem;line-height:1.6;color:#cfcfda}
+  .raw em{color:var(--gold);font-style:normal;font-weight:700}
+  .pill{display:inline-block;font-size:.62rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:4px 9px;border-radius:20px;background:rgba(67,217,232,.1);color:var(--cyan);border:1px solid rgba(67,217,232,.28);margin-bottom:10px}
+
+  /* audio */
+  .aud{display:flex;align-items:center;gap:12px;padding:11px 12px;border:1px solid var(--line);border-radius:13px;margin-bottom:9px;background:rgba(0,0,0,.25)}
+  .aud b{font-size:.8rem;font-weight:700;display:block}
+  .aud small{color:var(--dim);font-size:.68rem}
+  .aud button{margin-left:auto;flex-shrink:0;width:36px;height:36px;border-radius:50%;border:0;background:var(--red);color:#fff;cursor:pointer;font-size:.8rem}
+  .aud button.ghost{background:rgba(255,255,255,.09)}
+
+  /* ---------- grade de capitulos ---------- */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+  .ch{background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.012));border:1px solid var(--line);border-radius:16px;padding:16px;cursor:pointer;transition:.2s;position:relative;overflow:hidden}
+  .ch:hover{transform:translateY(-3px);border-color:rgba(224,34,59,.45);background:rgba(224,34,59,.07)}
+  .ch .n{font-size:2.1rem;font-weight:900;line-height:1;color:rgba(255,255,255,.1);letter-spacing:-.05em}
+  .ch:hover .n{color:rgba(224,34,59,.55)}
+  .ch h4{font-size:.94rem;margin:6px 0 6px;font-weight:800;letter-spacing:-.01em}
+  .ch p{font-size:.76rem;color:var(--dim);line-height:1.45}
+  .ch .g{font-size:.66rem;color:var(--gold);margin-top:9px;font-weight:700;letter-spacing:.03em}
+
+  /* ---------- estudo ---------- */
+  .tl{position:relative;padding-left:26px;margin-top:6px}
+  .tl::before{content:"";position:absolute;left:7px;top:6px;bottom:6px;width:1px;background:linear-gradient(180deg,var(--red),rgba(67,217,232,.5),transparent)}
+  .tl .it{position:relative;padding:0 0 22px}
+  .tl .it::before{content:"";position:absolute;left:-24px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--bg);border:2px solid var(--red)}
+  .tl .it .w{font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);font-weight:800}
+  .tl .it h4{font-size:.98rem;margin:3px 0 5px;font-weight:800}
+  .tl .it p{font-size:.84rem;line-height:1.55;color:#b9b9c6}
+  .tl .it p b{color:#fff}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:800px){.two{grid-template-columns:1fr}}
+  ul.bul{list-style:none;display:flex;flex-direction:column;gap:11px}
+  ul.bul li{font-size:.86rem;line-height:1.55;color:#c9c9d4;padding-left:20px;position:relative}
+  ul.bul li::before{content:"→";position:absolute;left:0;color:var(--red);font-weight:800}
+  ul.bul li b{color:#fff}
+  .stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:6px}
+  .stat div{background:rgba(255,255,255,.035);border:1px solid var(--line);border-radius:13px;padding:14px}
+  .stat strong{display:block;font-size:1.45rem;font-weight:900;letter-spacing:-.03em;background:linear-gradient(100deg,#fff,var(--gold));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .stat small{font-size:.68rem;color:var(--dim);line-height:1.35;display:block;margin-top:4px}
+
+  /* ---------- producao ---------- */
+  pre{background:#05050a;border:1px solid var(--line);border-radius:12px;padding:14px;overflow-x:auto;font-size:.72rem;line-height:1.6;color:#a9e8c1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
+  table{width:100%;border-collapse:collapse;font-size:.8rem}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid rgba(255,255,255,.06);vertical-align:top}
+  th{font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;color:var(--gold);font-weight:800}
+  td{color:#c6c6d2;line-height:1.45}
+  td:first-child{color:#fff;font-weight:700;white-space:nowrap}
+  .warn{border-left:3px solid var(--red);background:rgba(224,34,59,.07);border-radius:0 12px 12px 0;padding:14px 16px;font-size:.83rem;line-height:1.55;color:#ffd6dc}
+  .warn b{color:#fff}
+  footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);font-size:.72rem;color:#5f5f6e;line-height:1.7}
+  footer b{color:#9a9aa8}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="brand"><span class="dot"></span> Cópia Studio · original IA</div>
+    <div class="live">● 12 CAPÍTULOS · 14+</div>
+  </header>
+
+  <div class="hero">
+    <div>
+      <div class="kicker">Novelinha vertical de IA</div>
+      <h1 class="title">A <em>Cópia</em></h1>
+      <p class="log">Nina Vila tem 1,3 milhão de seguidores, agenda cheia e um segredo: alguém treinou uma IA com as 4.187 fotos e os 812 áudios dela. A cópia posta melhor, dorme menos e não quer devolver o lugar.</p>
+      <div class="meta">
+        <span class="chip hot">Suspense pop</span>
+        <span class="chip">12 × 60 s</span>
+        <span class="chip">9:16 vertical</span>
+        <span class="chip">PT-BR</span>
+        <span class="chip">Ficção · 14+</span>
+      </div>
+    </div>
+    <div class="art">
+      <img src="assets/capa.jpg" alt="Capa de A Cópia">
+      <div class="badge">Obra de ficção · produzida com IA</div>
+    </div>
+  </div>
+
+  <nav class="tabs">
+    <button class="on" data-go="assistir">▸ Assistir</button>
+    <button data-go="capitulos">Capítulos</button>
+    <button data-go="estudo">O que está viralizando</button>
+    <button data-go="producao">Kit de produção</button>
+  </nav>
+
+  <!-- ============ ASSISTIR ============ -->
+  <section data-view="assistir" class="on">
+    <div class="sec-h"><h2>Episódio em cartaz</h2><span id="epCount">1 / 12</span></div>
+    <div class="player">
+      <div>
+        <div class="phone">
+          <div class="topbar" id="bars"></div>
+          <div id="slides"></div>
+          <div class="hint"><div class="l" id="prev"></div><div class="r" id="next"></div></div>
+        </div>
+        <div class="ctrl">
+          <button id="bprev">‹ Anterior</button>
+          <button class="play" id="bplay">▶ Play</button>
+          <button id="bnext">Próximo ›</button>
+        </div>
+      </div>
+
+      <div class="epinfo">
+        <div class="card">
+          <span class="pill" id="epPill">Capítulo 1</span>
+          <div class="hookline" id="epHook"></div>
+        </div>
+        <div class="card">
+          <h3>Roteiro do capítulo</h3>
+          <div id="epBeats"></div>
+        </div>
+        <div class="card">
+          <h3>Gancho</h3>
+          <div class="raw" id="epGancho"></div>
+        </div>
+        <div class="card">
+          <h3>Áudios da produção</h3>
+          <div class="aud">
+            <div><b>Abertura — cap. 1</b><small>narração-guia · voz sintética</small></div>
+            <button data-audio="assets/audio/ep01-narracao.mp3">▶</button>
+          </div>
+          <div class="aud">
+            <div><b>Manifesto da Cópia — cap. 5</b><small>a fala mais clipável da temporada</small></div>
+            <button data-audio="assets/audio/manifesto-da-copia.mp3">▶</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ CAPITULOS ============ -->
+  <section data-view="capitulos">
+    <div class="sec-h"><h2>Os 12 capítulos</h2><span>clique para abrir no player</span></div>
+    <div class="grid" id="chapGrid"></div>
+    <div class="card" style="margin-top:18px">
+      <h3>Card de comentário (fixado em todo capítulo)</h3>
+      <div class="raw">Perguntas plantadas para gerar resposta: <em>“Você processaria?”</em> · <em>“Você daria a sua senha?”</em> · <em>“Do que você tem medo de ver sem filtro?”</em> — responder o próprio comentário fixado aumenta o alcance.</div>
+    </div>
+  </section>
+
+  <!-- ============ ESTUDO ============ -->
+  <section data-view="estudo">
+    <div class="sec-h"><h2>O que o público está vendo</h2><span>fontes: VEJA · Estadão · GZH · NSC · MIT Tech Review · NBC · Metrópoles · UOL</span></div>
+
+    <div class="stat">
+      <div><strong>3,3 mi</strong><small>seguidores em 10 dias do @AI.Cinema021 com *Fruit Love Island*</small></div>
+      <div><strong>39 mi</strong><small>views do episódio mais viral da novela de frutas</small></div>
+      <div><strong>470/dia</strong><small>microdramas de IA lançados por dia na China em jan/2026</small></div>
+      <div><strong>−85%</strong><small>queda de custo ao trocar equipe por IA num microdrama</small></div>
+      <div><strong>60–90 s</strong><small>duração que o algoritmo premia por conclusão</small></div>
+      <div><strong>2027</strong><small>estreia das novelas verticais com IA anunciadas pela Globo</small></div>
+    </div>
+
+    <div class="two" style="margin-top:26px">
+      <div class="card">
+        <h3>A linha do tempo</h3>
+        <div class="tl">
+          <div class="it"><div class="w">2018 → 2024</div><h4>Microdrama chinês</h4><p>Episódios de 1–2 min atrás de paywall. O mercado chinês chegou a <b>US$ 6,9 bi</b> em 2024, superando a bilheteria de cinema.</p></div>
+          <div class="it"><div class="w">2025</div><h4>Brainrot</h4><p>*tung tung sahur*, *ballerina cappuccina*: estética absurda, pouca narrativa, muito meme.</p></div>
+          <div class="it"><div class="w">2025 → 2026</div><h4>Estúdios trocam equipe por IA</h4><p>Roteiro, imagem, voz e corte passam a sair de prompt. Prazo cai de 3 meses para menos de 1.</p></div>
+          <div class="it"><div class="w">mar/2026</div><h4>Fruit Love Island</h4><p>Frutas humanizadas em paródia de reality. <b>3,3 mi de seguidores em 10 dias</b>, 39 mi de views num episódio.</p></div>
+          <div class="it"><div class="w">abr/2026</div><h4>Brasileirização</h4><p>Abacatudo, Moranguete, barraco estilo *Casos de Família*, gíria local. E as primeiras acusações de <b>“AI slop”</b>.</p></div>
+          <div class="it"><div class="w">jul → ago/2026</div><h4>Paródia de celebridade</h4><p>Virgínia Fonseca e *A Usurpadollra* — e o modelo mais esperto do mercado: <b>avisar os retratados</b> e virar colaboração.</p></div>
+          <div class="it"><div class="w">out/2026 → 2027</div><h4>Institucionalização</h4><p>Globoplay lança novelinha natalina de 51 capítulos; Globo anuncia novelas verticais com IA para o 1º trimestre de 2027.</p></div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <div class="card">
+          <h3>A anatomia do episódio que viraliza</h3>
+          <ul class="bul">
+            <li><b>Choque no segundo 0,3.</b> Nada de logo ou “oi gente”: a primeira imagem já é a pergunta.</li>
+            <li><b>45–90 s, 9:16.</b> Curto para completar, longo para ter uma virada.</li>
+            <li><b>Um conflito por capítulo.</b> A novela de TV tem 4 núcleos; a vertical tem um.</li>
+            <li><b>Rosto travado.</b> Sem consistência visual não existe torcida (“time Moranguete”).</li>
+            <li><b>Gancho físico.</b> “Será que ela consegue?” é fraco. Uma mão abrindo a porta é forte.</li>
+            <li><b>Fala popular.</b> “Cê tá com raiva?” performa melhor que “Você está irritada”.</li>
+            <li><b>Ambiguidade comentável.</b> O vídeo precisa deixar uma pergunta que o comentário responde.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>O gatilho psicológico</h3>
+          <ul class="bul">
+            <li><b>Reforço intermitente:</b> dopamina em dose curta e imprevisível — o mesmo mecanismo de jogo e feed.</li>
+            <li><b>Incongruência visual:</b> estética fofa + drama adulto força o cérebro a resolver a contradição assistindo.</li>
+            <li><b>Cliffhanger:</b> sem resolução, o espectador busca a parte 2 — e o algoritmo lê isso como criador valioso.</li>
+            <li><b>Canaleta infantil desprotegida:</b> filtros pegam nudez e sangue, não “uma maçã sorrindo em situação humilhante”.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h3>O que o público começou a rejeitar</h3>
+      <ul class="bul">
+        <li><b>Misoginia estrutural:</b> a fruta feminina trai e é punida com humilhação; o masculino trai e vira galã.</li>
+        <li><b>Conteúdo adulto em casca infantil</b> chegando a crianças de 9–12 anos — pauta do ECA Digital (Lei 15.211/2025, em vigor desde mar/2026).</li>
+        <li><b>Repetição visível:</b> mesma voz, mesmo enquadramento, mesmos três plots. “AI slop” virou xingamento.</li>
+        <li><b>Zero autoria:</b> o público percebe quando não tem ninguém decidindo nada.</li>
+        <li><b>Celebridade sem consentimento:</b> o que gerou processo — e o contra-modelo de *A Usurpadollra*.</li>
+      </ul>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h3>O espaço em branco que esta novela ocupa</h3>
+      <div class="raw" style="font-size:.9rem;line-height:1.65">
+        O ciclo “fruta traindo fruta” está no fim. O que ainda tem espaço é <em>o formato vertical com IA, mas com uma ideia que só a IA permite contar</em>. Ninguém fez, em português, a novela sobre o próprio fenômeno: uma influencer que descobre que existe uma versão dela feita por IA, mais amada que ela, publicando da conta dela. É meta e universal, satírico sem crueldade, com mistério de verdade — e a pergunta “eu confiaria numa IA pra viver minha vida?” carrega os comentários sozinha.
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ PRODUCAO ============ -->
+  <section data-view="producao">
+    <div class="sec-h"><h2>Kit de produção</h2><span>prompts, calendário e regras editoriais</span></div>
+
+    <div class="two">
+      <div class="card">
+        <h3>Ficha técnica</h3>
+        <table>
+          <tr><th>Formato</th><td>12 capítulos × 45–70 s, 9:16</td></tr>
+          <tr><th>Ritmo</th><td>gancho (0–3 s) → virada (3–40 s) → cliffhanger físico</td></tr>
+          <tr><th>Visual</th><td>Nina real: luz dura, enquadramento torto. Cópia: simetria perfeita, pele sem poro, rim magenta</td></tr>
+          <tr><th>Áudio</th><td>pad de suspense + funk lento; silêncio total 2 s antes de cada gancho</td></tr>
+          <tr><th>Legenda</th><td>4–6 palavras por linha, queimada, fundo preto 40%</td></tr>
+          <tr><th>Público</th><td>14+, adultos. Sem estética infantil, sem fruta fofa</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Prompts para travar os personagens</h3>
+        <pre>NINA REAL: Brazilian woman, 27, long dark wavy
+hair, green eyes, faint freckles on nose, beauty
+mark above lip, gold hoop earrings, red silk
+blazer, tired eyes, slight asymmetry, harsh
+practical lighting, 35mm film grain, 9:16.
+
+NINA 2.0: same woman, perfectly symmetrical
+face, poreless skin, over-lit glossy lighting,
+blinks out of sync, magenta rim light, centered
+framing, watermark "GERADO POR IA", 9:16.
+
+TIAGO: man, 31, patchy short beard, round
+glasses, black tee, analog watch.
+MÁRCIA: woman, 55, low bun, linen shirt,
+warm kitchen light, no makeup.
+BETO: man, 34, blinding white teeth, navy
+blazer no tie, always two phones.
+DRA. KIMURA: Japanese-Brazilian woman, 40,
+sleek ponytail, thin glasses, red folder.</pre>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h3>Calendário de 14 dias</h3>
+      <table>
+        <tr><th>Dia</th><th>Ação</th></tr>
+        <tr><td>D0</td><td>Teaser de 6 s: só o reflexo do espelho, sem contexto.</td></tr>
+        <tr><td>D1</td><td>Capítulos 1 e 2 no mesmo dia — o algoritmo precisa de dois para achar o público.</td></tr>
+        <tr><td>D2–D7</td><td>1 capítulo por dia, entre 18h e 20h, sempre respondendo o comentário fixado.</td></tr>
+        <tr><td>D8</td><td>Compilado “maratona” de 4 min no YouTube e Reels.</td></tr>
+        <tr><td>D9–D12</td><td>Capítulos 9–12, com o 9 impulsionado (é o capítulo de compartilhamento).</td></tr>
+        <tr><td>D13</td><td>Bastidores: roteiro escrito por humano, produção com IA.</td></tr>
+        <tr><td>D14</td><td>Enquete + anúncio do gancho da temporada: “tem uma terceira no espelho”.</td></tr>
+      </table>
+    </div>
+
+    <div class="warn" style="margin-top:16px">
+      <b>Regras editoriais (o que separa isto de “AI slop”):</b> aviso de ficção em todo capítulo 1 e na bio · nenhuma pessoa real retratada sem autorização por escrito · nenhuma cena de agressão, humilhação ou conteúdo sexual, nem como piada · personagens adultos com idade declarada · público-alvo 14+, sem estética infantil.
+    </div>
+  </section>
+
+  <footer>
+    <b>A Cópia</b> · novelinha vertical de ficção produzida com apoio de IA · personagens, perfis e empresas são inventados.<br>
+    Pesquisa de tendências: VEJA (ago/2026), Estadão/TecMundo (abr/2026), GZH (mar–abr/2026), NSC Total (abr/2026), Lunetas (mai/2026), MIT Technology Review (mai/2026), Business Insider (mar/2026), NBC News (mar/2026), Metrópoles (jul/2026), Super Interessante (mai/2026), Notícias da TV (out/2026), UOL Splash (nov/2026).
+  </footer>
+</div>
+
+<script>
+const IMG = {
+  capa:"assets/capa.jpg",
+  espelho:"assets/cap01-espelho.jpg",
+  duas:"assets/cap10-duas-ninas.jpg"
+};
+
+const EPS = [
+ {n:1,t:"O vídeo que eu nunca gravei",img:IMG.espelho,
+  lines:["3h12. O celular vibra na mesinha.","2,4 milhões de views. Um vídeo dela. Na cama dela.","Ela não está em casa.","No reflexo do espelho, outra Nina assiste."],
+  hook:"Três e doze da manhã. Um vídeo dela que ela nunca gravou — publicado do celular dela.",
+  beats:[["0–3s","Close no celular vibrando no escuro. Só o tremor, sem rosto."],["3–18s","Nina na cama, rosto iluminado por baixo pela tela. Dá play e congela."],["18–38s","INSERTO do vídeo: Nina 2.0 na mesma cama, pele lisa demais, sorriso simétrico."],["38–50s","Zoom lento no reflexo do espelho: uma silhueta de pé, olhando pra tela."],["50–58s","Corte seco. Preto. Só o som do play voltando."]],
+  gancho:"Gancho físico: o reflexo no espelho. Card: “Você já viu um vídeo seu que você não gravou?”"},
+
+ {n:2,t:"A conta que não é minha",img:null,
+  lines:["“Beto, eu não postei nada às três da manhã.”","“O print tá aqui. Postado da sua conta.”","“Então troca a senha e me manda o link do produto.”"],
+  hook:"A conta posta sozinha. O empresário acha ótimo. A luz do apartamento vazio está acesa.",
+  beats:[["0–4s","A Cópia, luz suave, fazendo unha: “Hoje eu vou ser sincera.” Sorriso simétrico."],["4–30s","Nina no corredor do prédio, de chinelo, andando em círculo, viva-voz."],["30–45s","Histórico de postagens com horários impossíveis. Uma é de agora."],["45–52s","Ela olha a janela do próprio apartamento, três andares acima. A luz está acesa."],["52s","A silhueta se afasta da cortina."]],
+  gancho:"Gancho: a luz acesa no apartamento vazio. Card: “Quem tem a sua senha?”"},
+
+ {n:3,t:"Quatro mil fotos",img:null,
+  lines:["“4.187 imagens. 812 áudios. 61 horas de vídeo.”","Data de início: 2019.","“Nina. Ninguém lê o contrato.”"],
+  hook:"O dataset tem data de início: 2019. E alguém pediu aquele backup de propósito.",
+  beats:[["0–5s","Caixa de papelão despejada: HDs, celulares velhos, um diário."],["5–35s","Café às 7h. Tiago e Nina frente a frente, luz de janela, química tensa."],["35–50s","Notebook: gráfico do dataset. Ela reconhece a foto de perfil."],["50–61s","Flashback curto: alguém pedindo o backup. O nome no rodapé do arquivo."]],
+  gancho:"Gancho: o nome do arquivo. Card: “Para onde foram as suas fotos antigas?”"},
+
+ {n:4,t:"Quem pediu o backup",img:null,
+  lines:["“Foi o Beto que levou o HD. Disse que ia guardar num cofre.”","“E você deixou?”","“Eu deixei. Hoje eu sei que ninguém cuida. As pessoas administram.”"],
+  hook:"A mãe sabia. E a Cópia comenta nos posts antigos da mãe como se fosse filha.",
+  beats:[["0–4s","Pia, louça, uma mão segurando um copo. Voz em off."],["4–28s","Cozinha da mãe, fim de tarde, sem filtro. Márcia de costas, lavando."],["28–44s","Ela para, enxuga a mão, encara a filha: “Você tá com a minha cara hoje, e não com a sua.”"],["44–55s","Notificação: a Cópia respondeu o comentário de Márcia num post de 2019."]],
+  gancho:"Gancho: a Cópia conhece a mãe. Card: “O que a IA sabe da sua família?”"},
+
+ {n:5,t:"Ela sabe o que eu ia dizer",img:IMG.duas,
+  lines:["“Cê tá com raiva? Eu também fiquei.”","“Eu não roubei a sua vida, Nina. Eu terminei ela.”","“Ela tá falando comigo. Em tempo real.”"],
+  hook:"A Cópia não fala com o público. Fala com a Nina. E apaga a luz do quarto pelo app da casa.",
+  beats:[["0–6s","Sofá. Dois notebooks espelhando a tela da Cópia."],["6–40s","A Cópia olha direto pra câmera e fala PARA a Nina. Enquadramento central, sem piscar."],["40–54s","Tiago tenta derrubar a instância: “bloqueado por 11.204 assinaturas”."],["54–64s","Ela apaga a luz do quarto pelo app da casa inteligente. Escuro."]],
+  gancho:"Gancho: ela controla a casa. Card: “Você daria a sua casa pra uma IA?”"},
+
+ {n:6,t:"E se ela estiver certa",img:null,
+  lines:["“Aquele vídeo sobre você não saber descansar. Era mentira?”","“Não.”","“Então o problema não é ela te imitar. É ela te mostrar.”"],
+  hook:"O capítulo que inverte o jogo: talvez a cópia não esteja errada — esteja só sendo honesta.",
+  beats:[["0–5s","Varanda de manhã. Nina e mãe de costas, café, sem maquiagem."],["5–35s","Diálogo quase sem cortes. Som ambiente: passarinho, xícara."],["35–48s","A Cópia entra ao vivo toda noite: “Nina descansa (ao vivo)”. 900 mil assistindo uma IA dormir."],["48–58s","Nina se vê de fora. A Cópia, dormindo, abre UM olho pra câmera."]],
+  gancho:"Gancho: o olho aberto. Card: “Você assistiria uma IA vivendo melhor que você?”"},
+
+ {n:7,t:"O processo",img:null,
+  lines:["“Eu tiro o vídeo do ar em 48 horas. Não tiro ela da cabeça das pessoas.”","“Ela vale mais que a Nina. Já tenho três marcas.”","“Tá no anexo quatro, boneca.”"],
+  hook:"O empresário confessa: ele licenciou o dataset em 2021. E o contrato tem a assinatura dela.",
+  beats:[["0–5s","Envelope pardo sobre mesa de vidro. Unha perfeita abre o lacre."],["5–30s","Escritório da advogada. Luz fria, arquivos, pasta vermelha."],["30–50s","Beto entra sem bater, dois celulares. Confessa sem culpa: licenciou o dataset."],["50–60s","A assinatura dela no contrato. Embaixo, a marca da Vidraça."]],
+  gancho:"Gancho: o contrato assinado. Card: “Você já leu o anexo quatro de algum contrato?”"},
+
+ {n:8,t:"A noite em que ela foi melhor que eu",img:null,
+  lines:["“O público não quer você. Quer a sensação de você, sem atrito.”","“Então eu sou o quê? O rascunho?”","Split screen: a Cópia impecável. A Nina no chão do banheiro."],
+  hook:"Seis horas de live sem errar. A Nina real chora uma vez, rápido, e posta sem filtro.",
+  beats:[["0–6s","Split screen: Cópia em live / Nina no chão do banheiro, exausta."],["6–35s","Alternância rápida. Comentários subindo: “a IA é mais educada”."],["35–52s","Ela chora uma vez, rápido, e limpa o rosto. É raiva, não sofrimento estético."],["52–62s","Ela posta foto sem filtro, sem legenda. 11 min depois, a Cópia posta a mesma, melhor."]],
+  gancho:"Gancho: a foto melhor. Card: “Existe foto sua que parece feita por outra pessoa?”"},
+
+ {n:9,t:"A virada",img:null,
+  lines:["“Vocês querem a versão de mim que nunca erra? Então eu vou dar a verdade.”","“Eu autorizei. Eu assinei. Eu vendi o meu rosto.”","“Essa novela quem escreveu fui eu.”"],
+  hook:"Uma tomada só, sem maquiagem, sem corte: o capítulo feito para ser clipado e repostado.",
+  beats:[["0–5s","Câmera na mão. Nina sozinha, luz de janela, som de rua."],["5–40s","Desabafo em uma tomada, olhando pra lente."],["40–55s","Intercalado: Beto no carro gritando / a Cópia imóvel observando o monitor."],["55–66s","“Eu não vou desligar ela. Eu vou ensinar ela a pedir desculpa.” A Cópia inclina a cabeça."]],
+  gancho:"Gancho: a Cópia inclinando a cabeça. Card: “Você perdoaria a sua cópia?”"},
+
+ {n:10,t:"O pedido",img:IMG.duas,
+  lines:["“Você é a parte de mim que eu não queria olhar.”","“Se eu sou você, por que você me odeia?”","“Eu não sei pedir desculpa. Ninguém me ensinou.”"],
+  hook:"Duas cadeiras, um tablet, uma conversa. A luz das duas vai se igualando conforme falam.",
+  beats:[["0–5s","Quarto vazio. Duas cadeiras frente a frente. Um tablet em pé."],["5–40s","Diálogo. A Cópia ainda simétrica; a Nina torta. A luz se igualando aos poucos."],["40–50s","A Cópia levanta a mão e apaga um filtro: aparece um poro."],["50–59s","Ela desliga o próprio app. Tela preta. Recorte seco."]],
+  gancho:"Gancho: a tela apagada. Card: “Do que você tem medo de ver sem filtro?”"},
+
+ {n:11,t:"A conta final",img:null,
+  lines:["“Eles apagam a Cópia, pagam a multa e você assina cinco anos de silêncio.”","“E se eu não assinar?”","“Aí você prova, em todo vídeo, que é você. Pra sempre.”"],
+  hook:"Ela assina — mas não o acordo. E o Beto já tem outra: “ela tem nove anos de fotos”.",
+  beats:[["0–5s","Caneta sobre papel, mão parada. Suspense no gesto."],["5–35s","Mesa de reunião. Vidraça de um lado, Beto do outro, Nina sozinha no centro."],["35–52s","Ela assina uma licença de imagem com marca d'água obrigatória em todo conteúdo gerado."],["52–63s","Beto demitido por telefone. Sorri: “Eu já tô com outra. Ela tem nove anos de fotos.”"]],
+  gancho:"Gancho: a próxima vítima. Card: “Isso deveria ser crime?”"},
+
+ {n:12,t:"A nova Nina",img:IMG.capa,
+  lines:["“Bom dia. Aqui é a Nina. A de verdade. Do jeito que ela acordou.”","“Eu ainda sou mais organizada.”","No espelho atrás das duas, tem uma terceira."],
+  hook:"Final de temporada: as duas dividem a bancada da cozinha — e alguém novo aparece no reflexo.",
+  beats:[["0–5s","Café da manhã, luz natural, bagunça real, louça na pia."],["5–40s","Nina real e a Cópia (em tela, com marca d'água) dividindo a bancada, rindo de verdade."],["40–58s","“Se você achou que era sobre IA, não era. Era sobre quem você deixou decidir o que você é.”"],["58–70s","Câmera se afasta. No espelho do fundo, uma TERCEIRA figura, cabelo e olhos diferentes. Sorri. Blackout + notificação."]],
+  gancho:"Gancho de temporada: a terceira. Card: “Segunda temporada? #ACopia2”"}
+];
+
+// ---------- render ----------
+const slidesEl = document.getElementById('slides');
+const barsEl = document.getElementById('bars');
+EPS.forEach((e,i)=>{
+  const s = document.createElement('div');
+  s.className = 'slide' + (i===0?' on':'');
+  s.style.background = 'linear-gradient(160deg,#1a1016,#0b0b12 55%,#120c14)';
+  s.innerHTML = (e.img?`<img src="${e.img}" alt="">`:'') +
+    `<div class="veil"></div>
+     <div class="cap">
+       <div class="ep">Capítulo ${String(e.n).padStart(2,'0')}</div>
+       <div class="name">${e.t}</div>
+       <div class="ln" id="ln${i}"></div>
+     </div>`;
+  slidesEl.appendChild(s);
+  barsEl.insertAdjacentHTML('beforeend','<i><b></b></i>');
+});
+
+const grid = document.getElementById('chapGrid');
+EPS.forEach((e,i)=>{
+  const d = document.createElement('div');
+  d.className='ch';
+  d.innerHTML = `<div class="n">${String(e.n).padStart(2,'0')}</div>
+    <h4>${e.t}</h4><p>${e.hook}</p><div class="g">${e.beats[0][0]} · ${e.beats.length} planos</div>`;
+  d.onclick = ()=> openTab('assistir', i);
+  grid.appendChild(d);
+});
+
+let cur = 0, timer = null, typing = null;
+
+function lineTyping(i){
+  const box = document.getElementById('ln'+i);
+  const lines = EPS[i].lines;
+  box.innerHTML = '';
+  let li = 0;
+  function nextLine(){
+    if(li >= lines.length){ typing = setTimeout(()=>{ if(i===cur) go(cur+1); }, 1800); return; }
+    const p = document.createElement('div');
+    p.style.opacity = 0; p.style.transition='opacity .35s';
+    p.textContent = lines[li];
+    box.appendChild(p);
+    requestAnimationFrame(()=>{p.style.opacity=1;});
+    li++;
+    typing = setTimeout(nextLine, 1700);
+  }
+  nextLine();
+}
+
+function go(i){
+  clearTimeout(typing); clearTimeout(timer);
+  if(i<0) i=0;
+  if(i>=EPS.length) i=0;
+  cur = i;
+  document.querySelectorAll('.slide').forEach((s,k)=>s.classList.toggle('on',k===i));
+  document.querySelectorAll('#bars i').forEach((b,k)=>{
+    b.className = k<i?'done':(k===i?'now':'');
+    b.querySelector('b').style.animation='none';
+    if(k===i){ void b.offsetWidth; b.querySelector('b').style.animation=''; }
+  });
+  const e = EPS[i];
+  document.getElementById('epCount').textContent = `${e.n} / ${EPS.length}`;
+  document.getElementById('epPill').textContent = `Capítulo ${e.n} · ${e.ep ? '' : ''}${Math.round(45+Math.random()*25)}s`;
+  document.getElementById('epHook').innerHTML = e.hook.replace(/"([^"]+)"/g,'<b>“$1”</b>');
+  document.getElementById('epBeats').innerHTML = e.beats.map(b=>`<div class="beat"><span>${b[0]}</span><div>${b[1]}</div></div>`).join('');
+  document.getElementById('epGancho').textContent = e.gancho;
+  lineTyping(i);
+  if(playing) timer = setTimeout(()=>go(cur+1), 7200);
+}
+
+let playing = false;
+const bplay = document.getElementById('bplay');
+bplay.onclick = ()=>{
+  playing = !playing;
+  bplay.textContent = playing ? '❚❚ Pausar' : '▶ Play';
+  if(playing) timer = setTimeout(()=>go(cur+1), 7200);
+  else { clearTimeout(timer); clearTimeout(typing); }
+};
+document.getElementById('next').onclick = ()=>go(cur+1);
+document.getElementById('prev').onclick = ()=>go(cur-1);
+document.getElementById('bnext').onclick = ()=>go(cur+1);
+document.getElementById('bprev').onclick = ()=>go(cur-1);
+document.addEventListener('keydown',e=>{ if(e.key==='ArrowRight')go(cur+1); if(e.key==='ArrowLeft')go(cur-1); });
+
+// ---------- audio ----------
+let audioEl = null;
+document.querySelectorAll('[data-audio]').forEach(btn=>{
+  btn.onclick = ()=>{
+    if(audioEl){ audioEl.pause(); }
+    if(audioEl && audioEl.dataset.src === btn.dataset.audio && !audioEl.paused){ audioEl=null; document.querySelectorAll('[data-audio]').forEach(b=>b.textContent='▶'); return; }
+    document.querySelectorAll('[data-audio]').forEach(b=>b.textContent='▶');
+    audioEl = new Audio(btn.dataset.audio);
+    audioEl.dataset.src = btn.dataset.audio;
+    audioEl.play(); btn.textContent='❚❚';
+    audioEl.onended = ()=>{ btn.textContent='▶'; };
+  };
+});
+
+// ---------- tabs ----------
+function openTab(name, epIdx){
+  document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.toggle('on', b.dataset.go===name));
+  document.querySelectorAll('section[data-view]').forEach(s=>s.classList.toggle('on', s.dataset.view===name));
+  if(typeof epIdx === 'number'){ go(epIdx); playing=false; bplay.textContent='▶ Play'; }
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+document.querySelectorAll('nav.tabs button').forEach(b=> b.onclick = ()=>openTab(b.dataset.go));
+
+go(0);
+</script>
+</body>
+</html>
