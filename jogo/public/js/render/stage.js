@@ -263,7 +263,12 @@ export class Stage {
     this.q = clamp(n, 0, 5);
     const r = this.renderer;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    r.setPixelRatio(this.q >= 5 ? (this.software ? 0.5 : 0.75) : this.q >= 1 ? Math.min(dpr, 1) : dpr);
+    // Celular: pixelRatio baixo economiza memória de framebuffer — o iPhone (DPR 3) estoura
+    // a GPU com DPR 1+ em cenas pesadas. Em qualidade >=4 (mobile) usamos 0.75; em 5, 0.5.
+    const pr = this.mobile
+      ? (this.q >= 5 ? 0.5 : this.q >= 4 ? 0.75 : 1)
+      : (this.q >= 5 ? (this.software ? 0.5 : 0.75) : this.q >= 1 ? Math.min(dpr, 1) : dpr);
+    r.setPixelRatio(pr);
     this.post.setLevel(this.noPost ? 4 : this.q);
     const size = this.q < 3 ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== size) {

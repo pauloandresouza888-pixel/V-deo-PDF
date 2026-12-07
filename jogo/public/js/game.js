@@ -77,7 +77,10 @@ export class Game {
       setAvatarDetail('low');
       setAvatarBudget(4);            // celular: menos modelos de avatar na memória da GPU
       setNpcRange(80);
-      this.stage.applyQuality(Math.max(this.stage.q, 4)); // qualidade mínima: evita crash de renderização no celular
+      // Celular: qualidade alta (4+) desliga pós-processamento e sombras (os dois maiores
+      // consumidores de fillrate/memória que derrubam a GPU do iPhone). Mantemos pelo menos 4.
+      this.stage.applyQuality(Math.max(this.stage.q, 4));
+      this.stage.noPost = true;      // no celular: pós-processamento desligado em qualquer nível
     } else {
       setAvatarDetail(this.stage.q <= 1 ? 'high' : this.stage.q <= 3 ? 'medium' : 'low');
     }
