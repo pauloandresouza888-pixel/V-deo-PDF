@@ -59,7 +59,10 @@ export const SKILLS = [
   { id: 'fitness', name: 'Fitness', icon: '💪', desc: 'Mais disposição.' },
   { id: 'creativity', name: 'Criatividade', icon: '🎨', desc: 'Pinturas mais valiosas.' },
   { id: 'gardening', name: 'Horticultura', icon: '🌱', desc: 'Cultivar e vender produtos.' },
+  { id: 'fishing', name: 'Pesca', icon: '🎣', desc: 'Pescar e vender peixe.' },
 ];
+/** Mapa de id -> nome das habilidades (para mensagens/ações). */
+export const SKILL_NAMES = Object.fromEntries(SKILLS.map((s) => [s.id, s.name]));
 // XP necessário para atingir cada nível (0..10)
 export const SKILL_XP = [0, 15, 40, 80, 140, 220, 320, 450, 600, 800, 1000];
 
@@ -98,6 +101,11 @@ export const SKILL_MASTERY = {
     5:  { label: 'Jardineiro dedicado',  eff: 'Colheitas mais rentáveis.', mod: { harvestPay: 0.15 } },
     8:  { label: 'Mestre das plantas',  eff: 'Colheitas +25% e cresce mais rápido.', mod: { harvestPay: 0.25, growSpeed: 0.2 } },
     10: { label: 'Lenda da horticultura', eff: 'Colheitas +40%, XP + e sem sementes.', mod: { harvestPay: 0.4, growSpeed: 0.3, freeSeeds: 1 } },
+  },
+  fishing: {
+    5:  { label: 'Pescador atento',  eff: 'Peixe mais valioso.', mod: { fishPay: 0.15 } },
+    8:  { label: 'Pescador experiente', eff: 'Mais capturas.', mod: { fishPay: 0.25, fishCatch: 0.15 } },
+    10: { label: 'Lenda das águas',  eff: 'Peixe +40%, captura + e sem custo.', mod: { fishPay: 0.4, fishCatch: 0.2, freeFish: 1 } },
   },
 };
 /** Retorna os bônus de mastery acumulados até o nível atual de uma habilidade. */
@@ -324,7 +332,7 @@ export function skillLevelFromXp(xp) {
 const DEFAULT_STATS = {
   meals: 0, sleeps: 0, showers: 0, chats: 0, workHours: 0, workHoursToday: 0, workDay: 0, furnitureBought: 0, paintings: 0,
   workouts: 0, gifts: 0, kisses: 0, movies: 0, studies: 0, haircuts: 0, rainDances: 0, bikeDist: 0, taxiRides: 0, petPets: 0, petPlays: 0, petFeeds: 0,
-  lifeEventsToday: 0, dates: 0, harvests: 0, petTrains: 0,
+  lifeEventsToday: 0, dates: 0, harvests: 0, petTrains: 0, fishes: 0,
 };
 
 export class PlayerState extends Emitter {
@@ -347,7 +355,7 @@ export class PlayerState extends Emitter {
     this.homes = [];           // ids das casas que o jogador comprou (pode morar em qualquer uma)
     this.homeId = null;        // id da casa em que mora atualmente
     this.job = { level: 0, xp: 0 };
-    this.skills = { cooking: 0, charisma: 0, logic: 0, fitness: 0, creativity: 0, gardening: 0 };
+    this.skills = { cooking: 0, charisma: 0, logic: 0, fitness: 0, creativity: 0, gardening: 0, fishing: 0 };
     this.garden = { plantedDay: 0, watered: false };   // ciclo de horticultura
     this.messages = [];                                  // telefone: mensagens recebidas
     this.age = 22;                                       // idade do personagem

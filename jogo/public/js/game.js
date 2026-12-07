@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Stage } from './render/stage.js';
 import { WorldView } from './world.js';
 import { Actors, LocalPlayer, setNpcRange } from './actors.js';
-import { PlayerState, NEEDS, GIFTS, GOALS, jobOf, BIKE, PET_KINDS, taxiFare, ASPIRATIONS, EMOTIONS, EMOTION_BY_ID, PERK_BONUS, MEMORY_KINDS } from './state.js';
+import { PlayerState, NEEDS, GIFTS, GOALS, jobOf, BIKE, PET_KINDS, taxiFare, ASPIRATIONS, EMOTIONS, EMOTION_BY_ID, PERK_BONUS, MEMORY_KINDS, SKILL_NAMES } from './state.js';
 import { Net } from './net.js';
 import { Overlay } from './overlay.js';
 import { UI } from './ui.js';
@@ -808,6 +808,16 @@ export class Game {
     if (partner) {
       items.push({ icon: '💕', label: 'Passear a dois', small: partner.a.name, onClick: () => this.enqueue('dateWalk', { kind: 'point', x: this.player.x, z: this.player.z }) });
     }
+    // Treino com professor: oferece as habilidades ensinadas no lote atual
+    const trainSkills = this._trainSkills();
+    if (trainSkills.length) {
+      items.push({ sep: true, icon: '📚', label: 'Treinar com professor', small: trainSkills.map((s) => SKILL_NAMES[s]).join(', '), onClick: () => this._pickTrain(x, y, trainSkills) });
+    }
+    // Pesca: disponível na praia ou no porto
+    const lot = this.lotId ? LOT_BY_ID[this.lotId] : null;
+    if (lot && ['beach', 'port'].includes(lot.type)) {
+      items.push({ icon: '🎣', label: 'Pescar', onClick: () => this.enqueue('fish', { kind: 'point', x: this.player.x, z: this.player.z }) });
+    }
     if (st.items.bike > 0) {
       items.push({ icon: '🚲', label: this.player.riding ? 'Descer da bicicleta' : 'Montar na bicicleta', onClick: () => this.toggleBike() });
     }
@@ -817,6 +827,24 @@ export class Game {
       onClick: () => { st.autonomy = (st.autonomy + 1) % 3; this.ui.toast('Autonomia: ' + ['desligada', 'só emergências', 'total'][st.autonomy], '🤖'); },
     });
     this.ui.openMenu(x, y, st.name, st.moodLabel + ' ' + st.moodEmoji, items);
+  }
+
+  /** Habilidades que podem ser treinadas no lote atual (local público de treino). */
+  _trainSkills() {
+    const lot = this.lotId ? LOT_BY_ID[this.lotId] : null;
+    if (!lot) return [];
+    const map = { school: ['logic', 'creativity'], library: ['logic'], gym: ['fitness'], restaurant: ['cooking'], studio: ['creativity'] };
+    return map[lot.type] || [];
+  }
+
+  /** Menu para escolher qual habilidade treinar com o professor. */
+  _pickTrain(x, y, skills) {
+    const items = skills.map((s) => ({
+      icon: '📚', label: `Treinar ${SKILL_NAMES[s]}`, small: `§25 · +XP`,
+      onClick: () => { this.state._trainSkill = s; this.enqueue('train', { kind: 'point', x: this.player.x, z: this.player.z }); },
+    }));
+    items.push({ icon: '❌', label: 'Voltar', danger: true, onClick: () => this._selfMenu(x, y) });
+    this.ui.openMenu(x, y, 'Treinar com professor', 'Escolha a habilidade', items);
   }
 
   _lootClick() {

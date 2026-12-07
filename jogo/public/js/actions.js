@@ -1,11 +1,12 @@
 // Ações do jogador: definições, fila e execução.
 
-import { GIFTS, jobOf, JOBS, isWorkTime, shiftActive, currentShift, PERK_BONUS, masteryAll } from './state.js';
+import { GIFTS, jobOf, JOBS, isWorkTime, shiftActive, currentShift, PERK_BONUS, masteryAll, SKILL_NAMES } from './state.js';
 import { setShowerWater } from './render/furniture.js';
 // isWorkTime vive em state.js (horário de expediente); reexportado para compatibilidade.
 export { isWorkTime };
 import { pick, clamp } from './util.js';
 import { NPC_LINES } from '/shared/npcs.js';
+import { LOT_BY_ID } from '/shared/world.js';
 
 const PLAYER_LINES = {
   chat: ['Oi! Tudo bem?', 'Como vai?', 'Belo dia hoje!', 'O que você anda fazendo?', 'Gosto de morar aqui!'],
@@ -599,6 +600,74 @@ export const ACTIONS = {
       st.stats.petTrains = (st.stats.petTrains || 0) + 1;
       const tricks = ['Senta! 🐕', 'Dá a pata! 🐾', 'Roda! 🔄', 'Faz o morto! 🐾'];
       g.ui.toast(pick(tricks) + ' Seu pet aprendeu um truque!', '🐾', 'gold');
+    },
+  },
+
+  // ───────────────────────── Treino com professor
+  // Ação de ponto: treinar uma habilidade com um professor no local apropriado.
+  train: {
+    label: 'Treinar com professor', icon: '📚', dur: 14, cost: 25, pose: 'study',
+    can: (g) => {
+      const st = g.state;
+      if (!st.canAfford(25)) return '§25';
+      const lot = g.lotId ? LOT_BY_ID[g.lotId] : null;
+      if (!lot) return 'Precisa estar num local de treino (escola, academia, biblioteca, restaurante, ateliê).';
+      const ok = { school: ['logic', 'creativity'], library: ['logic'], gym: ['fitness'], restaurant: ['cooking'], studio: ['creativity'] };
+      const skills = ok[lot.type];
+      if (!skills) return 'Esse local não oferece treinamento.';
+      if (!skills.includes(g.state._trainSkill)) return 'Essa habilidade não é ensinada aqui.';
+      return null;
+    },
+    begin: (g, a) => { g.audio.play('pop'); fx(g, a, '📖'); },
+    done: (g, a) => {
+      const st = g.state, skill = st._trainSkill;
+      const m = masteryAll(st);
+      const xpGain = Math.round(30 * (1 + (m.studyXp || 0)) * st.repMult);
+      st.spend(25);
+      st.addSkill(skill, xpGain);
+      need(g, 'fun', 6); need(g, 'energy', -4);
+      st.stats.studies++;
+      st.addRep(0.3);
+      g.ui.toast(`Treino com professor: +${xpGain} XP em ${SKILL_NAMES[skill]}.`, '📚', 'gold');
+    },
+  },
+
+  // ───────────────────────── Pesca
+  fish: {
+    label: 'Pescar', icon: '🎣', dur: 10, cost: 5, pose: 'use',
+    can: (g) => {
+      const st = g.state;
+      if (!st.mastery('fishing').freeFish && !st.canAfford(5)) return '§5';
+      const lot = g.lotId ? LOT_BY_ID[g.lotId] : null;
+      if (!lot || !['beach', 'port'].includes(lot.type)) return 'Precisa estar na praia ou no porto para pescar.';
+      return null;
+    },
+    begin: (g, a) => { g.audio.play('water'); a.fxT = 0; },
+    tick: (g, a, dt) => {
+      a.fxT -= dt;
+      if (a.fxT > 0) return;
+      a.fxT = 1.0;
+      g.fx.emoji(a.player.x, a.player.z, pick(['🎣', '💧', '🐟']), { y: 1.6, dur: 0.9, rise: 0.3 });
+    },
+    done: (g) => {
+      const st = g.state, m = masteryAll(st);
+      const free = m.freeFish;
+      if (!free) st.spend(5);
+      const catchChance = Math.min(0.95, 0.75 + (m.fishCatch || 0));
+      const catch_ = Math.random() < catchChance;
+      if (catch_) {
+        const pay = Math.round((12 + st.skillLevel('fishing') * 5) * (1 + (m.fishPay || 0)));
+        st.addMoney(pay);
+        need(g, 'hunger', 20); need(g, 'fun', 14);
+        st.stats.fishes = (st.stats.fishes || 0) + 1;
+        st.addRep(0.2);
+        g.audio.play('coin');
+        g.ui.toast(`Pesca realizada! Vendeu peixe: +§${pay}`, '🐟', 'gold');
+      } else {
+        need(g, 'fun', 6);
+        g.ui.toast('Nada hoje… tente outra hora.', '🎣');
+      }
+      xp(g, 'fishing', 9);
     },
   },
 };
