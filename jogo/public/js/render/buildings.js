@@ -639,7 +639,8 @@ export class Buildings {
       }
       w.h += (target - w.h) * k;
       if (w.mesh) w.mesh.scale.y = w.h;
-      w.extras.visible = w.h > 2.2;
+      // Janelas só aparecem quando a parede está alta o suficiente (proporcional a K).
+      w.extras.visible = w.h > 1.2 * K;
     }
     // Telhados
     let occl = false;
@@ -654,14 +655,18 @@ export class Buildings {
       let hide = false;
       const s = r.lot.shell;
       if (focus) {
-        if (focus.x > s.x0 - 0.5 && focus.x < s.x1 + 1.5 && focus.z > s.z0 - 0.5 && focus.z < s.z1 + 1.5) hide = true;      // dentro de casa
+        // Dentro da casa: o envelope cobre a área de paredes + a área de entrada,
+        // para o telhado sumir assim que o jogador entrar (mesmo na porta).
+        if (focus.x > s.x0 - 1.0 && focus.x < s.x1 + 2.0 && focus.z > s.z0 - 1.0 && focus.z < s.z1 + 2.0) hide = true;
         else if (!r.isHouse && focus.x > s.x0 - 9 && focus.x < s.x1 + 10 && focus.z > s.z0 - 9 && focus.z < s.z1 + 10) hide = true;   // perto de um comércio: corte aberto
         else if (occl && _ray.intersectBox(r.box, _hit) && _hit.distanceTo(cam) < _rayLen - 0.3) hide = true;                      // o telhado esconde o jogador
       }
       r.k += ((hide ? 1 : 0) - r.k) * (1 - Math.exp(-dt * 10));
       if (r.k < 0.01) r.k = 0;
       r.mesh.visible = r.k < 0.97;
-      r.mesh.position.y = r.k * r.k * 3.2;
+      // O telhado sobe proporcional à altura (dollhouse): com o escalonamento K,
+      // subir só 3.2 não revela o interior — precisa subir acima do topo da casa.
+      r.mesh.position.y = r.k * r.k * ROOF_H * 1.4;
       r.mesh.scale.setScalar(1 - r.k * 0.35);
     }
   }
