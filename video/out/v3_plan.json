@@ -1,0 +1,152 @@
+{
+ "total": 52.81,
+ "events": [
+  {
+   "file": "v3-nar1.mp3",
+   "who": "nar",
+   "start": 0.0,
+   "id": "nar1"
+  },
+  {
+   "file": "v3-cida1.mp3",
+   "who": "cida",
+   "start": 5.34,
+   "id": "cida1"
+  },
+  {
+   "file": "v3-nino1.mp3",
+   "who": "nino",
+   "start": 11.08,
+   "id": "nino1"
+  },
+  {
+   "file": "v3-nino2.mp3",
+   "who": "nino",
+   "start": 16.52,
+   "id": "nino2"
+  },
+  {
+   "file": "v3-cida2.mp3",
+   "who": "cida",
+   "start": 22.14,
+   "id": "cida2"
+  },
+  {
+   "file": "v3-nino3.mp3",
+   "who": "nino",
+   "start": 28.28,
+   "id": "nino3"
+  },
+  {
+   "file": "v3-cida3.mp3",
+   "who": "cida",
+   "start": 34.74,
+   "id": "cida3"
+  },
+  {
+   "file": "v3-nino4.mp3",
+   "who": "nino",
+   "start": 41.36,
+   "id": "nino4"
+  },
+  {
+   "file": "v3-nar2.mp3",
+   "who": "nar",
+   "start": 46.45,
+   "id": "nar2"
+  }
+ ],
+ "bell": 45.800000000000004,
+ "planos": [
+  [
+   "still",
+   "estab",
+   0.0,
+   2.2
+  ],
+  [
+   "still",
+   "forno",
+   2.2,
+   5.07
+  ],
+  [
+   "shot",
+   "cidaLow",
+   5.22,
+   8.09
+  ],
+  [
+   "shot",
+   "cidaClose",
+   8.09,
+   10.96
+  ],
+  [
+   "shot",
+   "ninoPerfil",
+   10.96,
+   13.5712
+  ],
+  [
+   "shot",
+   "ninoClose",
+   13.5712,
+   16.4
+  ],
+  [
+   "shot",
+   "ninoFront",
+   16.4,
+   22.02
+  ],
+  [
+   "shot",
+   "cidaFront",
+   22.02,
+   28.16
+  ],
+  [
+   "shot",
+   "ninoPerfil",
+   28.16,
+   30.8732
+  ],
+  [
+   "shot",
+   "ninoClose",
+   30.8732,
+   34.620000000000005
+  ],
+  [
+   "shot",
+   "cidaLow",
+   34.620000000000005,
+   37.93000000000001
+  ],
+  [
+   "shot",
+   "cidaClose",
+   37.93000000000001,
+   41.24
+  ],
+  [
+   "shot",
+   "ninoFront",
+   41.24,
+   46.300000000000004
+  ],
+  [
+   "still",
+   "camp",
+   46.300000000000004,
+   48.32640000000001
+  ],
+  [
+   "still",
+   "cidoSorri",
+   48.32640000000001,
+   52.81
+  ]
+ ]
+}
