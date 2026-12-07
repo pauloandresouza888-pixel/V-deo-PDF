@@ -1,6 +1,6 @@
 // Estado do jogador: necessidades, dinheiro, habilidades, carreira, relacionamentos, metas.
 
-import { clamp, Emitter } from './util.js';
+import { clamp, Emitter, store } from './util.js';
 
 export const NEEDS = [
   { id: 'hunger', name: 'Fome', icon: '🍔', color: '#f4a261', decay: 0.062 },
@@ -377,7 +377,26 @@ export class PlayerState extends Emitter {
     this._lastPromotion = null;
     this.autonomy = 1;
     this.lastBillDay = 1;
-    this.settings = { sound: true, music: false };
+    this.settings = {
+      sound: true, music: false,
+      // Mecânicas que afetam desempenho/carga: podem ser desligadas para rodar melhor em dispositivos móveis.
+      npcs: true,       // moradores da cidade (AI e pathfinding)
+      players: true,    // outros jogadores em tempo real (multiplayer)
+      dayNight: true,   // ciclo dia/noite e céu
+      weather: true,    // clima e precipitação (chuva)
+      pets: true,       // animal de estimação
+      lifeEvents: true, // eventos de vida, memórias e feriados
+      // Gráficos: controles individuais além da predefinição (Alto/Médio/Baixo).
+      gfxShadows: true,    // sombras direcionais
+      gfxPost: true,       // efeitos pós (bloom, TAA, oclusão de ambiente)
+      gfxClouds: true,     // nuvens dinâmicas no céu
+      gfxShadowDetail: true, // detalhe de sombra (mapa maior)
+    };
+    // Resgata toggles persistidos (localStorage) para manter a preferência entre sessões.
+    for (const k of Object.keys(this.settings)) {
+      const v = store.get('bv_opt_' + k);
+      if (typeof v === 'boolean') this.settings[k] = v;
+    }
     this.tutorial = {};
   }
 

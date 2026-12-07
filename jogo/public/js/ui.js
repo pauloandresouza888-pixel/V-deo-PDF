@@ -312,6 +312,80 @@ export class UI {
     m.onclick = (e) => { if (e.target.closest('[data-r]') || e.target === m) { m.classList.add('hidden'); m.onclick = null; } };
   }
 
+  /** Modal completo de configurações: gráficos, mecânicas, som e autonomia. Disponível no jogo e na abertura. */
+  showSettings() {
+    const g = this.game, st = g.state, m = $('modal');
+    const renderBody = () => {
+      const gfxPref = store.get('bv_gfx', 'auto');
+      const sw = (on, act, arg) => `<button class="sw ${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}" role="switch" aria-checked="${on}"></button>`;
+      const rows = (icon, label, sub, on, act, arg) => `<div class="row"><span class="ico">${icon}</span><div class="grow"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</div>${sw(on, act, arg)}`;
+      return `<div class="sect">
+        <h3>📈 Gráficos</h3>
+        <div class="gfx-grid">
+          ${GFX.map(([id, name]) => `<button class="gfx-opt ${id === gfxPref ? 'on' : ''}" data-act="gfxset" data-arg="${id}"><b>${name}</b><small>${id === 'auto' ? 'Adapta ao aparelho' : id === 'high' ? 'Máximo de qualidade' : id === 'medium' ? 'Equilíbrio' : 'Leve, ideal para celular'}</small></button>`).join('')}
+        </div>
+        ${rows('🌗', 'Sombras', 'Sombras direcionais — pesam GPU em aparelhos mais fracos', st.settings.gfxShadows, 'tgl', 'gfxShadows')}
+        ${rows('✨', 'Efeitos pós', 'Bloom, oclusão de ambiente e gradação — alto custo de fillrate', st.settings.gfxPost, 'tgl', 'gfxPost')}
+        ${rows('☁️', 'Nuvens', 'Nuvens dinâmicas no céu', st.settings.gfxClouds, 'tgl', 'gfxClouds')}
+        ${rows('🔆', 'Detalhe de sombra', 'Mapa de sombra mais nítido — mais memória de GPU', st.settings.gfxShadowDetail, 'tgl', 'gfxShadowDetail')}
+      </div>
+      <div class="sect">
+        <h3>⚙️ Mecânicas</h3>
+        <p class="note">Desligue sistemas para aliviar a carga de processamento e rodar melhor em dispositivos móveis.</p>
+        ${rows('👥', 'Moradores da cidade', 'NPCs e sua IA — pathfinding e conversas', st.settings.npcs, 'tgl', 'npcs')}
+        ${rows('🌐', 'Outros jogadores', 'Multiplayer em tempo real — sync de posições', st.settings.players, 'tgl', 'players')}
+        ${rows('🌙', 'Ciclo dia/noite', 'Avanço do relógio e céu noturno', st.settings.dayNight, 'tgl', 'dayNight')}
+        ${rows('🌧️', 'Clima', 'Mudanças de tempo e chuva', st.settings.weather, 'tgl', 'weather')}
+        ${rows('🐾', 'Animal de estimação', 'Pet e suas animações', st.settings.pets, 'tgl', 'pets')}
+        ${rows('🎉', 'Eventos de vida', 'Memórias, feriados e eventos aleatórios', st.settings.lifeEvents, 'tgl', 'lifeEvents')}
+      </div>
+      <div class="sect">
+        <h3>🎵 Som</h3>
+        ${rows('🔊', 'Efeitos sonoros', 'Efeitos de interação e ação', st.settings.sound, 'sound')}
+        ${rows('🎵', 'Música ambiente', 'Trilha do bairro', st.settings.music, 'music')}
+      </div>
+      <div class="sect">
+        <h3>🤖 Autonomia</h3>
+        <div class="cats">${AUTONOMY.map((n, i) => `<button data-act="autonomy" data-arg="${i}" class="${st.autonomy === i ? 'on' : ''}">${n}</button>`).join('')}</div>
+      </div>`;
+    };
+    m.innerHTML = `<div class="modal-card wide"><h2>⚙️ Configurações</h2><div class="pbody" id="setBody">${renderBody()}</div><div class="actions"><button class="btn primary" data-r="1">Concluído</button></div></div>`;
+    m.classList.remove('hidden');
+    const body = $('setBody');
+    body.onclick = (e) => {
+      const b = e.target.closest('[data-act]');
+      if (!b || b.disabled) return;
+      const act = b.dataset.act, arg = b.dataset.arg;
+      switch (act) {
+        case 'gfxset': g.stage.setGfx(arg); g.audio.play('click'); break;
+        case 'tgl': {
+          const key = arg;
+          st.settings[key] = !st.settings[key];
+          store.set('bv_opt_' + key, st.settings[key]);
+          if (key.startsWith('gfx')) g.stage.setGfxOpts({ [key]: st.settings[key] });
+          if (key === 'npcs' || key === 'pets') g.applyMechanics();
+          if (key === 'dayNight' && !st.settings.dayNight) g.stage.setHour(12);
+          if (key === 'weather' && !st.settings.weather) g.stage.setWeather('sun');
+          if (key === 'sound') { g.audio.setEnabled(st.settings.sound); store.set('bv_sound', st.settings.sound); }
+          if (key === 'music') { g.audio.init(); g.audio.setMusic(st.settings.music); }
+          g.audio.play('click');
+          body.innerHTML = renderBody();
+          break;
+        }
+        case 'sound': st.settings.sound = !st.settings.sound; store.set('bv_sound', st.settings.sound); g.audio.setEnabled(st.settings.sound); g.audio.play('click'); body.innerHTML = renderBody(); break;
+        case 'music': st.settings.music = !st.settings.music; g.audio.init(); g.audio.setMusic(st.settings.music); body.innerHTML = renderBody(); break;
+        case 'autonomy': st.autonomy = Number(arg); g.audio.play('click'); body.innerHTML = renderBody(); break;
+      }
+    };
+    m.onclick = (e) => {
+      const b = e.target.closest('[data-r]');
+      if (!b) return;
+      m.classList.add('hidden');
+      m.onclick = null;
+      body.onclick = null;
+    };
+  }
+
   openLookEditor() {
     const g = this.game, m = $('modal');
     const tmp = { ...g.state.look };
@@ -409,6 +483,20 @@ export class UI {
       case 'visit': g.visit(arg); this.closePanel(); break;
       case 'sound': st.settings.sound = !st.settings.sound; store.set('bv_sound', st.settings.sound); g.audio.setEnabled(st.settings.sound); g.audio.play('click'); this.refreshPanel(); break;
       case 'music': st.settings.music = !st.settings.music; g.audio.init(); g.audio.setMusic(st.settings.music); this.refreshPanel(); break;
+      case 'gfxset': g.stage.setGfx(arg); g.audio.play('click'); this.refreshPanel(); break;
+      case 'tgl': {
+        const key = arg;
+        st.settings[key] = !st.settings[key];
+        store.set('bv_opt_' + key, st.settings[key]);
+        // Aplica no jogo e no render imediatamente.
+        if (key.startsWith('gfx')) g.stage.setGfxOpts({ [key]: st.settings[key] });
+        if (key === 'npcs' || key === 'pets') g.applyMechanics();
+        if (key === 'dayNight' && !st.settings.dayNight) g.stage.setHour(12);
+        if (key === 'weather' && !st.settings.weather) g.stage.setWeather('sun');
+        g.audio.play('click');
+        this.refreshPanel();
+        break;
+      }
       case 'gfx': {
         const next = GFX[(GFX.findIndex((x) => x[0] === store.get('bv_gfx', 'auto')) + 1) % GFX.length][0];
         g.stage.setGfx(next);
@@ -823,13 +911,41 @@ const PANELS = {
     title: '⚙️ Configurações',
     render(g) {
       const st = g.state;
-      return `<div class="row"><span class="ico">🔊</span><div class="grow"><b>Efeitos sonoros</b></div><button class="btn small ${st.settings.sound ? 'primary' : ''}" data-act="sound">${st.settings.sound ? 'Ligado' : 'Desligado'}</button></div>
-        <div class="row"><span class="ico">🎵</span><div class="grow"><b>Música ambiente</b></div><button class="btn small ${st.settings.music ? 'primary' : ''}" data-act="music">${st.settings.music ? 'Ligada' : 'Desligada'}</button></div>
-        <div class="row"><span class="ico">✨</span><div class="grow"><b>Gráficos</b><small>Sombras, reflexos, brilho e oclusão de ambiente</small></div><button class="btn small" data-act="gfx">${(GFX.find((x) => x[0] === store.get('bv_gfx', 'auto')) || GFX[0])[1]}</button></div>
-        <h3>Autonomia</h3>
+      const gfxPref = store.get('bv_gfx', 'auto');
+      const sw = (on, act, arg) => `<button class="sw ${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}" role="switch" aria-checked="${on}"></button>`;
+      const rows = (icon, label, sub, on, act, arg) => `<div class="row"><span class="ico">${icon}</span><div class="grow"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</div>${sw(on, act, arg)}`;
+      return `<div class="sect">
+        <h3>📈 Gráficos</h3>
+        <div class="gfx-grid">
+          ${GFX.map(([id, name]) => `<button class="gfx-opt ${id === gfxPref ? 'on' : ''}" data-act="gfxset" data-arg="${id}"><b>${name}</b><small>${id === 'auto' ? 'Adapta ao aparelho' : id === 'high' ? 'Máximo de qualidade' : id === 'medium' ? 'Equilíbrio' : 'Leve, ideal para celular'}</small></button>`).join('')}
+        </div>
+        ${rows('🌗', 'Sombras', 'Sombras direcionais — pesam GPU em aparelhos mais fracos', st.settings.gfxShadows, 'tgl', 'gfxShadows')}
+        ${rows('✨', 'Efeitos pós', 'Bloom, oclusão de ambiente e gradação — alto custo de fillrate', st.settings.gfxPost, 'tgl', 'gfxPost')}
+        ${rows('☁️', 'Nuvens', 'Nuvens dinâmicas no céu', st.settings.gfxClouds, 'tgl', 'gfxClouds')}
+        ${rows('🔆', 'Detalhe de sombra', 'Mapa de sombra mais nítido — mais memória de GPU', st.settings.gfxShadowDetail, 'tgl', 'gfxShadowDetail')}
+      </div>
+      <div class="sect">
+        <h3>⚙️ Mecânicas</h3>
+        <p class="note">Desligue sistemas para aliviar a carga de processamento e rodar melhor em dispositivos móveis.</p>
+        ${rows('👥', 'Moradores da cidade', 'NPCs e sua IA — pathfinding e conversas', st.settings.npcs, 'tgl', 'npcs')}
+        ${rows('🌐', 'Outros jogadores', 'Multiplayer em tempo real — sync de posições', st.settings.players, 'tgl', 'players')}
+        ${rows('🌙', 'Ciclo dia/noite', 'Avanço do relógio e céu noturno', st.settings.dayNight, 'tgl', 'dayNight')}
+        ${rows('🌧️', 'Clima', 'Mudanças de tempo e chuva', st.settings.weather, 'tgl', 'weather')}
+        ${rows('🐾', 'Animal de estimação', 'Pet e suas animações', st.settings.pets, 'tgl', 'pets')}
+        ${rows('🎉', 'Eventos de vida', 'Memórias, feriados e eventos aleatórios', st.settings.lifeEvents, 'tgl', 'lifeEvents')}
+      </div>
+      <div class="sect">
+        <h3>🎵 Som</h3>
+        ${rows('🔊', 'Efeitos sonoros', 'Efeitos de interação e ação', st.settings.sound, 'sound')}
+        ${rows('🎵', 'Música ambiente', 'Trilha do bairro', st.settings.music, 'music')}
+      </div>
+      <div class="sect">
+        <h3>🤖 Autonomia</h3>
         <div class="cats">${AUTONOMY.map((n, i) => `<button data-act="autonomy" data-arg="${i}" class="${st.autonomy === i ? 'on' : ''}">${n}</button>`).join('')}</div>
-        <h3>Conta</h3>
-        <p>Seu progresso fica salvo neste navegador. Não troque de navegador se quiser continuar de onde parou.</p>
+      </div>
+      <div class="sect">
+        <h3>💾 Conta</h3>
+        <p class="note">Seu progresso fica salvo neste navegador. Não troque de navegador se quiser continuar de onde parou.</p>
         <button class="btn danger block" data-act="logout">Sair e trocar de morador</button>`;
     },
   },

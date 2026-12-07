@@ -354,6 +354,7 @@ export class Game {
       document.getElementById('loading').classList.add('hidden');
       this.ui.show();
       this._syncPet();
+      this.applySettings();   // aplica gráficos e toggles de mecânica no jogo em curso
       const isl = ISLAND_BY_ID[this.island];
       this.ui.sys(`Bem-vindo a ${isl ? isl.name : CITY_NAME}! Clique no chão para andar e nos objetos para interagir.`);
       if (st.settings.music) audio.setMusic(true);
@@ -405,13 +406,22 @@ export class Game {
   }
 
   update(dt) {
-    this.clock.gameTime += dt * TIME_RATE;
+    const st = this.state;
+    // Mecânicas desligadas: o jogador pôde desativar sistemas para rodar melhor em dispositivos móveis.
+    if (!st.settings.dayNight) {
+      // Céu congelado no dia (sem avanço do relógio e sem ciclo dia/noite).
+      this.clock.gameTime = this._frozenTime ?? this.clock.gameTime;
+      this._frozenTime = this.clock.gameTime;
+    } else {
+      this.clock.gameTime += dt * TIME_RATE;
+      this._frozenTime = this.clock.gameTime;
+    }
     this._syncClock();
-    const wk = weatherAt(this.clock.gameTime);
+    const wk = st.settings.weather ? weatherAt(this.clock.gameTime) : 'sun';
     if (wk !== this.weather) {
       this.weather = wk;
       this.stage.setWeather(wk);
-      if (this.started) this.ui.toast(wk === 'rain' ? 'Começou a chover!' : wk === 'cloud' ? 'O céu ficou nublado.' : 'O sol voltou!', WEATHERS[wk].icon);
+      if (this.started && st.settings.weather) this.ui.toast(wk === 'rain' ? 'Começou a chover!' : wk === 'cloud' ? 'O céu ficou nublado.' : 'O sol voltou!', WEATHERS[wk].icon);
     }
     this.stage.setHour(this.clock.hour + this.clock.minute / 60);
     applyNight(this.stage.night);
@@ -425,9 +435,11 @@ export class Game {
       // Emosião atualiza junto das necessidades; reputação acompanha o humor.
       st.tickEmotion(dt * TIME_RATE);
       this._reputation(dt);
-      this._applyHoliday(dt);
-      this._lifeEvents(dt);
-      this._messages(dt);
+      if (st.settings.lifeEvents) {
+        this._applyHoliday(dt);
+        this._lifeEvents(dt);
+        this._messages(dt);
+      }
       this._needs(dt);
       this.runner.update(dt);
       if (this.socialLock) this._updateSocialLock();
@@ -464,8 +476,10 @@ export class Game {
       this.preview.update(dt, 'idle');
     }
 
-    this.actors.update(dt);
-    if (this.pet) this.pet.update(dt);
+    // Atualiza atores: NPCs e outros jogadores só se as mecânicas estiverem ligadas.
+    if (st.settings.npcs) for (const a of this.actors.npcs.values()) { if (a.visible) a.update(dt); }
+    if (st.settings.players) for (const a of this.actors.players.values()) a.update(dt);
+    if (st.settings.pets && this.pet) this.pet.update(dt);
     this.world.focus = this.player;
     this.world.update(dt, this.stage.rig.yaw, this.clock.gameTime / 60);
     this.input.update(dt);
@@ -1047,6 +1061,37 @@ export class Game {
       this.ui.toast(`${other ? 'Táxi até outra ilha' : 'Táxi até ' + lot.name}: −§${fare}`, '🚕');
       this.fx.emoji(p.x, p.z, '🚕');
     });
+  }
+
+  // ───────────────────────── Configurações de mecânica
+  /** Aplica os toggles de mecânica: visibilidade de NPCs e de pets conforme as configurações. */
+  applyMechanics() {
+    const st = this.state;
+    // NPCs: quando a mecânica está desligada, eles não aparecem nem se atualizam.
+    for (const a of this.actors.npcs.values()) {
+      a.visible = st.settings.npcs;
+      if (a.root) a.root.visible = a.visible;
+    }
+    // Pet: esconde o animal quando a mecânica está desligada (sem remover o estado).
+    if (this.pet) {
+      this.pet.visible = st.settings.pets;
+      if (this.pet.root) this.pet.root.visible = this.pet.visible;
+    }
+  }
+
+  /** Sincroniza as opções ópticas e de mecânica das configurações com o render e o jogo. */
+  applySettings() {
+    const st = this.state;
+    this.stage.setGfxOpts({
+      shadows: st.settings.gfxShadows,
+      post: st.settings.gfxPost,
+      clouds: st.settings.gfxClouds,
+      shadowDetail: st.settings.gfxShadowDetail,
+    });
+    this.applyMechanics();
+    // Refaz a hora/clima para refletir os toggles de ciclo dia-noite e clima.
+    if (!st.settings.dayNight) this.stage.setHour(12);
+    if (!st.settings.weather) this.stage.setWeather('sun');
   }
 
   // ───────────────────────── Pet

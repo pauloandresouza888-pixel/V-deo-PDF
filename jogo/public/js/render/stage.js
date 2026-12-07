@@ -206,6 +206,9 @@ export class Stage {
 
     this.sunDir = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
     fx.uSunDir.value = this.sunDir;
+    // Opções gráficas granulares (sombras, pós, nuvens, detalhe de sombra) vindas das configurações.
+    // Definidas antes da primeira chamada de setHour(), que consulta gfx.clouds.
+    this.gfx = { shadows: true, post: true, clouds: true, shadowDetail: true };
     this.hour = 12;
     this.night = 0;           // 0 = dia, 1 = noite
     this.skyColor = new THREE.Color(0xd6ecff);
@@ -267,16 +270,43 @@ export class Stage {
       this.sun.shadow.mapSize.set(size, size);
       if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
     }
-    this.sun.castShadow = this.q < 4 && !this.mobile;   // celular: sem sombras (economiza memória e fillrate)
+    this.sun.castShadow = this.q < 4 && !this.mobile && this.gfx.shadows;   // celular/sem sombras: economiza memória e fillrate
     setDetail(this.q < 4);
     this.lampsOn = this.q < 4;
     for (const l of this.lamps) { if (this.lampsOn) this.scene.add(l); else this.scene.remove(l); }   // sem luzes extras na qualidade baixa
     this.envBoost = this.q < 4 ? 1 : 1.28;
     if (this.q < 4) this._updateEnv(true);
     else this.scene.environment = null;
+    this._applyGfxOpts();
     this.setHour(this.hour);
     this.resize();
     this._warm = 10; this._acc = 0; this._cnt = 0;
+  }
+
+  /** Aplica os toggles ópticos individuais (sombras, pós, nuvens, detalhe de sombra) sobre a qualidade base. */
+  _applyGfxOpts() {
+    // Sombras: além da qualidade, o usuário pode desligar manualmente.
+    this.sun.castShadow = this.q < 4 && !this.mobile && this.gfx.shadows;
+    // Detalhe de sombra: mapeamento maior só se a qualidade permitir e o toggle estiver ligado.
+    const sd = this.gfx.shadowDetail ? (this.q < 3 ? 2048 : 1024) : 512;
+    if (this.sun.shadow.mapSize.x !== sd) {
+      this.sun.shadow.mapSize.set(sd, sd);
+      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    }
+    // Pós-processamento: desligado reduz fillrate (ideal para celulares mais leves).
+    if (this.post) {
+      const want = this.gfx.post && this.q < 4 && !this.noPost;
+      if (this.post.enabled && !want) this.post.setLevel(4);
+      else if (!this.post.enabled && want) this.post.setLevel(this.q);
+    }
+    // Nuvens: o valor de cobertura é atualizado por frame no update() (fx.uCloud),
+    // respeitando o toggle gfx.clouds.
+  }
+
+  /** Atualiza os toggles ópticos vindos das configurações e reapplica a qualidade. */
+  setGfxOpts(opts) {
+    this.gfx = { ...this.gfx, ...opts };
+    this.applyQuality(this.q);
   }
 
   /**
@@ -478,7 +508,7 @@ export class Stage {
     }
     // Shaders de superfície: chuva, nuvens e luz interna
     fx.uWet.value = wet;
-    fx.uCloud.value = 0.36 * (1 - this.night) * (1 - 0.85 * oc);
+    fx.uCloud.value = this.gfx.clouds ? 0.36 * (1 - this.night) * (1 - 0.85 * oc) : 0;
     fx.uSunShare.value = 1 - this.night;
     fx.uFill.value.setRGB(1.0, 0.78, 0.52).multiplyScalar(0.38 * this.night);
     fx.uSunI.value = this.sun.intensity;

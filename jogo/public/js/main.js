@@ -278,25 +278,21 @@ function showMenu() {
     refresh();
   };
 
-  // ── Rodapé: ajuda, gráficos e som
-  const gfxLabel = () => { $('gfxLabel').textContent = (GFX.find((x) => x[0] === store.get('bv_gfx', 'auto')) || GFX[0])[1]; };
+  // ── Rodapé: ajuda, configurações e som
   const soundLabel = () => {
     const on = store.get('bv_sound', true) !== false;
     $('soundLabel').textContent = on ? 'Ligado' : 'Desligado';
     $('soundIcon').setAttribute('href', on ? '#i-sound' : '#i-mute');
   };
-  gfxLabel(); soundLabel();
+  soundLabel();
+  // Aplica as configurações de gráficos/mecânica na abertura, para o preview já refletir o que o usuário escolheu.
+  game.applySettings();
   $('btnHow').onclick = () => { audio.init(); audio.play('click'); game.ui.showHelp(); };
-  $('btnGfx').onclick = () => {
-    const cur = store.get('bv_gfx', 'auto');
-    const next = GFX[(GFX.findIndex((x) => x[0] === cur) + 1) % GFX.length][0];
-    audio.init(); audio.play('click');
-    game.stage.setGfx(next);
-    gfxLabel();
-  };
+  $('btnSettings').onclick = () => { audio.init(); audio.play('click'); game.ui.showSettings(); };
   $('btnSound').onclick = () => {
     const on = store.get('bv_sound', true) === false;
     store.set('bv_sound', on);
+    game.state.settings.sound = on;
     audio.init(); audio.setEnabled(on); audio.play('click');
     soundLabel();
   };
