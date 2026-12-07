@@ -600,6 +600,8 @@ const PANELS = {
           <div class="row"><span class="ico">💪</span><div class="grow"><b>${s.workouts}</b><small>treinos</small></div></div>
           <div class="row"><span class="ico">🎁</span><div class="grow"><b>${s.gifts}</b><small>presentes dados</small></div></div>
           <div class="row"><span class="ico">🌱</span><div class="grow"><b>${s.harvests || 0}</b><small>colheitas</small></div></div>
+          <div class="row"><span class="ico">🐟</span><div class="grow"><b>${s.fishes || 0}</b><small>peixes</small></div></div>
+          <div class="row"><span class="ico">🎉</span><div class="grow"><b>${s.parties || 0}</b><small>festas</small></div></div>
           <div class="row"><span class="ico">💕</span><div class="grow"><b>${s.dates}</b><small>encontros</small></div></div>
           <h3>Calendário</h3>
           <div class="row"><span class="ico">${hol ? hol.icon : '📅'}</span><div class="grow"><b>${hol ? hol.name : 'Dia comum'}</b><small>${hol ? esc(hol.desc) : 'Nenhum feriado hoje.'}</small></div></div>
