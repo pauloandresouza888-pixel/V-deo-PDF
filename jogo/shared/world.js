@@ -872,12 +872,13 @@ function finishLot(I, lot) {
   const p = PLANS[lot.kind];
   if (lot.type === 'house') {
     const flip = lot.flipZ;
-    const x0 = lot.x + p.lot.ox, x1 = x0 + p.w - 1;
-    const z0 = flip ? lot.z + (p.lot.h - p.lot.oz - p.d) : lot.z + p.lot.oz;
-    const z1 = z0 + p.d - 1;
-    const mx = (lx, w = 1) => (lot.mirror ? p.w - (lx + w) : lx);
-    const mz = (lz, h = 1) => (flip ? p.d - (lz + h) : lz);
-    lot.w = p.lot.w; lot.h = p.lot.h;
+    // Todas as coordenadas da planta são em células: escalam por K para o mundo ampliado.
+    const x0 = lot.x + p.lot.ox * K, x1 = x0 + p.w * K - 1;
+    const z0 = flip ? lot.z + (p.lot.h - p.lot.oz - p.d) * K : lot.z + p.lot.oz * K;
+    const z1 = z0 + p.d * K - 1;
+    const mx = (lx, w = 1) => (lot.mirror ? p.w - (lx + w) : lx) * K;
+    const mz = (lz, h = 1) => (flip ? p.d - (lz + h) : lz) * K;
+    lot.w = p.lot.w * K; lot.h = p.lot.h * K;
     lot.shell = {
       x0, z0, x1, z1,
       doors: [{ side: lot.face, cells: [x0 + mx(p.door)] }],
@@ -885,15 +886,15 @@ function finishLot(I, lot) {
         const len = w.to - w.from + 1;
         if (w.o === 'V') {
           const a = mz(w.from, len);
-          return { o: 'V', line: x0 + (lot.mirror ? p.w - w.line : w.line), from: z0 + a, to: z0 + a + len - 1, door: w.door.map((c) => z0 + mz(c)) };
+          return { o: 'V', line: x0 + (lot.mirror ? p.w - w.line : w.line) * K, from: z0 + a, to: z0 + a + len * K - 1, door: w.door.map((c) => z0 + mz(c)) };
         }
         const a = mx(w.from, len);
-        return { o: 'H', line: z0 + (flip ? p.d - w.line : w.line), from: x0 + a, to: x0 + a + len - 1, door: w.door.map((c) => x0 + mx(c)) };
+        return { o: 'H', line: z0 + (flip ? p.d - w.line : w.line) * K, from: x0 + a, to: x0 + a + len * K - 1, door: w.door.map((c) => x0 + mx(c)) };
       }),
       rooms: p.rooms.map((r) => {
         const w = r.x1 - r.x0 + 1, h = r.z1 - r.z0 + 1;
         const rx = mx(r.x0, w), rz = mz(r.z0, h);
-        return { id: r.id, name: r.name, floor: r.floor, x0: x0 + rx, z0: z0 + rz, x1: x0 + rx + w - 1, z1: z0 + rz + h - 1 };
+        return { id: r.id, name: r.name, floor: r.floor, x0: x0 + rx, z0: z0 + rz, x1: x0 + rx + w * K - 1, z1: z0 + rz + h * K - 1 };
       }),
     };
     const doorX = x0 + mx(p.door);
@@ -908,20 +909,21 @@ function finishLot(I, lot) {
   if (lot.kit) {
     const k = KITS[lot.kit];
     const flip = lot.flipZ;
-    const x0 = lot.x + 1;
-    const z0 = flip ? lot.z + 2 : lot.z + 1;
-    const z1 = z0 + k.d - 1;
-    const Z = (lz, h = 1) => z0 + (flip ? k.d - (lz + h) : lz);
+    // Coordenadas do kit em células: escalam por K para o mundo ampliado.
+    const x0 = lot.x + 1 * K;
+    const z0 = flip ? lot.z + 2 * K : lot.z + 1 * K;
+    const z1 = z0 + k.d * K - 1;
+    const Z = (lz, h = 1) => z0 + (flip ? k.d - (lz + h) : lz) * K;
     lot.shell = {
-      x0, z0, x1: x0 + k.w - 1, z1,
-      doors: [{ side: lot.face, cells: k.door.map((c) => x0 + c) }],
+      x0, z0, x1: x0 + k.w * K - 1, z1,
+      doors: [{ side: lot.face, cells: k.door.map((c) => x0 + c * K) }],
       parts: (k.parts || []).map((w) => {
         const len = w.to - w.from + 1;
-        if (w.o === 'V') { const a = Z(w.from, len); return { o: 'V', line: x0 + w.line, from: z0 + a, to: z0 + a + len - 1, door: w.door.map((c) => Z(c)) }; }
-        const a = w.from;
-        return { o: 'H', line: z0 + (flip ? k.d - w.line : w.line), from: x0 + a, to: x0 + a + len - 1, door: w.door.map((c) => x0 + c) };
+        if (w.o === 'V') { const a = Z(w.from, len); return { o: 'V', line: x0 + w.line * K, from: z0 + a, to: z0 + a + (len - 1) * K, door: w.door.map((c) => Z(c)) }; }
+        const a = w.from * K;
+        return { o: 'H', line: z0 + (flip ? k.d - w.line : w.line) * K, from: x0 + a, to: x0 + a + (len - 1) * K, door: w.door.map((c) => x0 + c * K) };
       }),
-      rooms: k.rooms ? k.rooms.map((r) => { const a = Z(r.z0, r.z1 - r.z0 + 1); return { id: r.id, name: r.name, floor: r.floor, x0: x0 + r.x0, z0: a, x1: x0 + r.x1, z1: a + (r.z1 - r.z0) }; }) : [],
+      rooms: k.rooms ? k.rooms.map((r) => { const a = Z(r.z0, r.z1 - r.z0 + 1); return { id: r.id, name: r.name, floor: r.floor, x0: x0 + r.x0 * K, z0: a, x1: x0 + r.x1 * K, z1: a + (r.z1 - r.z0) * K }; }) : [],
     };
     const cells = lot.shell.doors[0].cells;
     const mid = cells.reduce((a, b) => a + b, 0) / cells.length + 0.5;
@@ -931,11 +933,11 @@ function finishLot(I, lot) {
     PUBLIC_FURNITURE[lot.id] = list.map((f) => {
       const def = CATALOG[f.type];
       const fh = f.rot % 2 === 0 ? def.d : def.w;
-      return { ...f, x: x0 + f.x, z: Z(f.z, fh), rot: flip ? (f.rot + 2) % 4 : f.rot, lot: lot.id, public: true };
+      return { ...f, x: x0 + f.x * K, z: Z(f.z, fh), rot: flip ? (f.rot + 2) % 4 : f.rot, lot: lot.id, public: true };
     });
     for (const [key, pts] of Object.entries(k.spots || {})) {
       const arr = (ISLAND_SPOTS[d.id][key] || (ISLAND_SPOTS[d.id][key] = []));
-      for (const p of pts) arr.push({ x: x0 + p.x, z: Z(p.z, 0), yaw: flip ? Math.PI - p.yaw : p.yaw, pose: p.pose });
+      for (const p of pts) arr.push({ x: x0 + p.x * K, z: Z(p.z, 0), yaw: flip ? Math.PI - p.yaw : p.yaw, pose: p.pose });
     }
     return;
   }
@@ -1160,7 +1162,8 @@ function mapHouseItem(f, lot) {
     z = p.d - (z + fh);
     if (rot === 0) rot = 2; else if (rot === 2) rot = 0;
   }
-  return { type: f.type, x: lot.shell.x0 + x, z: lot.shell.z0 + z, rot };
+  // x, z do plano são células: escalam por K para o mundo ampliado.
+  return { type: f.type, x: lot.shell.x0 + x * K, z: lot.shell.z0 + z * K, rot };
 }
 
 export function defaultHouseFurniture(lotId) {

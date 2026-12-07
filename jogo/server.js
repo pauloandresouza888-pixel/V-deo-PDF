@@ -320,6 +320,7 @@ function startRoute(n) {
 let tpWarn = 0;
 function route(n) {
   const d = n.dest;
+  if (!d) { n.path = null; n.run = false; return; }
   const p = pf.pathTo(Math.floor(n.x), Math.floor(n.z), d.x, d.z);
   if (p) {
     const sm = pf.smooth(n.x, n.z, p.points);
