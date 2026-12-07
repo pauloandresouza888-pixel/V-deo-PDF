@@ -59,7 +59,9 @@ export class Input {
       return;
     }
     if (!p.moved) return;
-    if (!this.mode) this.mode = p.button === 2 ? 'rotate' : 'pan';
+    // Câmera INZOI: no toque, arrastar com um dedo ORBITA a câmera ao redor do
+    // personagem; com mouse, botão direito orbita e o esquerdo faz pan (vista).
+    if (!this.mode) this.mode = (p.type === 'touch' || p.button === 2) ? 'rotate' : 'pan';
     if (this.mode === 'rotate') {
       rig.rotate(-dx * 0.006, dy * 0.004);
     } else if (this.mode === 'pan') {

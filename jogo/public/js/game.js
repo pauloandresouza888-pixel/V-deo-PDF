@@ -712,6 +712,7 @@ export class Game {
   centerCamera() {
     if (!this.started) return;
     this.stage.rig.follow = this.player;
+    this.stage.rig.resetYaw();
   }
 
   hover(x, y) {

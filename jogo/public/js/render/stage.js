@@ -579,6 +579,8 @@ export class CameraRig {
     this.yaw = 0; this.pitch = 0.6; this.dist = 11 * K;
     this.goalYaw = 0; this.goalPitch = 0.6; this.goalDist = 11 * K;
     this.follow = null;          // objeto com x,z (o jogador) ou null
+    this.offsetYaw = 0;          // rotação manual orbitada pelo usuário (em torno do personagem)
+    this.manualYaw = false;      // true quando o usuário orbitou a câmera manualmente
     this.mode = 'game';          // 'game' | 'orbit' (tela inicial)
     this.orbitCenter = new THREE.Vector3(PREVIEW_SPOT.x, 0, PREVIEW_SPOT.z);
     this.orbitOffset = { x: 0, z: 0 };
@@ -593,8 +595,12 @@ export class CameraRig {
   setGame(x, z, { yaw = 0, pitch = 0.92, dist = 24, instant = false } = {}) {
     this.mode = 'game';
     this.goalYaw = yaw; this.goalPitch = pitch; this.goalDist = dist * K;
+    this.offsetYaw = 0; this.manualYaw = false;
     if (instant) { this.yaw = yaw; this.pitch = pitch; this.dist = dist * K; this.target.set(x, 0, z); }
   }
+
+  /** Reset da rotação orbitada: a câmera volta para trás do personagem. */
+  resetYaw() { this.offsetYaw = 0; this.manualYaw = false; }
 
   setOrbit(x, z, offset = { x: 0, z: 0 }, instant = false) {
     this.mode = 'orbit';
@@ -625,15 +631,21 @@ export class CameraRig {
       this.target.lerp(_v, 1 - Math.exp(-dt * 5));
       this.lookHeight = this.orbitLook;
     } else {
+      // Câmera orbital INZOI: o ângulo total da câmera é a direção do personagem
+      // (gira junto quando ele vira) + o offset orbitado manualmente pelo usuário.
+      if (this.follow && this.follow.yaw != null) {
+        if (!this.manualYaw) this.offsetYaw += angleDiff(0, this.offsetYaw) * (1 - Math.exp(-dt * 3));
+        this.goalYaw = this.follow.yaw + this.offsetYaw;
+        _v.set(this.follow.x, 0, this.follow.z);
+        this.target.lerp(_v, 1 - Math.exp(-dt * 6));
+      }
       this.yaw += angleDiff(this.yaw, this.goalYaw) * k;
       this.pitch += (this.goalPitch - this.pitch) * k;
       this.dist += (this.goalDist - this.dist) * k;
       if (this.follow) {
-        _v.set(this.follow.x, 0, this.follow.z);
-        this.target.lerp(_v, 1 - Math.exp(-dt * 6));
+        this.target.x = clamp(this.target.x, 2, W - 2);
+        this.target.z = clamp(this.target.z, 2, H - 2);
       }
-      this.target.x = clamp(this.target.x, 2, W - 2);
-      this.target.z = clamp(this.target.z, 2, H - 2);
       this.lookHeight = 0.9;
     }
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
@@ -654,7 +666,10 @@ export class CameraRig {
   }
 
   rotate(dyaw, dpitch) {
-    this.goalYaw += dyaw;
+    // O giro orbita a câmera ao redor do personagem: o ângulo total é a direção
+    // do personagem + o offset manual do usuário (câmera INZOI).
+    this.offsetYaw += dyaw;
+    this.manualYaw = true;
     this.goalPitch = clamp(this.goalPitch + dpitch, 0.38, 1.42);
   }
 
