@@ -489,6 +489,12 @@ function buildParaiso(I) {
   I.house('paraiso-casa4', 'Bangalô 4', 'beach', 92, 30, 'S', 3, true);
   I.house('paraiso-casa5', 'Bangalô 5', 'beach', 38, 53, 'N', 1);
   I.house('paraiso-casa6', 'Bangalô 6', 'beach', 76, 53, 'N', 0, true);
+  I.house('paraiso-casa7', 'Bangalô 7', 'beach', 55, 30, 'S', 2);
+  I.house('paraiso-casa8', 'Bangalô 8', 'beach', 55, 53, 'N', 3, true);
+  I.house('paraiso-casa9', 'Bangalô 9', 'beach', 30, 30, 'S', 3);
+  I.house('paraiso-casa10', 'Bangalô 10', 'beach', 84, 30, 'S', 0, true);
+  I.house('paraiso-casa11', 'Bangalô 11', 'beach', 30, 53, 'N', 2, true);
+  I.house('paraiso-casa12', 'Bangalô 12', 'beach', 84, 53, 'N', 1);
   I.place('paraiso-cooperativa', 'Cooperativa de Turismo', 'officeSmall', 54, 31, 'S', { sign: 'COOPERATIVA' });
   I.place('paraiso-mercadinho', 'Mercadinho da Ilha', 'market', 54, 53, 'N', { sign: 'MERCADINHO' });
   I.place('paraiso-bar', 'Bar do Coqueiral', 'beachBar', 22, 54, 'N', { sign: 'BAR DO COQUEIRAL' });
@@ -520,9 +526,13 @@ function buildParaiso(I) {
     F('hammock', 56, 80), F('hammock', 60, 80), F('palmTree', 58, 79),
   ];
   I.open('paraiso-praia', 'Praia da Baía', 'beach', 20, 86, 88, 18, toLot(beach, 20, 86));
-  // Tochas ao longo dos caminhos
-  I.item('paraiso-ruas', ...[26, 36, 46, 58, 80, 90, 100].map((u) => F('tikiTorch', u, 47)),
-    ...[22, 34, 44, 58, 80].map((v) => F('tikiTorch', 69, v)), F('tikiTorch', 73, 60), F('tikiTorch', 73, 74),
+  // Tochas + postes ao longo dos caminhos
+  I.item('paraiso-ruas', ...[22, 26, 36, 46, 58, 70, 80, 90, 100].map((u) => F('tikiTorch', u, 47)),
+    ...[22, 34, 44, 58, 80, 90].map((v) => F('tikiTorch', 69, v)), F('tikiTorch', 73, 60), F('tikiTorch', 73, 74),
+    ...[30, 38, 46, 55, 66, 76, 84, 92].map((u) => F('streetLamp', u, 32)),
+    ...[30, 38, 46, 55, 66, 76, 84, 92].map((u) => F('streetLamp', u, 66)),
+    ...[30, 38, 46, 55, 76, 84, 92].map((v) => F('streetLamp', 21, v)),
+    ...[30, 38, 46, 55, 76, 84, 92].map((v) => F('streetLamp', 93, v)),
     F('foodCart', 73, 56, 0, { work: 'vendor' }));
   // Píer
   I.item('paraiso-pier', F('ferry', 69, 106, 2), F('boat', 73, 92, 0), F('boat', 68, 96, 2), F('streetLamp', 70, 90), F('streetLamp', 70, 99));
@@ -598,7 +608,17 @@ function buildLitoral(I) {
   const lamps = [];
   for (const u of [14, 49, 84, 119]) for (const v of [12, 58]) lamps.push(F('streetLamp', u, v), F('streetLamp', u + 4, v), F('streetLamp', u, v + 4), F('streetLamp', u + 4, v + 4));
   for (const u of [30, 66, 100]) lamps.push(F('streetLamp', u, 12), F('streetLamp', u, 16), F('streetLamp', u, 58), F('streetLamp', u, 62), F('streetLamp', u, 77));
-  I.item('litoral-ruas', ...lamps);
+  // Carros nas ruas do centro histórico
+  const cars2 = [];
+  for (const u of [15, 50, 85]) {
+    for (let v = 22; v <= 74; v += 18) cars2.push(F('car', u, v, 0));
+    for (let v = 30; v <= 74; v += 18) cars2.push(F('car', u + 2, v, 0));
+  }
+  for (const v of [13, 59]) {
+    for (let u = 22; u <= 116; u += 18) cars2.push(F('car', u, v, 2));
+    for (let u = 30; u <= 116; u += 18) cars2.push(F('car', u, v + 2, 2));
+  }
+  I.item('litoral-ruas', ...cars2, ...lamps);
 
   I.spot('musician', [P(38.5, 81.5, S, 'play')]);
   I.spot('gardener', [P(30.5, 38.5, N, 'use'), P(36.5, 38.5, N, 'use'), P(65.5, 38.5, N, 'use'), P(71.5, 38.5, N, 'use'), P(100.5, 38.5, N, 'use'), P(106.5, 38.5, N, 'use')]);
@@ -669,7 +689,17 @@ function buildMetropole(I) {
   for (const u of [12, 56, 100]) for (const v of [12, 51, 90]) lamps.push(F('streetLamp', u, v), F('streetLamp', u + 6, v), F('streetLamp', u, v + 6), F('streetLamp', u + 6, v + 6));
   for (const u of [139]) for (const v of [12, 51, 90]) lamps.push(F('streetLamp', u, v), F('streetLamp', u + 4, v), F('streetLamp', u, v + 4), F('streetLamp', u + 4, v + 4));
   for (const u of [34, 78, 120]) for (const v of [12, 51, 90]) lamps.push(F('streetLamp', u, v), F('streetLamp', u, v + 6));
-  I.item('metropole-ruas', ...lamps);
+  // Carros nas avenidas (vida urbana, sensação de cidade densa)
+  const cars = [];
+  for (const u of [14, 58, 102]) {
+    for (let v = 20; v <= 88; v += 16) cars.push(F('car', u, v, 0));
+    for (let v = 28; v <= 88; v += 16) cars.push(F('car', u + 4, v, 0));
+  }
+  for (const v of [14, 53, 92]) {
+    for (let u = 20; u <= 132; u += 16) cars.push(F('car', u, v, 2));
+    for (let u = 28; u <= 132; u += 16) cars.push(F('car', u, v + 4, 2));
+  }
+  I.item('metropole-ruas', ...cars, ...lamps);
 
   I.spot('musician', [P(80.5, 37.5, N, 'play')]);
   I.spot('gardener', [P(78.5, 31.5, N, 'use'), P(83.5, 31.5, N, 'use'), P(78.5, 38.5, N, 'use'), P(83.5, 38.5, N, 'use')]);

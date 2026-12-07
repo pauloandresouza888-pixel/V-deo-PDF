@@ -591,8 +591,8 @@ export class CameraRig {
     this.lookHeight = 0.9 * K;
   }
 
-  /** Define a câmera de jogo com uma transição suave. */
-  setGame(x, z, { yaw = 0, pitch = 0.92, dist = 24, instant = false } = {}) {
+  /** Define a câmera de jogo com uma transição suave (3ª pessoa livre). */
+  setGame(x, z, { yaw = 0, pitch = 0.86, dist = 22, instant = false } = {}) {
     this.mode = 'game';
     this.goalYaw = yaw; this.goalPitch = pitch; this.goalDist = dist * K;
     this.offsetYaw = 0; this.manualYaw = false;

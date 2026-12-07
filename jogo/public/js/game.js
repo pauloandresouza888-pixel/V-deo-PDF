@@ -349,7 +349,7 @@ export class Game {
       this.player.yaw = this.player.targetYaw = lot.face === 'S' ? 0 : Math.PI;
       this.overlay.attach(this.player, 'me', '');
       if (this.preview) this.preview.root.visible = false;
-      this.stage.rig.setGame(this.player.x, this.player.z, { dist: 24, pitch: 0.92, yaw: 0 });
+      this.stage.rig.setGame(this.player.x, this.player.z, { dist: 22, pitch: 0.86, yaw: 0 });
       this.stage.rig.follow = this.player;
       this.started = true;
       if (this.mobile) this.world.streamFurniture(this.player.x, this.player.z);  // monta a mobília do entorno
