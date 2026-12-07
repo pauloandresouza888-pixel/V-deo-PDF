@@ -818,6 +818,10 @@ export class Game {
     if (lot && ['beach', 'port'].includes(lot.type)) {
       items.push({ icon: '🎣', label: 'Pescar', onClick: () => this.enqueue('fish', { kind: 'point', x: this.player.x, z: this.player.z }) });
     }
+    // Festa: apenas em casa
+    if (lot && lot.type === 'house' && this.state.canAfford(40)) {
+      items.push({ icon: '🎉', label: 'Dar uma festa', small: '§40', onClick: () => this.enqueue('party', { kind: 'point', x: this.player.x, z: this.player.z }) });
+    }
     if (st.items.bike > 0) {
       items.push({ icon: '🚲', label: this.player.riding ? 'Descer da bicicleta' : 'Montar na bicicleta', onClick: () => this.toggleBike() });
     }
@@ -1244,6 +1248,10 @@ export class Game {
     if (worst) plan = this._planNeed(worst);
     else if (level === 2 && isWorkTime(this.clock) && (st.stats.workHoursToday || 0) < 3) {
       plan = this._planNeed('work');
+    } else if (level === 2 && st.needs.social < 50) {
+      // vida social: conversar com um NPC por perto
+      const npc = this.actors.nearest(p.x, p.z, (a) => a.isNpc && a.visible !== false, 50);
+      if (npc) plan = { id: 'chat', actor: npc };
     }
     if (!plan) return;
     const target = plan.actor ? { kind: 'actor', actor: plan.actor } : { kind: 'furniture', inst: plan.inst };

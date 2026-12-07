@@ -332,7 +332,7 @@ export function skillLevelFromXp(xp) {
 const DEFAULT_STATS = {
   meals: 0, sleeps: 0, showers: 0, chats: 0, workHours: 0, workHoursToday: 0, workDay: 0, furnitureBought: 0, paintings: 0,
   workouts: 0, gifts: 0, kisses: 0, movies: 0, studies: 0, haircuts: 0, rainDances: 0, bikeDist: 0, taxiRides: 0, petPets: 0, petPlays: 0, petFeeds: 0,
-  lifeEventsToday: 0, dates: 0, harvests: 0, petTrains: 0, fishes: 0,
+  lifeEventsToday: 0, dates: 0, harvests: 0, petTrains: 0, fishes: 0, parties: 0,
 };
 
 export class PlayerState extends Emitter {

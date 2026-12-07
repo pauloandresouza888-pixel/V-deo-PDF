@@ -47,6 +47,28 @@ function partnerNear(g) {
   return null;
 }
 
+/** Convidados para uma festa: NPCs e jogadores por perto (com romance se conhecido). */
+function partyGuests(g) {
+  const st = g.state, p = g.player;
+  const out = [];
+  const seen = new Set();
+  for (const a of g.actors.npcs) {
+    if (a.visible === false || a.gone || a === p) continue;
+    if (Math.hypot(a.x - p.x, a.z - p.z) > 60) continue;
+    const rel = st.rels[relIdOf(a)];
+    out.push({ a, romance: rel && rel.romance > 0 });
+    seen.add(a.id);
+  }
+  for (const a of g.actors.players.values()) {
+    if (a.visible === false || a.gone || a === p) continue;
+    if (Math.hypot(a.x - p.x, a.z - p.z) > 60) continue;
+    const rel = st.rels[relIdOf(a)];
+    out.push({ a, romance: rel && rel.romance > 0 });
+    seen.add(a.uid);
+  }
+  return out;
+}
+
 /** Definições das ações em objetos. */
 export const ACTIONS = {
   walk: { label: 'Ir até aqui', icon: '👣', dur: 0 },
@@ -670,6 +692,43 @@ export const ACTIONS = {
       xp(g, 'fishing', 9);
     },
   },
+
+  // ───────────────────────── Festa em casa (encontro em grupo)
+  party: {
+    label: 'Dar uma festa', icon: '🎉', dur: 20, cost: 40, pose: 'party',
+    can: (g) => {
+      const st = g.state;
+      if (!st.canAfford(40)) return '§40';
+      const lot = g.lotId ? LOT_BY_ID[g.lotId] : null;
+      if (!lot || lot.type !== 'house') return 'A festa só pode ser na sua casa.';
+      const guests = partyGuests(g);
+      if (guests.length < 1) return 'Não há ninguém por perto para convidar.';
+      return null;
+    },
+    begin: (g, a) => { g.audio.play('buy'); a.fxT = 0; a.guests = partyGuests(g); },
+    tick: (g, a, dt) => {
+      a.fxT -= dt;
+      if (a.fxT > 0) return;
+      a.fxT = 0.8;
+      g.fx.emoji(a.player.x, a.player.z, pick(['🎉', '🎊', '🎶', '🍾']), { y: 2.0, dur: 1.0, rise: 0.5 });
+    },
+    done: (g, a) => {
+      const st = g.state, guests = a.guests || [];
+      st.spend(40);
+      // cada convidado ganha relação e o jogador ganha social/diversão
+      for (const guest of guests) {
+        st.addRel(relIdOf(guest), guest.name, { friend: 6, romance: guest.romance ? 3 : 0 }, !!guest.isNpc);
+      }
+      need(g, 'fun', 45); need(g, 'social', 35);
+      xp(g, 'charisma', 10);
+      st.stats.parties = (st.stats.parties || 0) + 1;
+      st.addRep(2);
+      st.remember(`Festa em casa com ${guests.length} convidados`, 'social');
+      g.audio.play('success');
+      g.ui.toast(`Festa animada! ${guests.length} convidados, +reputação.`, '🎉', 'gold');
+      g.overlay.confetti(g.player.x, g.player.z);
+    },
+  },
 };
 
 /** Ações sociais (alvo = outro personagem). */
@@ -1054,4 +1113,4 @@ export class ActionRunner {
   }
 }
 
-export { PLAYER_LINES, clamp, partnerNear };
+export { PLAYER_LINES, clamp, partnerNear, partyGuests };
