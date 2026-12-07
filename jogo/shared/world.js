@@ -1184,24 +1184,35 @@ const NORMAL = { N: 0, E: 1, S: 2, W: 3 };
 function addShell(g, shell) {
   const { x0, z0, x1, z1 } = shell;
   const doorAt = (side, c) => shell.doors.some((d) => d.side === side && d.cells.includes(c));
+  // Marca uma parede. Uma porta EXTERNA (fronteira do casco) sobrescreve qualquer
+  // parede existente: em shells sobrepostos (K), a abertura intencional (entrada)
+  // ganha da parede de outro casco, garantindo a entrada. Uma porta INTERNA
+  // (parts) NUNCA sobrescreve uma parede existente — evita portas falsas em
+  // paredes externas de casas vizinhas sobrepostas.
+  const markWall = (arr, idx, wall) => { arr[idx] = (arr[idx] & 2) ? arr[idx] : wall; };
+  const markDoor = (arr, idx, wall) => { arr[idx] = 2 | (wall >> 2 << 2); };
+  // Fronteiras (portas externas podem sobrescrever paredes)
   for (let x = x0; x <= x1; x++) {
-    g.wallH[x + z0 * W] = 1 | (NORMAL.N << 2);
-    g.wallH[x + (z1 + 1) * W] = 1 | (NORMAL.S << 2);
-    if (doorAt('N', x)) g.wallH[x + z0 * W] = 2 | (NORMAL.N << 2);
-    if (doorAt('S', x)) g.wallH[x + (z1 + 1) * W] = 2 | (NORMAL.S << 2);
+    if (doorAt('N', x)) markDoor(g.wallH, x + z0 * W, 1 | (NORMAL.N << 2));
+    else markWall(g.wallH, x + z0 * W, 1 | (NORMAL.N << 2));
+    if (doorAt('S', x)) markDoor(g.wallH, x + (z1 + 1) * W, 1 | (NORMAL.S << 2));
+    else markWall(g.wallH, x + (z1 + 1) * W, 1 | (NORMAL.S << 2));
   }
   for (let z = z0; z <= z1; z++) {
-    g.wallV[x0 + z * W] = 1 | (NORMAL.W << 2);
-    g.wallV[(x1 + 1) + z * W] = 1 | (NORMAL.E << 2);
-    if (doorAt('W', z)) g.wallV[x0 + z * W] = 2 | (NORMAL.W << 2);
-    if (doorAt('E', z)) g.wallV[(x1 + 1) + z * W] = 2 | (NORMAL.E << 2);
+    if (doorAt('W', z)) markDoor(g.wallV, x0 + z * W, 1 | (NORMAL.W << 2));
+    else markWall(g.wallV, x0 + z * W, 1 | (NORMAL.W << 2));
+    if (doorAt('E', z)) markDoor(g.wallV, (x1 + 1) + z * W, 1 | (NORMAL.E << 2));
+    else markWall(g.wallV, (x1 + 1) + z * W, 1 | (NORMAL.E << 2));
   }
+  // Partes internas (portas internas não sobrescrevem paredes existentes)
   for (const p of shell.parts || []) {
     for (let c = p.from; c <= p.to; c++) {
       const isDoor = p.door && p.door.includes(c);
       const idx = p.o === 'V' ? p.line + c * W : c + p.line * W;
       const arr = p.o === 'V' ? g.wallV : g.wallH;
-      arr[idx] = isDoor ? 2 | (4 << 2) : 1 | (4 << 2);
+      const wall = 1 | (4 << 2);
+      if (isDoor) { if (!(arr[idx] & 1)) arr[idx] = 2 | (4 << 2); }
+      else markWall(arr, idx, wall);
     }
   }
   if (shell.closed) {
@@ -1256,6 +1267,18 @@ export function buildGrid(lotFurniture = null) {
   for (const id of HOUSE_IDS) {
     const list = (lotFurniture && lotFurniture[id]) || HOUSE_TEMPLATE[id];
     for (const f of list) blockItem(g, f);
+  }
+  // Libera as células de porta (entrada + portas internas) de qualquer bloqueio:
+  // com o escalonamento K, shells de casas adjacentes se sobrepõem e um móvel de
+  // uma casa poderia trancar a porta da outra. As portas sempre ficam livres.
+  for (const id of HOUSE_IDS) {
+    const lot = LOT_BY_ID[id];
+    if (!lot || !lot.shell) continue;
+    for (const key of keepClear(lot)) {
+      const i = key.indexOf(',');
+      const x = +key.slice(0, i), z = +key.slice(i + 1);
+      if (x >= 0 && z >= 0 && x < W && z < H) g.blocked[x + z * W] = 0;
+    }
   }
   return g;
 }

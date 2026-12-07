@@ -137,10 +137,23 @@ export class LocalPlayer extends Actor {
     const g = this.game.world.grid;
     let bx = nx, bz = nz;
     if (g) {
-      // Colisão: se a célula destino estiver bloqueada, desliza (apenas X ou apenas Z)
-      if (!isFree(g, Math.floor(nx), Math.floor(nz))) {
-        const onX = isFree(g, Math.floor(nx), Math.floor(this.z));
-        const onZ = isFree(g, Math.floor(this.x), Math.floor(nz));
+      const cx = Math.floor(this.x), cz = Math.floor(this.z);
+      const ex = Math.floor(nx), ez = Math.floor(nz);
+      // Paredes: a aresta cruzada entre as células bloqueia o movimento (bit 1).
+      // Porta (bit 2) deixa passar.
+      let okX = true, okZ = true;
+      if (ex !== cx) {                       // cruza aresta vertical (movimento em X)
+        const wall = nx > this.x ? g.wallV[ex + ez * g.w] : g.wallV[cx + cz * g.w];
+        okX = !(wall & 1);
+      }
+      if (ez !== cz) {                       // cruza aresta horizontal (movimento em Z)
+        const wall = nz > this.z ? g.wallH[cx + ez * g.w] : g.wallH[cx + cz * g.w];
+        okZ = !(wall & 1);
+      }
+      // Célula destino bloqueada (móvel/terreno) ou parede no caminho → desliza (apenas X ou apenas Z)
+      if (!isFree(g, ex, ez) || !okX || !okZ) {
+        const onX = okX && isFree(g, ex, cz);
+        const onZ = okZ && isFree(g, cx, ez);
         if (onX && onZ) { bx = nx; bz = this.z; }                 // desliza na lateral
         else if (onX) { bx = nx; }
         else if (onZ) { bz = nz; }
