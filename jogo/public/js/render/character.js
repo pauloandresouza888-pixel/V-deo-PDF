@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { avatarModel, avatarIdOf, retainAvatar, releaseAvatar } from './avatars.js';
 import { mat, fabric, metal, wood as woodMat, add, rbox, box, cylGeo, torGeo, mergeStatic, std } from './geo.js';
+import { K } from '/shared/world.js';
 
 const PI = Math.PI;
 const SHOE = 0x2b2d42, EYE = 0x1d1d1d;
@@ -498,6 +499,9 @@ export class Avatar {
     this.root = new THREE.Group();
     this.body = new THREE.Group();
     this.root.add(this.body);
+    // O mundo foi ampliado K× (casas, móveis, grid): o personagem também escala para
+    // manter proporção humana em relação ao ambiente (sem isso casas/móveis parecem gigantes).
+    this.root.scale.setScalar(K);
     this.t = Math.random() * 10;
     this.gait = Math.random() * 6;
     this.seed = Math.random() * 50;

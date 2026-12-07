@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mat, metal, add, rbox, box, cyl, sph, cone, tor, mergeStatic } from './render/geo.js';
 import { angleLerp } from './util.js';
-import { LOT_BY_ID, heightAt } from '/shared/world.js';
+import { LOT_BY_ID, heightAt, K } from '/shared/world.js';
 
 const DOG_COLORS = [
   { fur: 0xc98a4b, dark: 0x8d5a2b, light: 0xf3d9b1 },
@@ -123,12 +123,12 @@ export class Pet {
     this.gone = false; this.visible = true; this.isNpc = false; this.isPet = true; this.bubble = null;
     this.t = Math.random() * 10;
     this.state = 'idle'; this.mode = 'wander';
-    this.path = null; this.pi = 0; this.speed = 1.5;
+    this.path = null; this.pi = 0; this.speed = 1.5 * K;
     this.pauseT = 1.5; this.repathT = 0; this.restT = 0;
     this.busy = 0; this.busyMode = null;
     this.follow = false;
-    this.walkSpeed = 1.5;
-    this.runSpeed = data.kind === 'dog' ? 4.2 : 3.6;
+    this.walkSpeed = 1.5 * K;
+    this.runSpeed = (data.kind === 'dog' ? 4.2 : 3.6) * K;
     this.a = { by: 0, bz: 0, brx: 0, legs: [0, 0, 0, 0], ly: [0, 0, 0, 0], hx: 0 };
     const lot = this.lot;
     if (lot) this.place(lot.door.x + 1.2, lot.door.z);
@@ -185,18 +185,18 @@ export class Pet {
     const dp = Math.hypot(p.x - this.x, p.z - this.z);
     const inLot = (x, z) => x >= lot.x && x < lot.x + lot.w && z >= lot.z && z < lot.z + lot.h;
     const playerHome = inLot(p.x, p.z);
-    const bed = { x: lot.door.x + 1.2, z: lot.door.z };
-    const atBed = Math.hypot(bed.x - this.x, bed.z - this.z) < 0.8;
+    const bed = { x: lot.door.x + 1.2 * K, z: lot.door.z };
+    const atBed = Math.hypot(bed.x - this.x, bed.z - this.z) < 0.8 * K;
 
     // ── Decide o que fazer
     if (this.busy > 0) this.busy -= dt;
     else {
       let want;
-      if (this.follow && dp < 45) want = 'follow';
-      else if (night && dp < 7) want = 'sleep';
+      if (this.follow && dp < 45 * K) want = 'follow';
+      else if (night && dp < 7 * K) want = 'sleep';
       else if (night) want = atBed ? 'sleep' : 'home';
       else if (!inLot(this.x, this.z)) want = 'home';
-      else if (playerHome && dp < 18) want = 'follow';
+      else if (playerHome && dp < 18 * K) want = 'follow';
       else want = 'wander';
       if (want !== this.mode) { this.mode = want; this.path = null; this.pauseT = 0.6; }
     }

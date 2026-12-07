@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Avatar } from './render/character.js';
 import { npcLook } from './render/avatars.js';
 import { angleLerp, angleDiff } from './util.js';
-import { heightAt, isFree } from '/shared/world.js';
+import { heightAt, isFree, K } from '/shared/world.js';
 
 const _box = new THREE.Box3();
 const _p = new THREE.Vector3();
@@ -15,7 +15,8 @@ export function setNpcRange(r) { if (Number.isFinite(r) && r >= 20) npcRange = M
 
 // Faixas de velocidade e pose de movimento — andar, trote, pisada firme e corrida dão variedade
 // ao movimento base (idle/walk/run). O jogador caminha por padrão e corre ao segurar Shift.
-const WALK_SPEED = 2.6, JOG_SPEED = 3.4, STRIDE_SPEED = 4.2, RUN_SPEED = 5.2;
+// O mundo é ampliado K×, então as velocidades também escalam para manter o ritmo proporcional.
+const WALK_SPEED = 2.6 * K, JOG_SPEED = 3.4 * K, STRIDE_SPEED = 4.2 * K, RUN_SPEED = 5.2 * K;
 /** Pose de movimento conforme a velocidade real. */
 function movePose(speed) {
   if (speed >= RUN_SPEED - 0.15) return 'run';
@@ -99,7 +100,7 @@ export class LocalPlayer extends Actor {
 
   setRiding(on) {
     this.riding = !!on;
-    this.speed = this.riding ? 7.2 : (this.run ? RUN_SPEED : WALK_SPEED);
+    this.speed = this.riding ? 7.2 * K : (this.run ? RUN_SPEED : WALK_SPEED);
     if (this.riding && this.pose === 'idle') this.pose = 'rideStop';
   }
 
@@ -214,7 +215,7 @@ export class RemoteActor extends Actor {
   }
 
   net(x, z, yaw, pose, visible) {
-    if (Math.hypot(x - this.x, z - this.z) > 8) this.snap(x, z, yaw);
+    if (Math.hypot(x - this.x, z - this.z) > 8 * K) this.snap(x, z, yaw);
     this.tx = x; this.tz = z;
     if (Number.isFinite(yaw)) this.targetYaw = yaw;
     if (pose) this.pose = pose;
@@ -281,7 +282,8 @@ export class Actors {
     const a = this.npcs.get(id);
     if (!a) return;
     const p = this.game.player;
-    const near = !p || Math.hypot(x - p.x, z - p.z) < npcRange;
+    // npcRange está em unidades do mundo ampliado K×
+    const near = !p || Math.hypot(x - p.x, z - p.z) < npcRange * K;
     a.net(x, z, yaw, pose, visible && near);
   }
 
@@ -296,7 +298,7 @@ export class Actors {
   near(x, z, r, except = null) {
     for (const a of this.all()) {
       if (a === except || a.gone || a.root.visible === false) continue;
-      if (Math.hypot(a.x - x, a.z - z) < r) return true;
+      if (Math.hypot(a.x - x, a.z - z) < r * K) return true;
     }
     return false;
   }

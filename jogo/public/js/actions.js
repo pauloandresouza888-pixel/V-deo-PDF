@@ -6,7 +6,7 @@ import { setShowerWater } from './render/furniture.js';
 export { isWorkTime };
 import { pick, clamp } from './util.js';
 import { NPC_LINES } from '/shared/npcs.js';
-import { LOT_BY_ID } from '/shared/world.js';
+import { LOT_BY_ID, K } from '/shared/world.js';
 
 const PLAYER_LINES = {
   chat: ['Oi! Tudo bem?', 'Como vai?', 'Belo dia hoje!', 'O que você anda fazendo?', 'Gosto de morar aqui!'],
@@ -42,7 +42,7 @@ function partnerNear(g) {
     let a = null;
     if (id.startsWith('npc:')) a = g.actors.getNpc(uid);
     else a = g.actors.getPlayer(uid);
-    if (a && a.visible !== false && !a.gone && Math.hypot(a.x - p.x, a.z - p.z) < 30) return { a, r };
+    if (a && a.visible !== false && !a.gone && Math.hypot(a.x - p.x, a.z - p.z) < 30 * K) return { a, r };
   }
   return null;
 }
@@ -54,14 +54,14 @@ function partyGuests(g) {
   const seen = new Set();
   for (const a of g.actors.npcs) {
     if (a.visible === false || a.gone || a === p) continue;
-    if (Math.hypot(a.x - p.x, a.z - p.z) > 60) continue;
+    if (Math.hypot(a.x - p.x, a.z - p.z) > 60 * K) continue;
     const rel = st.rels[relIdOf(a)];
     out.push({ a, romance: rel && rel.romance > 0 });
     seen.add(a.id);
   }
   for (const a of g.actors.players.values()) {
     if (a.visible === false || a.gone || a === p) continue;
-    if (Math.hypot(a.x - p.x, a.z - p.z) > 60) continue;
+    if (Math.hypot(a.x - p.x, a.z - p.z) > 60 * K) continue;
     const rel = st.rels[relIdOf(a)];
     out.push({ a, romance: rel && rel.romance > 0 });
     seen.add(a.uid);
@@ -958,7 +958,7 @@ export class Action {
     const a = this.actor, p = this.player;
     if (!a || a.gone || a.visible === false) { this.fail('Essa pessoa não está mais aqui.'); return; }
     const d = Math.hypot(a.x - p.x, a.z - p.z);
-    if (d < 1.45 || (p.arrived && d < 3.4)) {
+    if (d < 1.45 * K || (p.arrived && d < 3.4 * K)) {
       p.stop();
       this._startSocial();
       return;

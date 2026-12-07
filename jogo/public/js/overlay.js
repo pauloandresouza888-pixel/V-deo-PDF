@@ -1,6 +1,7 @@
 // Camada HTML sobre o mundo 3D: nomes, balões de fala e partículas (emojis, textos).
 
 import { el, clamp } from './util.js';
+import { K } from '/shared/world.js';
 
 const P = {};
 
@@ -22,7 +23,7 @@ export class Overlay {
     this.root.appendChild(tag);
     actor.tag = tag;
     actor.tagMood = mood; actor.tagName = nm; actor.tagSub = sm;
-    actor.tagY = actor.isNpc ? 2.0 : 2.6;
+    actor.tagY = (actor.isNpc ? 2.0 : 2.6) * K;
     this.tags.set(actor, tag);
     this.setName(actor, actor.name, sub);
   }
@@ -52,11 +53,11 @@ export class Overlay {
   }
 
   emoji(x, z, e, { y = 2.2, dur = 1.7, dx = 0, dz = 0, rise = 0.7 } = {}) {
-    this._fx(el('div', 'fx', e), x + dx, z + dz, y, dur, rise);
+    this._fx(el('div', 'fx', e), x + dx, z + dz, y * K, dur, rise * K);
   }
 
   text(x, z, s, cls = '') {
-    this._fx(el('div', 'fx-text ' + cls, s), x, z, 2.4, 1.9, 0.9);
+    this._fx(el('div', 'fx-text ' + cls, s), x, z, 2.4 * K, 1.9, 0.9 * K);
   }
 
   hearts(x, z, n = 3) {
@@ -86,7 +87,7 @@ export class Overlay {
       const hidden = actor.gone || actor.root.visible === false;
       if (hidden) { tag.style.display = 'none'; if (b) b.el.style.display = 'none'; continue; }
       // a etiqueta acompanha a altura de quem a carrega (e o cristal, no caso do jogador)
-      if (actor.avatar) actor.tagY = (actor.avatar.ready ? actor.avatar.height : 1.8) + (actor.isNpc ? 0.26 : 0.84);
+      if (actor.avatar) actor.tagY = ((actor.avatar.ready ? actor.avatar.height : 1.8) + (actor.isNpc ? 0.26 : 0.84)) * K;
       rig.project(actor.x, actor.tagY, actor.z, P);
       if (P.behind) { tag.style.display = 'none'; if (b) b.el.style.display = 'none'; continue; }
       tag.style.display = '';

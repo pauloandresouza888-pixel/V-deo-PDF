@@ -15,7 +15,7 @@ import { audio } from './audio.js';
 import { applyNight, updateMovie, updateTV, updateShowerWaters } from './render/furniture.js';
 import { Avatar } from './render/character.js';
 import { CATALOG } from '/shared/catalog.js';
-import { LOT_BY_ID, HOUSE_IDS, defaultHouseFurniture, W, H, PREVIEW_SPOT, findLotAt, ISLAND_BY_ID, LOTS, CITY_NAME } from '/shared/world.js';
+import { LOT_BY_ID, HOUSE_IDS, defaultHouseFurniture, W, H, PREVIEW_SPOT, findLotAt, ISLAND_BY_ID, LOTS, CITY_NAME, K } from '/shared/world.js';
 import { weatherAt, WEATHERS } from '/shared/weather.js';
 import { Pet } from './pet.js';
 import { NPCS } from '/shared/npcs.js';
@@ -262,7 +262,7 @@ export class Game {
       if (!a) return;
       const p = this.player;
       if (m.kind === 'music') {
-        if (Math.hypot(a.x - p.x, a.z - p.z) < 14) { this.state.addNeed('fun', 8); this.overlay.emoji(a.x, a.z, '🎵'); }
+        if (Math.hypot(a.x - p.x, a.z - p.z) < 14 * K) { this.state.addNeed('fun', 8); this.overlay.emoji(a.x, a.z, '🎵'); }
         return;
       }
       if (m.kind === 'react') {
@@ -558,7 +558,7 @@ export class Game {
     const senders = [];
     const p = this.player;
     for (const a of this.actors.npcs) {
-      if (a.visible !== false && !a.gone && Math.hypot(a.x - p.x, a.z - p.z) < 120) senders.push(a);
+      if (a.visible !== false && !a.gone && Math.hypot(a.x - p.x, a.z - p.z) < 120 * K) senders.push(a);
     }
     for (const [id, r] of Object.entries(st.rels)) {
       if (r.friend > 10) { const uid = id.slice(2); const a = id.startsWith('npc:') ? this.actors.getNpc(uid) : this.actors.getPlayer(uid); if (a && a.visible !== false) senders.push(a); }
@@ -1005,7 +1005,7 @@ export class Game {
     if (!this.started || this.faint) return;
     const places = LOTS.filter((l) => l.island === this.island && !l.decor && l.type !== 'house' && l.door);
     if (!places.length) return;
-    const far = places.filter((l) => Math.hypot(l.door.x - p.x, l.door.z - p.z) > 25);
+    const far = places.filter((l) => Math.hypot(l.door.x - p.x, l.door.z - p.z) > 25 * K);
     const lot = pick(far.length ? far : places);
     this.ui.fade(() => {
       this.runner.clear();
@@ -1133,7 +1133,7 @@ export class Game {
     pt.love = clamp(pt.love - 0.02 * gm, 0, 100);
     pt.energy = clamp(pt.energy + (P.state === 'sleep' ? 0.3 : -0.025) * gm, 0, 100);
     // A companhia do pet (bem tratado e por perto) ajuda o social
-    if (pt.love >= 30 && pt.hunger > 20 && Math.hypot(P.x - p.x, P.z - p.z) < 4) st.addNeed('social', 0.02 * gm);
+    if (pt.love >= 30 && pt.hunger > 20 && Math.hypot(P.x - p.x, P.z - p.z) < 4 * K) st.addNeed('social', 0.02 * gm);
     const slot = Math.floor(this.clock.gameTime / 180);
     if (pt.hunger < 25 && this.petWarn !== slot) {
       this.petWarn = slot;
@@ -1302,7 +1302,7 @@ export class Game {
       plan = this._planNeed('work');
     } else if (level === 2 && st.needs.social < 50) {
       // vida social: conversar com um NPC por perto
-      const npc = this.actors.nearest(p.x, p.z, (a) => a.isNpc && a.visible !== false, 50);
+      const npc = this.actors.nearest(p.x, p.z, (a) => a.isNpc && a.visible !== false, 50 * K);
       if (npc) plan = { id: 'chat', actor: npc };
     }
     if (!plan) return;
@@ -1364,9 +1364,9 @@ export class Game {
         return null;
       }
       case 'social': {
-        const npc = g.actors.nearest(p.x, p.z, (a) => a.isNpc, 60);
+        const npc = g.actors.nearest(p.x, p.z, (a) => a.isNpc, 60 * K);
         if (npc) return { id: 'chat', actor: npc };
-        const pl = g.actors.nearest(p.x, p.z, (a) => !a.isNpc, 60);
+        const pl = g.actors.nearest(p.x, p.z, (a) => !a.isNpc, 60 * K);
         if (pl) return { id: 'wave', actor: pl };
         const plant = near(['plant'], 20);
         return plant ? { id: 'talkPlant', inst: plant } : null;

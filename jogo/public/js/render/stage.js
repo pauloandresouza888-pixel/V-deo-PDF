@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { clamp, angleDiff, store, isMobile } from '../util.js';
-import { W, H, PREVIEW_SPOT, LOTS } from '/shared/world.js';
+import { W, H, PREVIEW_SPOT, LOTS, K } from '/shared/world.js';
 import { fx, roofTexture, setDetail } from './shading.js';
 import { PostFX } from './post.js';
 
@@ -571,24 +571,24 @@ export class CameraRig {
   constructor(stage) {
     this.stage = stage;
     this.target = new THREE.Vector3(W / 2, 0, H / 2);
-    this.yaw = 0; this.pitch = 0.6; this.dist = 11;
-    this.goalYaw = 0; this.goalPitch = 0.6; this.goalDist = 11;
+    this.yaw = 0; this.pitch = 0.6; this.dist = 11 * K;
+    this.goalYaw = 0; this.goalPitch = 0.6; this.goalDist = 11 * K;
     this.follow = null;          // objeto com x,z (o jogador) ou null
     this.mode = 'game';          // 'game' | 'orbit' (tela inicial)
     this.orbitCenter = new THREE.Vector3(PREVIEW_SPOT.x, 0, PREVIEW_SPOT.z);
     this.orbitOffset = { x: 0, z: 0 };
-    this.orbitDist = 6.6;
-    this.orbitPitch = 0.3; this.orbitLook = 1.05;   // enquadramento da tela inicial (varia com o tamanho da tela)
-    this.orbitSwing = 0.42;                          // balanço lateral da câmera (rad)
+    this.orbitDist = 6.6 * K;
+    this.orbitPitch = 0.3; this.orbitLook = 1.05 * K;   // enquadramento da tela inicial (varia com o tamanho da tela)
+    this.orbitSwing = 0.42;                              // balanço lateral da câmera (rad)
     this.t = 0;
-    this.lookHeight = 0.9;
+    this.lookHeight = 0.9 * K;
   }
 
   /** Define a câmera de jogo com uma transição suave. */
   setGame(x, z, { yaw = 0, pitch = 0.92, dist = 24, instant = false } = {}) {
     this.mode = 'game';
-    this.goalYaw = yaw; this.goalPitch = pitch; this.goalDist = dist;
-    if (instant) { this.yaw = yaw; this.pitch = pitch; this.dist = dist; this.target.set(x, 0, z); }
+    this.goalYaw = yaw; this.goalPitch = pitch; this.goalDist = dist * K;
+    if (instant) { this.yaw = yaw; this.pitch = pitch; this.dist = dist * K; this.target.set(x, 0, z); }
   }
 
   setOrbit(x, z, offset = { x: 0, z: 0 }, instant = false) {
