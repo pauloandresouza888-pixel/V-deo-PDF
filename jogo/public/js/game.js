@@ -187,6 +187,7 @@ export class Game {
     });
     st.on('rep', ({ level }) => {
       ui.toast(`Sua reputação subiu: ${level.icon} ${level.name}!`, '🌟', 'gold');
+      st.remember(`Reputação: ${level.name}`, 'reputation');
       if (this.player) this.overlay.confetti(this.player.x, this.player.z);
     });
     st.on('aspiration', ({ id, tiers }) => {
@@ -891,7 +892,10 @@ export class Game {
   buyGift(k) {
     const it = GIFTS[k], st = this.state;
     if (!it) return;
-    if (!st.spend(it.price)) { this.ui.toast('Dinheiro insuficiente.', '💸', 'bad'); audio.play('error'); return; }
+    // Reputação dá descontos na loja: 0 (desconhecido) = 1.05×, 100 (lenda) = 0.85×.
+    const repDiscount = 1.05 - 0.20 * (st.reputation / 100);
+    const price = Math.max(1, Math.round(it.price * repDiscount));
+    if (!st.spend(price)) { this.ui.toast('Dinheiro insuficiente.', '💸', 'bad'); audio.play('error'); return; }
     st.items[k] = (st.items[k] || 0) + 1;
     audio.play('buy');
     this.ui.toast(`${it.name} comprado! Clique em alguém para entregar.`, it.icon, 'good');
@@ -946,8 +950,11 @@ export class Game {
     if (!lot || lot.type !== 'house' || !lot.price) return { ok: false, msg: 'Não é uma casa.' };
     const st = this.state;
     if (st.homes.includes(lotId)) return { ok: true, msg: 'Você já possui esta casa.', owned: true };
-    if (st.money < lot.price) return { ok: false, msg: `Precisa de mais §${lot.price - Math.round(st.money)}.`, short: lot.price - st.money };
-    st.money = Math.round(st.money - lot.price);
+    // Reputação dá descontos em imóveis: 0 (desconhecido) = 1.05×, 100 (lenda) = 0.88×.
+    const repDiscount = 1.05 - 0.17 * (st.reputation / 100);
+    const price = Math.max(1, Math.round(lot.price * repDiscount));
+    if (st.money < price) return { ok: false, msg: `Precisa de mais §${price - Math.round(st.money)}.`, short: price - st.money };
+    st.money = Math.round(st.money - price);
     if (!st.homes.includes(lotId)) st.homes.push(lotId);
     st.homeId = lotId;
     st.remember(`Casa "${lot.name}" adquirida`, 'house');

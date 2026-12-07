@@ -815,8 +815,10 @@ export class PlayerState extends Emitter {
     if (!job) return { ok: false, reason: 'não existe', msg: 'Esse lugar não oferece vaga.' };
     if (this.jobPlace === placeId) return { ok: false, reason: 'já_em', msg: `Você já trabalha no ${job.name}.` };
     if (this.jobAvailable[placeId]) return { ok: false, reason: 'já_candidato', msg: `Você já se candidatou ao ${job.name}.` };
-    // uma vaga por lugar: randomiza se o local ainda tem vaga
-    const slot = Math.random() < 0.65;
+    // uma vaga por lugar: randomiza se o local ainda tem vaga.
+    // Reputação ajuda a conseguir: 0 (desconhecido) = 0.65, 100 (lenda) = 0.92.
+    const repChance = 0.65 + 0.27 * (this.reputation / 100);
+    const slot = Math.random() < repChance;
     if (!slot) {
       this.applyMsg[placeId] = 'As vagas estão esgotadas. Tente outro lugar.';
       return { ok: false, reason: 'sem_vaga', msg: 'As vagas estão esgotadas. Tente outro lugar.' };

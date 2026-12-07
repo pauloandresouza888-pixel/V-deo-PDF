@@ -807,9 +807,12 @@ export function applySocial(g, def, relId, name, isNpc, giftId = null) {
   }
   const hol = st.todaysHoliday();
   const holRom = hol && hol.mod.romance ? hol.mod.romance : 0;
+  // Reputação influencia a receptividade: quem é bem quisto ganha mais amizade,
+  // quem é desconhecido/arrogante recebe menos. O efeito se amplia com o nível.
+  const repFactor = 0.78 + 0.42 * (st.reputation / 100);   // 0.78 (desconhecido) .. 1.20 (lenda)
   const r = st.addRel(relId, name, {
-    friend: f.friend * (f.friend > 0 ? mult * (1 + (m.friend || 0)) : 1),
-    romance: f.romance * (1 + (m.romance || 0) + holRom),
+    friend: f.friend * (f.friend > 0 ? mult * (1 + (m.friend || 0)) * repFactor : 1),
+    romance: f.romance * (1 + (m.romance || 0) + holRom) * repFactor,
   }, isNpc);
   if (def.setStatus) r.status = def.setStatus;
   if (def.stat) st.stats[def.stat]++;
@@ -1003,6 +1006,17 @@ export class Action {
     if (a.isNpc) {
       let line = pick(NPC_LINES[def.line] || NPC_LINES.chat);
       if (def.setStatus) line = this.id === 'propose' ? 'SIM! Claro que sim! 💍' : 'Sim! Vamos namorar! 💘';
+      // Reputação: moradores reconhecem quem é bem quisto na cidade.
+      const rep = g.state.reputation;
+      if (rep >= 70 && !def.setStatus) {
+        line = pick([
+          'Ah, o(a) famoso(a) da cidade! Aqui é sempre um prazer.',
+          'Olha só quem passou — todo mundo conhece você por aqui!',
+          'Oi! Já ouvi muito bem de você por aí.',
+        ]);
+      } else if (rep < 20 && (def.id === 'chat' || def.id === 'wave')) {
+        line = pick(['Hm, não temos muita intimidade ainda…', 'Aí está você. Não conheço bem.']);
+      }
       g.labels.say(a, line, 'npc');
     }
     if (def.hearts) g.fx.hearts((p.x + a.x) / 2, (p.z + a.z) / 2, 4);
