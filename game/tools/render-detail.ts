@@ -205,6 +205,11 @@ const box = (x: number, y: number, z: number, dx: number, dy: number, dz: number
 render(tris, { file: '/tmp/d-cab.png', yaw: -0.9, pitch: 0.24, w: 700, h: 560, focus: box(-0.7, 2.6, 0.9, 1.5, 1.2, 1.5) })
 // caçamba
 const t = machine.tipWorld
+for (const [i, yaw] of [0.7, 2.3, -2.4, 0.15].entries()) {
+  render(tris, { file: `/tmp/d-lk${i}.png`, yaw, pitch: 0.22, w: 620, h: 470, focus: box(t.x - 0.3, t.y + 0.6, t.z - 0.5, 1.1, 0.9, 1.15) })
+}
+render(tris, { file: '/tmp/d-link2.png', yaw: -1.62, pitch: 0.06, w: 760, h: 560, focus: box(t.x - 0.55, t.y + 0.55, t.z - 0.45, 1.0, 0.8, 1.1) })
+render(tris, { file: '/tmp/d-link.png', yaw: -1.35, pitch: 0.28, w: 760, h: 560, focus: box(t.x - 0.3, t.y + 0.5, t.z - 0.5, 1.2, 1.0, 1.2) })
 render(tris, { file: '/tmp/d-bucket.png', yaw: -1.2, pitch: 0.3, w: 700, h: 560, focus: box(t.x, t.y + 0.3, t.z, 0.9, 0.9, 0.9) })
 // hidráulica (pé da lança / cilindros)
 render(tris, { file: '/tmp/d-hyd.png', yaw: -0.55, pitch: 0.16, w: 700, h: 560, focus: box(0.9, 2.3, 2.0, 1.0, 1.0, 1.2) })

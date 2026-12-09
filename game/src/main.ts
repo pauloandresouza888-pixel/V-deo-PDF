@@ -356,8 +356,7 @@ let machine: Excavator | Loader = excavator
 // terra granular: torrões independentes que enchem a caçamba e caem de verdade
 const grains = new GranularLoad(scene, terrain, {
   mobile: isMobile,
-  cap: isMobile ? 300 : 460,
-  perBucket: isMobile ? 130 : 160,
+  cap: isMobile ? 760 : 1500,
 })
 excavator.grains = grains
 loader.grains = grains

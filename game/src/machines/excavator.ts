@@ -97,6 +97,17 @@ export class Excavator {
 
 
   private house = new THREE.Group()
+  // ligação da caçamba (4 barras)
+  private hlink = new THREE.Group()
+  private hlinkEnd = new THREE.Object3D()
+  private sideLinks: THREE.Group[] = []
+  private hPivot = new THREE.Vector3(0, 0.2, 0)
+  private readonly hLinkLen = 0.32
+  private readonly sideLinkLen = 0.38
+  /** última solução do 4-barras: evita o H-link "pular" de lado */
+  private lastLink: { y: number; z: number } | null = null
+  /** olhal da caçamba no frame da caçamba (onde o tirante encaixa) */
+  private readonly lugLocal = new THREE.Vector3(0, 0.47, -0.34)
   private boomPivot = new THREE.Group()
   private stickPivot = new THREE.Group()
   readonly bucketPivot = new THREE.Group()
@@ -109,8 +120,8 @@ export class Excavator {
    * então o leito de terra tem que encostar embaixo (senão parece flutuar).
    */
   readonly pocket = {
-    c: new THREE.Vector3(0, -0.6, 0.6),
-    r: new THREE.Vector3(0.58, 0.3, 0.52),
+    c: new THREE.Vector3(0, -0.56, 0.58),
+    r: new THREE.Vector3(0.62, 0.32, 0.5),
   }
   private pushVec = new THREE.Vector3()
   private burstAcc = 0
@@ -1144,10 +1155,19 @@ export class Excavator {
         M.paint,
       ),
     )
-    // orelha do cilindro da caçamba
-    const stickEar = chamferBox(0.36, 0.3, 0.44, M.paintDark, 0.03)
-    stickEar.position.set(0, 0.26, STICK_LEN - 0.62)
+    // orelha do cilindro da caçamba (berço soldado no dorso do braço)
+    const stickEar = chamferBox(0.36, 0.3, 0.5, M.paintDark, 0.03)
+    stickEar.position.set(0, 0.26, STICK_LEN - 1.3)
     this.stickPivot.add(stickEar)
+    for (const sx2 of [-1, 1]) {
+      const earPlate = plate(0.05, 0.26, 0.34, M.paintDark)
+      earPlate.position.set(sx2 * 0.16, 0.35, STICK_LEN - 1.3)
+      this.stickPivot.add(earPlate)
+    }
+    const earPin = cylinder(0.05, 0.05, 0.4, M.steelLight, 8)
+    earPin.rotation.z = Math.PI / 2
+    earPin.position.set(0, 0.35, STICK_LEN - 1.3)
+    this.stickPivot.add(earPin)
     for (let i = 0; i < 2; i++) {
       const dx = -0.24 - i * 0.07
       this.stickPivot.add(
@@ -1175,18 +1195,27 @@ export class Excavator {
     this.bucketPivot.add(bucketShell(1.3, M.bucket, M.steel, 5, M.steel))
 
 
-    // tirantes de engate
-    // barra de ligação (H-link) entre o cilindro da caçamba e o pino
-    for (const dx of [-0.15, 0.15]) {
-      const link = plate(0.085, 0.26, 0.5, M.steel)
-      link.position.set(dx, 0.3, -0.42)
-      link.rotation.x = -0.45
-      this.bucketPivot.add(link)
+    // ================================= 7b. LIGAÇÃO DE 4 BARRAS (H-LINK)
+    // É o mecanismo que toda escavadeira tem na ponta do braço: o cilindro da
+    // caçamba empurra a ponta do H-link, o H-link gira no pino do braço e os
+    // dois tirantes (dog bone) levam o movimento ao olhal da caçamba.
+    // Sem isso a caçamba parece pendurada por um cabo.
+    this.buildBucketLinkage()
+    // olhal (duas orelhas) onde os tirantes pegam a caçamba
+    for (const dx of [-0.13, 0.13]) {
+      const lug = plate(0.05, 0.34, 0.3, M.paintDark)
+      lug.position.set(dx, 0.36, -0.3)
+      lug.rotation.x = 0.5
+      this.bucketPivot.add(lug)
+      const boss = cylinder(0.062, 0.062, 0.05, M.steel, 10)
+      boss.rotation.z = Math.PI / 2
+      boss.position.set(dx, 0.47, -0.34)
+      this.bucketPivot.add(boss)
     }
-    const linkPin = cylinder(0.06, 0.06, 0.4, M.dark, 8)
-    linkPin.rotation.z = Math.PI / 2
-    linkPin.position.set(0, 0.42, -0.5)
-    this.bucketPivot.add(linkPin)
+    const lugPin = cylinder(0.045, 0.045, 0.3, M.steelLight, 8)
+    lugPin.rotation.z = Math.PI / 2
+    lugPin.position.set(0, 0.47, -0.34)
+    this.bucketPivot.add(lugPin)
     this.tipObj.position.set(0, -0.95, 1.05)
     this.bucketPivot.add(this.tipObj)
 
@@ -1233,8 +1262,8 @@ export class Excavator {
       0.15,
     )
     this.addCylinder(
-      this.anchor(this.stickPivot, 0, 0.32, STICK_LEN - 0.6),
-      this.anchor(this.bucketPivot, 0.0, 0.42, -0.5),
+      this.anchor(this.stickPivot, 0, 0.35, STICK_LEN - 1.3),
+      this.hlinkEnd,
       0.12,
     )
 
@@ -1361,6 +1390,7 @@ export class Excavator {
     this.boomPivot.rotation.x = -this.boom
     this.stickPivot.rotation.x = -this.stick
     this.bucketPivot.rotation.x = -this.bucket
+    this.solveLinkage()
 
     this.placeOnGround(false)
     this.updateStability(dt)
@@ -1597,6 +1627,116 @@ export class Excavator {
 
   private updateCylinders() {
     for (const c of this.cylinders) c.update()
+  }
+
+  // ------------------------------------------------- ligação da caçamba
+  /**
+   * Monta o H-link (no pino do braço) e os dois tirantes. A geometria é
+   * resolvida por interseção de círculos a cada quadro: dado o ângulo da
+   * caçamba, acha onde a ponta do H-link tem que estar para o tirante de
+   * comprimento fixo encaixar no olhal — é o mesmo 4-barras da máquina real.
+   */
+  private buildBucketLinkage() {
+    this.hPivot.set(0, 0.2, STICK_LEN - 0.46)
+    this.lastLink = null
+    this.hlink.position.copy(this.hPivot)
+    this.stickPivot.add(this.hlink)
+
+    for (const dx of [-0.115, 0.115]) {
+      const arm = chamferBox(0.048, 0.16, this.hLinkLen - 0.02, M.paint, 0.02)
+      arm.position.set(dx, 0, this.hLinkLen / 2)
+      this.hlink.add(arm)
+      for (const zz of [0.03, this.hLinkLen - 0.02]) {
+        const boss = cylinder(0.075, 0.075, 0.056, M.steel, 10)
+        boss.rotation.z = Math.PI / 2
+        boss.position.set(dx, 0, zz)
+        this.hlink.add(boss)
+      }
+    }
+    // alma central: é o que dá a forma de "H"
+    const web = chamferBox(0.2, 0.1, 0.13, M.paint, 0.02)
+    web.position.set(0, 0, this.hLinkLen * 0.52)
+    this.hlink.add(web)
+    const spacer = cylinder(0.05, 0.05, 0.27, M.steelLight, 8)
+    spacer.rotation.z = Math.PI / 2
+    spacer.position.set(0, 0, this.hLinkLen - 0.02)
+    this.hlink.add(spacer)
+
+    // pino do H-link no braço
+    const pivotPin = cylinder(0.055, 0.055, 0.42, M.steelLight, 8)
+    pivotPin.rotation.z = Math.PI / 2
+    pivotPin.position.copy(this.hPivot)
+    this.stickPivot.add(pivotPin)
+
+    // tirantes (dog bone): barra chata com dois olhais
+    for (const dx of [-0.115, 0.115]) {
+      const gp = new THREE.Group()
+      gp.position.x = dx
+      const bar = chamferBox(0.045, 0.11, this.sideLinkLen, M.paint, 0.02)
+      bar.position.z = this.sideLinkLen / 2
+      gp.add(bar)
+      for (const zz of [0.035, this.sideLinkLen - 0.035]) {
+        const eye = cylinder(0.062, 0.062, 0.056, M.steel, 8)
+        eye.rotation.z = Math.PI / 2
+        eye.position.set(0, 0, zz)
+        gp.add(eye)
+      }
+      this.stickPivot.add(gp)
+      this.sideLinks.push(gp)
+    }
+
+    // ponta do H-link é o berço do cilindro (o cilindro segue ela sozinho)
+    this.stickPivot.add(this.hlinkEnd)
+    this.solveLinkage()
+  }
+
+  private solveLinkage() {
+    if (!this.sideLinks.length) return
+    // olhal da caçamba levado para o frame do braço (rotação x = -bucket)
+    const phi = -this.bucket
+    const cos = Math.cos(phi)
+    const sin = Math.sin(phi)
+    const lugY = this.lugLocal.y * cos - this.lugLocal.z * sin
+    const lugZ = STICK_LEN + this.lugLocal.y * sin + this.lugLocal.z * cos
+
+    const ay = this.hPivot.y
+    const az = this.hPivot.z
+    const dy = lugY - ay
+    const dz = lugZ - az
+    const d = Math.hypot(dy, dz)
+    const L1 = this.hLinkLen
+    const L2 = this.sideLinkLen
+    if (d < 1e-4 || d > L1 + L2 || d < Math.abs(L1 - L2)) return
+    const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d)
+    const h2 = L1 * L1 - a * a
+    if (h2 < 0) return
+    const hh = Math.sqrt(h2)
+    const uy = dy / d
+    const uz = dz / d
+    // duas soluções: o H-link pende para baixo (a de menor y)
+    const c1 = { y: ay + (uy * a - uz * hh), z: az + (uz * a + uy * hh) }
+    const c2 = { y: ay + (uy * a + uz * hh), z: az + (uz * a - uy * hh) }
+    // escolhe a solução que não dá salto em relação ao quadro anterior; na
+    // primeira vez fica com a que aponta para frente (é onde o H-link vive)
+    let pick = c1
+    if (this.lastLink) {
+      const d1 = (c1.y - this.lastLink.y) ** 2 + (c1.z - this.lastLink.z) ** 2
+      const d2 = (c2.y - this.lastLink.y) ** 2 + (c2.z - this.lastLink.z) ** 2
+      pick = d1 <= d2 ? c1 : c2
+    } else {
+      pick = c1.z >= c2.z ? c1 : c2
+    }
+    this.lastLink = pick
+    const ey = pick.y
+    const ez = pick.z
+
+    this.hlinkEnd.position.set(0, ey, ez)
+    this.hlink.rotation.x = Math.atan2(-(ey - ay), ez - az)
+    for (const gp of this.sideLinks) {
+      gp.position.y = ey
+      gp.position.z = ez
+      gp.rotation.x = Math.atan2(-(lugY - ey), lugZ - ez)
+    }
   }
 
   private placeOnGround(snap: boolean) {

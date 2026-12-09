@@ -336,8 +336,8 @@ export function bucketShell(
   {
     const zA = P[0][0]
     const yA = P[0][1]
-    const zB = zA + (P[P.length - 1][0] - zA) * 0.44
-    const yB = yA + (P[P.length - 1][1] - yA) * 0.44
+    const zB = zA + (P[P.length - 1][0] - zA) * 0.3
+    const yB = yA + (P[P.length - 1][1] - yA) * 0.3
     const len = Math.hypot(zB - zA, yB - yA)
     const roof = plate(width - 0.02, 0.055, len, mat)
     roof.position.set(0, (yA + yB) / 2, (zA + zB) / 2)
