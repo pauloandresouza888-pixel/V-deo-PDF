@@ -1,0 +1,1061 @@
+import * as THREE from 'three'
+import type { Terrain } from '../world/terrain'
+import type { GranularLoad } from '../fx/granular'
+import type { Input } from '../core/input'
+import {
+  HydraulicCylinder,
+  boltRing,
+  extrudedProfile,
+  louverPanel,
+  treadPlate,
+  workLight,
+  TrackBelt,
+  bucketShell,
+  chamferBox,
+  cylinder,
+  operatorCab,
+  plate,
+  taperedBox,
+  trackBelt,
+  tube,
+} from './parts'
+
+/**
+ * Escavadeira hidráulica de esteira — protótipo 3.
+ *
+ * Física:
+ *  - esteiras independentes (esquerda/direita), com aderência por tipo de solo,
+ *    inclinação, proximidade da água e atolamento progressivo;
+ *  - esteira afunda e deixa sulco no terreno (deformação permanente);
+ *  - carga tem peso e coesão por tipo de material (topsoil/cascalho/argila);
+ *  - derrama por inclinação da caçamba e por giro brusco;
+ *  - combustível, horas de uso e condição da máquina afetam a hidráulica.
+ */
+
+const TRACK_LEN = 4.9
+const TRACK_HALF_W = 1.24
+const CAPACITY_M3 = 2.2
+const BOOM_LEN = 5.7
+const STICK_LEN = 3.05
+
+type Layer = { name: string; density: number; friction: number; cohesion: number }
+const LAYERS: Layer[] = [
+  { name: 'topsoil', density: 1.6, friction: 1.0, cohesion: 0.6 },
+  { name: 'cascalho', density: 2.05, friction: 0.92, cohesion: 0.32 },
+  { name: 'argila', density: 1.9, friction: 0.62, cohesion: 0.85 },
+]
+
+const M = {
+  paint: new THREE.MeshLambertMaterial({ color: '#f0b016', flatShading: true }),
+  paintDark: new THREE.MeshLambertMaterial({ color: '#bd8410', flatShading: true }),
+  accent: new THREE.MeshLambertMaterial({ color: '#2b2b28', flatShading: true }),
+  cream: new THREE.MeshLambertMaterial({ color: '#efe6cd', flatShading: true }),
+  steel: new THREE.MeshLambertMaterial({ color: '#8d8677', flatShading: true }),
+  steelLight: new THREE.MeshLambertMaterial({ color: '#c9c3b4', flatShading: true }),
+  dark: new THREE.MeshLambertMaterial({ color: '#33332f', flatShading: true }),
+  glass: new THREE.MeshLambertMaterial({
+    color: '#3a6a86',
+    flatShading: true,
+    transparent: true,
+    opacity: 0.82,
+  }),
+  bucket: new THREE.MeshLambertMaterial({ color: '#c98f13', flatShading: true }),
+  under: new THREE.MeshLambertMaterial({ color: '#4a4a45', flatShading: true }),
+  walk: new THREE.MeshLambertMaterial({ color: '#3a3a37', flatShading: true }),
+  dirt: new THREE.MeshLambertMaterial({ color: '#6d5335', flatShading: true }),
+  seat: new THREE.MeshLambertMaterial({ color: '#2a2f33', flatShading: true }),
+  lamp: new THREE.MeshLambertMaterial({ color: '#ffe9b0', emissive: '#7a6320', flatShading: true }),
+}
+
+function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m)
+  mesh.position.set(x, y, z)
+  mesh.castShadow = true
+  return mesh
+}
+
+const UP = new THREE.Vector3(0, 1, 0)
+
+export class Excavator {
+  root = new THREE.Group()
+
+  private house = new THREE.Group()
+  private boomPivot = new THREE.Group()
+  private stickPivot = new THREE.Group()
+  readonly bucketPivot = new THREE.Group()
+
+  /** terra granular (ligada pelo main) */
+  grains: GranularLoad | null = null
+  readonly pocket = {
+    c: new THREE.Vector3(0, 0.04, 0.46),
+    r: new THREE.Vector3(0.64, 0.34, 0.4),
+  }
+  private pushVec = new THREE.Vector3()
+  private burstAcc = 0
+  private tipObj = new THREE.Object3D()
+  private seatObj = new THREE.Object3D()
+  private headlight!: THREE.SpotLight
+  private cylinders: HydraulicCylinder[] = []
+  private beltL!: TrackBelt
+  private beltR!: TrackBelt
+
+  // ---- estado de máquina
+  x = 0
+  z = 0
+  yaw = 0
+  speed = 0
+  trackL = 0
+  trackR = 0
+  sink = 0
+  slipping = false
+  stuck = false
+  private stuckTimer = 0
+
+  swing = 0
+  boom = 0.5
+  stick = -1.1
+  bucket = 0.35
+
+  load = 0
+  /** 1 = firme, < 0,35 = risco de tombar (HUD usa isso) */
+  stability = 1
+  /** velocidade angular real do giro (com inércia) */
+  private swingVel = 0
+  private leanX = 0
+  private leanZ = 0
+  private quadRoll = 0
+  private quadPitch = 0
+  readonly massT = 21.5
+  readonly capacity = CAPACITY_M3
+  private mix = [0, 0, 0]
+  digging = false
+  stalled = false
+
+  fuel = 1
+  condition = 1
+  hours = 0
+
+  /** volumes deste frame (para efeitos: terra voando, poeira) */
+  readonly events = { cut: 0, dump: 0, spill: 0 }
+
+  private cmdArm = { x: 0, y: 0 }
+  private cmdBucket = 0
+  private prevTipY = 0
+
+  private prevSwing = 0
+  private swingRate = 0
+  private jointActivity = 0
+  private rutTimer = 0
+
+  constructor(
+    private terrain: Terrain,
+    spawn = { x: 0, z: 10 },
+  ) {
+    this.x = spawn.x
+    this.z = spawn.z
+    this.buildModel()
+    this.root.rotation.order = 'YXZ'
+    this.placeOnGround(true)
+    this.calibratePose()
+  }
+
+  // --------------------------------------------------------------- modelo
+  private anchor(parent: THREE.Object3D, x: number, y: number, z: number) {
+    const o = new THREE.Object3D()
+    o.position.set(x, y, z)
+    parent.add(o)
+    return o
+  }
+
+  private addCylinder(a: THREE.Object3D, b: THREE.Object3D, r: number) {
+    this.cylinders.push(new HydraulicCylinder(this.root, a, b, r, M.paintDark, M.steelLight))
+  }
+
+  /** pose inicial: braço recolhido com a caçamba encostada no chão */
+  private calibratePose() {
+    this.bucket = 0.55
+    this.bucketPivot.rotation.x = -this.bucket
+
+    const probe = (boom: number, stick: number) => {
+      this.boom = boom
+      this.stick = stick
+      this.boomPivot.rotation.x = -boom
+      this.stickPivot.rotation.x = -stick
+      this.root.updateMatrixWorld(true)
+      const p = this.tipObj.getWorldPosition(this.tmpV.clone())
+      return {
+        above: p.y - this.terrain.heightAt(p.x, p.z),
+        dist: Math.hypot(p.x - this.x, p.z - this.z),
+      }
+    }
+
+    let best = { boom: 0.5, stick: -1.2, cost: Infinity }
+    for (let b = -0.4; b <= 0.9; b += 0.06) {
+      for (let st = -2.0; st <= -0.7; st += 0.06) {
+        const r = probe(b, st)
+        if (!Number.isFinite(r.above) || r.dist < 2.5) continue
+        const cost = Math.abs(r.above - 0.1) * 6 + Math.abs(r.dist - 4.6) * 0.8
+        if (cost < best.cost) best = { boom: b, stick: st, cost }
+      }
+    }
+
+    this.boom = best.boom
+    this.stick = best.stick
+    this.boomPivot.rotation.x = -this.boom
+    this.stickPivot.rotation.x = -this.stick
+    this.bucketPivot.rotation.x = -this.bucket
+    this.root.updateMatrixWorld(true)
+  }
+
+  private buildModel() {
+    const U = M.under
+
+    // ============================================ 1. TREM DE RODAGEM
+    for (const side of [-1, 1]) {
+      const x = side * TRACK_HALF_W
+
+      const belt = trackBelt(TRACK_LEN, 0.62, 0.42, M.dark, M.under)
+      belt.group.position.set(x, 0.46, 0)
+      this.root.add(belt.group)
+      if (side < 0) this.beltL = belt
+      else this.beltR = belt
+
+      // quadro da esteira
+      const frame = chamferBox(0.4, 0.5, 2.6, U, 0.05)
+      frame.position.set(x, 0.52, 0)
+      this.root.add(frame)
+      const frameFoot = plate(0.44, 0.16, 2.6, U)
+      frameFoot.position.set(x, 0.28, 0)
+      this.root.add(frameFoot)
+
+      // roda-guia (frente) e roda-motriz (trás)
+      for (const [zz, r] of [
+        [2.0, 0.32],
+        [-2.0, 0.3],
+      ] as Array<[number, number]>) {
+        const w = cylinder(r, r, 0.5, M.under, 14)
+        w.rotation.z = Math.PI / 2
+        w.position.set(x, 0.46, zz)
+        this.root.add(w)
+        const hub = cylinder(r * 0.5, r * 0.5, 0.52, M.dark, 10)
+        hub.rotation.z = Math.PI / 2
+        hub.position.set(x, 0.46, zz)
+        this.root.add(hub)
+        boltRing(this.root, r * 0.38, 6, 0.026, 0.54, M.steelLight, 'x', [x, 0.46, zz])
+      }
+
+      // motor de tração + engrenagem final
+      const motor = cylinder(0.19, 0.19, 0.2, U, 10)
+      motor.rotation.z = Math.PI / 2
+      motor.position.set(x - side * 0.3, 0.42, -1.5)
+      this.root.add(motor)
+
+      // protetor de esteira + limpador
+      const guard = chamferBox(0.64, 0.07, 1.9, M.paintDark, 0.02)
+      guard.position.set(x, 0.94, 0.1)
+      this.root.add(guard)
+      for (const zz of [-0.7, 0.9]) {
+        const bracket = plate(0.54, 0.18, 0.06, U)
+        bracket.position.set(x, 0.85, zz)
+        this.root.add(bracket)
+      }
+      const cleaner = plate(0.34, 0.1, 0.4, U)
+      cleaner.position.set(x, 0.3, 1.94)
+      this.root.add(cleaner)
+      const flap = plate(0.5, 0.34, 0.05, M.accent)
+      flap.position.set(x, 0.62, -2.02)
+      this.root.add(flap)
+    }
+
+    // ============================================ 2. CHASSI + GIRO
+    const carBody = chamferBox(1.86, 0.44, 2.3, U, 0.07)
+    carBody.position.set(0, 0.86, 0)
+    this.root.add(carBody)
+    for (const sx of [-1, 1]) {
+      const beam = chamferBox(0.38, 0.34, 2.0, U, 0.04)
+      beam.position.set(sx * 0.98, 0.78, 0)
+      this.root.add(beam)
+      boltRing(this.root, 0.13, 5, 0.026, 0.24, M.steelLight, 'y', [sx * 0.62, 1.09, 0])
+    }
+    const slew = cylinder(0.96, 0.96, 0.18, M.steel, 22)
+    slew.position.y = 1.05
+    this.root.add(slew)
+    boltRing(this.root, 0.81, 16, 0.032, 0.24, M.steelLight, 'y', [0, 1.05, 0])
+    const slewRing = cylinder(0.64, 0.64, 0.2, U, 18)
+    slewRing.position.y = 1.02
+    this.root.add(slewRing)
+
+    // ============================================ 3. CASA GIRATÓRIA
+    this.house.position.set(0, 1.14, 0)
+    this.root.add(this.house)
+
+    const deck = chamferBox(2.54, 0.72, 3.2, M.paint, 0.08)
+    deck.position.set(0, 0.4, -0.24)
+    this.house.add(deck)
+    const deckTop = plate(2.48, 0.06, 3.14, M.paintDark)
+    deckTop.position.set(0, 0.74, -0.24)
+    this.house.add(deckTop)
+
+    // contrapeso: corpo + saia inferior + nervuras
+    const cw = chamferBox(2.6, 1.14, 0.92, M.paint, 0.28)
+    cw.position.set(0, 0.44, -1.78)
+    this.house.add(cw)
+    const cwSkirt = chamferBox(2.38, 0.32, 0.6, M.paintDark, 0.14)
+    cwSkirt.position.set(0, 0.02, -1.72)
+    this.house.add(cwSkirt)
+    for (const y of [0.16, 0.46, 0.76]) {
+      const rib = plate(2.58, 0.06, 0.06, M.paintDark)
+      rib.position.set(0, y, -2.2)
+      this.house.add(rib)
+    }
+    const cwPlate = plate(0.58, 0.3, 0.03, M.accent)
+    cwPlate.position.set(0, 0.52, -2.22)
+    this.house.add(cwPlate)
+    // faixa de perigo (amarelo/preto) na base do contrapeso
+    for (let k = 0; k < 7; k++) {
+      const stripe = plate(0.34, 0.16, 0.04, k % 2 ? M.accent : M.paint)
+      stripe.position.set(-1.05 + k * 0.35, 0.98, -2.24)
+      stripe.rotation.z = 0.5
+      this.house.add(stripe)
+    }
+    const tow = cylinder(0.08, 0.08, 0.3, M.steel, 8)
+    tow.rotation.x = Math.PI / 2
+    tow.position.set(0, 0.14, -2.2)
+    this.house.add(tow)
+
+    // capô do motor
+    const hood = chamferBox(1.34, 0.42, 1.36, M.paint, 0.1)
+    hood.position.set(0.46, 0.96, -1.02)
+    this.house.add(hood)
+    const hoodTop = plate(1.26, 0.05, 1.28, M.paintDark)
+    hoodTop.position.set(0.46, 1.18, -1.02)
+    this.house.add(hoodTop)
+    for (const sx of [-1, 1]) {
+      const lv = louverPanel(1.12, 0.34, 6, M.dark)
+      lv.rotation.y = Math.PI / 2
+      lv.position.set(0.46 + sx * 0.68, 0.96, -1.02)
+      this.house.add(lv)
+    }
+    const rearLv = louverPanel(0.95, 0.3, 4, M.dark)
+    rearLv.position.set(0.46, 0.96, -1.71)
+    this.house.add(rearLv)
+
+    // escapamento com escudo térmico
+    this.house.add(
+      tube(
+        [
+          [0.9, 1.4, -1.35],
+          [0.92, 1.72, -1.36],
+          [0.92, 2.02, -1.3],
+        ],
+        0.075,
+        M.dark,
+      ),
+    )
+    const exShield = cylinder(0.15, 0.15, 0.26, M.steelLight, 10)
+    exShield.position.set(0.92, 1.78, -1.32)
+    this.house.add(exShield)
+    const exCap = cylinder(0.095, 0.085, 0.07, M.dark, 8)
+    exCap.position.set(0.92, 2.05, -1.3)
+    this.house.add(exCap)
+
+    // filtro de ar (ciclone) + mangueira
+    const airBody = cylinder(0.17, 0.17, 0.46, M.dark, 12)
+    airBody.position.set(-0.66, 1.18, -1.32)
+    this.house.add(airBody)
+    const airCap = cylinder(0.19, 0.17, 0.08, M.under, 12)
+    airCap.position.set(-0.66, 1.44, -1.32)
+    this.house.add(airCap)
+    const airBase = cylinder(0.2, 0.2, 0.07, M.dark, 12)
+    airBase.position.set(-0.66, 0.94, -1.32)
+    this.house.add(airBase)
+    this.house.add(
+      tube(
+        [
+          [-0.66, 1.14, -1.12],
+          [-0.44, 1.05, -0.99],
+          [-0.24, 1.0, -0.94],
+        ],
+        0.07,
+        M.dark,
+      ),
+    )
+
+    // tanque hidráulico, visor de nível e bocal
+    const hydTank = chamferBox(0.5, 0.5, 0.9, M.paintDark, 0.05)
+    hydTank.position.set(-1.0, 0.62, -0.42)
+    this.house.add(hydTank)
+    const sight = cylinder(0.05, 0.05, 0.34, M.steelLight, 6)
+    sight.position.set(-1.27, 0.66, -0.1)
+    sight.rotation.x = Math.PI / 2
+    this.house.add(sight)
+    boltRing(this.house, 0.16, 4, 0.026, 0.06, M.steelLight, 'y', [-1.0, 0.88, -0.42])
+
+    // costados: emendas de chapa + adesivos
+    for (const sx of [-1, 1]) {
+      for (const zz of [-1.35, -0.62, 0.1]) {
+        const seam = plate(0.02, 0.72, 0.05, M.paintDark)
+        seam.position.set(sx * 1.26, 0.5, zz)
+        this.house.add(seam)
+      }
+      const stripe = plate(0.03, 0.1, 1.6, M.accent)
+      stripe.position.set(sx * 1.27, 0.34, -0.7)
+      this.house.add(stripe)
+      const livery = plate(0.03, 0.09, 2.5, M.cream)
+      livery.position.set(sx * 1.275, 0.86, -0.35)
+      this.house.add(livery)
+    }
+    const fuelCap = cylinder(0.11, 0.11, 0.07, M.steel, 8)
+    fuelCap.position.set(-1.02, 0.9, -0.72)
+    this.house.add(fuelCap)
+
+    // painel de acesso (direita) com fecho e dobradiças
+    const panel = plate(0.03, 0.9, 1.1, M.paint)
+    panel.position.set(1.27, 0.56, 0.15)
+    this.house.add(panel)
+    for (const zz of [-0.3, 0.6]) {
+      const hinge = cylinder(0.03, 0.03, 0.12, M.dark, 6)
+      hinge.position.set(1.29, 0.9, zz)
+      this.house.add(hinge)
+    }
+    const latch = plate(0.05, 0.12, 0.1, M.steelLight)
+    latch.position.set(1.3, 0.6, 0.42)
+    this.house.add(latch)
+    // adesivo de identificação (faixa clara + número)
+    const decalBg = plate(0.02, 0.26, 0.62, M.steelLight)
+    decalBg.position.set(1.29, 0.72, -0.05)
+    this.house.add(decalBg)
+    const decalMark = plate(0.02, 0.14, 0.2, M.dark)
+    decalMark.position.set(1.305, 0.72, 0.12)
+    this.house.add(decalMark)
+
+    // central hidráulica (bloco de válvulas) com engates e mangueiras
+    const valveBlock = chamferBox(0.44, 0.3, 0.34, M.steel, 0.03)
+    valveBlock.position.set(0.5, 0.42, 0.92)
+    this.house.add(valveBlock)
+    for (let i = 0; i < 6; i++) {
+      const fit = cylinder(0.035, 0.035, 0.1, M.steelLight, 6)
+      fit.position.set(0.36 + (i % 3) * 0.13, 0.6, 0.86 + Math.floor(i / 3) * 0.13)
+      this.house.add(fit)
+    }
+    const filterCan = cylinder(0.11, 0.11, 0.3, M.paintDark, 10)
+    filterCan.rotation.z = Math.PI / 2
+    filterCan.position.set(0.78, 0.5, 1.02)
+    this.house.add(filterCan)
+
+    // para-choque frontal + olhais de reboque
+    const bumper = chamferBox(1.5, 0.22, 0.16, M.under, 0.04)
+    bumper.position.set(0.15, 0.2, 1.36)
+    this.house.add(bumper)
+    for (const dx of [-0.42, 0.42]) {
+      const eye = chamferBox(0.14, 0.16, 0.1, M.dark, 0.02)
+      eye.position.set(0.15 + dx, 0.2, 1.44)
+      this.house.add(eye)
+    }
+
+    // passarela + degraus no canto frontal direito
+    const walk = treadPlate(0.56, 1.3, M.walk, M.steelLight)
+    walk.position.set(1.0, 0.97, 0.62)
+    this.house.add(walk)
+    for (const zz of [0.74, 1.06]) {
+      const rail = plate(0.05, 0.86, 0.05, U)
+      rail.position.set(1.34, 0.42, zz)
+      this.house.add(rail)
+    }
+    for (let k = 0; k < 3; k++) {
+      const st = treadPlate(0.36, 0.28, M.walk, M.steelLight)
+      st.position.set(1.36, 0.16 + k * 0.3, 0.9)
+      this.house.add(st)
+    }
+
+    // corrimãos (passarela + teto)
+    this.house.add(
+      tube(
+        [
+          [1.22, 0.98, 0.02],
+          [1.24, 1.44, 0.02],
+          [1.24, 1.44, 1.24],
+          [1.18, 0.98, 1.3],
+        ],
+        0.033,
+        M.steel,
+      ),
+    )
+    for (const zz of [-0.02, 0.62, 1.24]) {
+      const post = cylinder(0.03, 0.03, 0.48, M.steel, 6)
+      post.position.set(1.24, 1.2, zz)
+      this.house.add(post)
+    }
+
+    // ============================================ 4. CABINE
+    const cabX = -0.74
+    const cabZ = 0.72
+    const cab = operatorCab(1.06, 1.4, 1.64, M.paint, M.dark, M.glass, M.seat)
+    cab.group.position.set(cabX, 0.72, cabZ)
+    this.house.add(cab.group)
+    const cabSkirt = chamferBox(1.14, 0.16, 1.7, M.paintDark, 0.03)
+    cabSkirt.position.set(cabX, 0.68, cabZ)
+    this.house.add(cabSkirt)
+    const cabRoofPlate = plate(1.04, 0.05, 1.58, M.cream)
+    cabRoofPlate.position.set(cabX, 0.72 + 1.4 + 0.09, cabZ)
+    this.house.add(cabRoofPlate)
+    this.seatObj.position.set(cabX, 0.72 + 0.95, cabZ)
+    this.house.add(this.seatObj)
+
+    // faróis de trabalho no teto + giroflex
+    for (const sx of [-1, 1]) {
+      const lamp = workLight(M.dark, M.lamp, 0.1)
+      lamp.position.set(cabX + sx * 0.3, 0.72 + 1.4 + 0.18, cabZ + 0.72)
+      this.house.add(lamp)
+    }
+    const beacon = cylinder(0.075, 0.075, 0.14, M.lamp, 10)
+    beacon.position.set(cabX + 0.34, 0.72 + 1.4 + 0.2, cabZ - 0.6)
+    this.house.add(beacon)
+    const antenna = cylinder(0.012, 0.012, 0.7, M.dark, 5)
+    antenna.position.set(cabX + 0.44, 0.72 + 1.4 + 0.55, cabZ - 0.62)
+    this.house.add(antenna)
+
+    // ============================================ 5. LANÇA
+    this.boomPivot.position.set(0.18, 0.6, 1.16)
+    this.house.add(this.boomPivot)
+
+    // base da lança: orelhas de pino + tubo de reforço (sem caixote)
+    const boomFoot = chamferBox(0.8, 0.7, 0.44, M.paintDark, 0.05)
+    boomFoot.position.set(0, 0.0, 0.1)
+    this.boomPivot.add(boomFoot)
+    for (const sx of [-1, 1]) {
+      const ear = plate(0.07, 0.62, 0.52, M.paint)
+      ear.position.set(sx * 0.36, 0.0, 0.04)
+      this.boomPivot.add(ear)
+      const pin = cylinder(0.15, 0.15, 0.22, M.steelLight, 10)
+      pin.rotation.z = Math.PI / 2
+      pin.position.set(sx * 0.4, 0, 0)
+      this.boomPivot.add(pin)
+      boltRing(this.boomPivot, 0.1, 6, 0.022, 0.2, M.dark, 'x', [sx * 0.47, 0, 0])
+    }
+    const footTube = cylinder(0.11, 0.11, 0.74, M.steel, 10)
+    footTube.rotation.z = Math.PI / 2
+    footTube.position.set(0, -0.24, 0.24)
+    this.boomPivot.add(footTube)
+
+    this.boomPivot.add(
+      extrudedProfile(
+        [
+          [0.0, -0.4],
+          [0.75, -0.6],
+          [1.9, -0.72],
+          [3.1, -0.66],
+          [4.3, -0.46],
+          [BOOM_LEN, -0.2],
+          [BOOM_LEN, 0.16],
+          [4.85, 0.34],
+          [3.8, 0.5],
+          [2.5, 0.56],
+          [1.15, 0.5],
+          [0.34, 0.4],
+          [0.0, 0.32],
+        ],
+        0.8,
+        M.paint,
+      ),
+    )
+    // chapa de reforço rente ao perfil (leitura de lança de máquina real)
+    for (const sx of [-1, 1]) {
+      const gusset = taperedBox(0.03, 0.9, 0.03, 0.3, 1.45, M.paintDark)
+      gusset.position.set(sx * 0.345, -0.16, 0.7)
+      this.boomPivot.add(gusset)
+    }
+    // adesivo + faixa de segurança
+    const decal = plate(0.82, 0.22, 0.3, M.accent)
+    decal.position.set(0, 0.5, 1.55)
+    this.boomPivot.add(decal)
+    const roundel = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.04, 12), M.cream)
+    roundel.rotation.z = Math.PI / 2
+    roundel.position.set(0.36, 0.12, 2.5)
+    this.boomPivot.add(roundel)
+    const chevron = plate(0.72, 0.12, 0.18, M.paintDark)
+    chevron.position.set(0, 0.1, 3.9)
+    chevron.rotation.x = -0.18
+    this.boomPivot.add(chevron)
+
+    // mangueiras hidráulicas: 3 linhas ao longo da lança
+    for (let i = 0; i < 3; i++) {
+      const dx = 0.26 + i * 0.075
+      this.boomPivot.add(
+        tube(
+          [
+            [dx, 0.16, 0.16],
+            [dx, 0.36, 1.2],
+            [dx - 0.03, 0.46, 2.6],
+            [dx - 0.07, 0.4, 4.0],
+            [dx - 0.09, 0.26, BOOM_LEN - 0.06],
+          ],
+          0.03,
+          M.accent,
+        ),
+      )
+    }
+    // barriga de mangueira no pé da lança (onde elas dobram)
+    for (let i = 0; i < 3; i++) {
+      const dx = 0.26 + i * 0.075
+      this.house.add(
+        tube(
+          [
+            [0.5 + i * 0.05, 0.62, 1.02],
+            [0.52 + i * 0.05, 0.28, 1.12],
+            [0.46 + i * 0.05, 0.16, 1.34],
+            [dx + 0.14, 0.3, 1.62],
+          ],
+          0.028,
+          M.accent,
+        ),
+      )
+    }
+    // presilhas
+    for (const zz of [1.1, 2.3, 3.5, 4.6]) {
+      const clamp = chamferBox(0.32, 0.045, 0.08, M.accent, 0.01)
+      clamp.position.set(0.34, 0.4, zz)
+      this.boomPivot.add(clamp)
+      for (let i = 0; i < 3; i++) {
+        const bolt = cylinder(0.016, 0.016, 0.06, M.steelLight, 6)
+        bolt.rotation.z = Math.PI / 2
+        bolt.position.set(0.42, 0.42, zz - 0.03 + i * 0.03)
+        this.boomPivot.add(bolt)
+      }
+    }
+    const boomLamp = workLight(M.dark, M.lamp, 0.15)
+    boomLamp.position.set(0.3, 0.44, 0.72)
+    boomLamp.rotation.x = 0.5
+    this.boomPivot.add(boomLamp)
+
+    // topo da lança: orelha do cilindro do braço
+    const boomEar = chamferBox(0.38, 0.3, 0.46, M.paintDark, 0.04)
+    boomEar.position.set(0, 0.4, BOOM_LEN - 0.7)
+    this.boomPivot.add(boomEar)
+
+    // ============================================ 6. BRAÇO
+    this.stickPivot.position.set(0, 0, BOOM_LEN)
+    this.boomPivot.add(this.stickPivot)
+    const joint = cylinder(0.17, 0.17, 0.6, M.steel, 12)
+    joint.rotation.z = Math.PI / 2
+    this.stickPivot.add(joint)
+    boltRing(this.stickPivot, 0.12, 8, 0.022, 0.63, M.dark, 'x', [0, 0, 0])
+
+    this.stickPivot.add(
+      extrudedProfile(
+        [
+          [0.0, -0.34],
+          [0.5, -0.46],
+          [1.5, -0.38],
+          [STICK_LEN, -0.2],
+          [STICK_LEN, 0.14],
+          [1.7, 0.3],
+          [0.55, 0.4],
+          [0.0, 0.34],
+        ],
+        0.6,
+        M.paint,
+      ),
+    )
+    // orelha do cilindro da caçamba
+    const stickEar = chamferBox(0.36, 0.3, 0.44, M.paintDark, 0.03)
+    stickEar.position.set(0, 0.26, STICK_LEN - 0.62)
+    this.stickPivot.add(stickEar)
+    for (let i = 0; i < 2; i++) {
+      const dx = -0.24 - i * 0.07
+      this.stickPivot.add(
+        tube(
+          [
+            [dx, 0.06, -0.18],
+            [dx, 0.28, 0.5],
+            [dx - 0.02, 0.24, 1.5],
+            [dx - 0.03, 0.18, STICK_LEN - 0.24],
+          ],
+          0.028,
+          M.accent,
+        ),
+      )
+    }
+    for (const zz of [0.7, 1.7, 2.5]) {
+      const clamp = chamferBox(0.06, 0.04, 0.07, M.accent, 0.01)
+      clamp.position.set(-0.26, 0.26, zz)
+      this.stickPivot.add(clamp)
+    }
+
+    // ============================================ 7. CAÇAMBA
+    this.bucketPivot.position.set(0, 0, STICK_LEN)
+    this.stickPivot.add(this.bucketPivot)
+    this.bucketPivot.add(bucketShell(1.44, M.bucket, M.steel, 5, M.steel))
+
+
+    // tirantes de engate
+    for (const dx of [-0.18, 0.18]) {
+      const link = plate(0.1, 0.32, 0.52, M.steel)
+      link.position.set(dx, 0.6, -0.26)
+      link.rotation.x = -0.6
+      this.bucketPivot.add(link)
+    }
+    const linkPin = cylinder(0.07, 0.07, 0.5, M.dark, 8)
+    linkPin.rotation.z = Math.PI / 2
+    linkPin.position.set(0, 0.72, -0.4)
+    this.bucketPivot.add(linkPin)
+    this.tipObj.position.set(0, -0.5, 1.16)
+    this.bucketPivot.add(this.tipObj)
+
+    // ============================================ 8. HIDRÁULICA
+    for (const side of [-1, 1]) {
+      const foot = chamferBox(0.16, 0.3, 0.34, M.paintDark, 0.03)
+      foot.position.set(side * 0.58, 0.2, 1.28)
+      this.house.add(foot)
+      this.addCylinder(
+        this.anchor(this.house, side * 0.58, 0.34, 1.28),
+        this.anchor(this.boomPivot, side * 0.34, 0.3, 2.32),
+        0.17,
+      )
+    }
+    this.addCylinder(
+      this.anchor(this.boomPivot, 0, 0.44, BOOM_LEN - 0.72),
+      this.anchor(this.stickPivot, 0, 0.4, 0.68),
+      0.15,
+    )
+    this.addCylinder(
+      this.anchor(this.stickPivot, 0, 0.32, STICK_LEN - 0.6),
+      this.anchor(this.bucketPivot, 0.12, 0.66, -0.34),
+      0.12,
+    )
+
+    this.root.updateMatrixWorld(true)
+    this.updateCylinders()
+  }
+
+  // --------------------------------------------------------------- queries
+  private tmpV = new THREE.Vector3()
+  private v1 = new THREE.Vector3()
+  private v2 = new THREE.Vector3()
+
+  get tipWorld(): THREE.Vector3 {
+    this.root.updateMatrixWorld(true)
+    return this.tipObj.getWorldPosition(this.tmpV.clone())
+  }
+
+  get seatWorld(): THREE.Vector3 {
+    this.root.updateMatrixWorld(true)
+    return this.seatObj.getWorldPosition(this.tmpV.clone())
+  }
+
+  get cabWorld(): THREE.Vector3 {
+    return this.seatWorld
+  }
+
+  get position(): THREE.Vector3 {
+    return new THREE.Vector3(this.x, this.root.position.y, this.z)
+  }
+
+  get rpm(): number {
+    const base = 0.16 + (Math.abs(this.trackL) + Math.abs(this.trackR)) / 6.4
+    return Math.min(1, base + (this.digging ? 0.2 : 0) + this.load * 0.1)
+  }
+
+  get hydraulicIntensity(): number {
+    return Math.min(1, this.jointActivity)
+  }
+
+  get loadWeight(): number {
+    return this.load * CAPACITY_M3 * this.mixDensity
+  }
+
+  get mixDensity(): number {
+    const total = this.mix[0] + this.mix[1] + this.mix[2]
+    if (total <= 0.0001) return LAYERS[0].density
+    return (
+      (this.mix[0] * LAYERS[0].density +
+        this.mix[1] * LAYERS[1].density +
+        this.mix[2] * LAYERS[2].density) /
+      total
+    )
+  }
+
+  get mixCohesion(): number {
+    const total = this.mix[0] + this.mix[1] + this.mix[2]
+    if (total <= 0.0001) return LAYERS[0].cohesion
+    return (
+      (this.mix[0] * LAYERS[0].cohesion +
+        this.mix[1] * LAYERS[1].cohesion +
+        this.mix[2] * LAYERS[2].cohesion) /
+      total
+    )
+  }
+
+  refuel() {
+    this.fuel = 1
+  }
+
+  /** farol de trabalho: forte à noite, suave na chuva, apagado de dia */
+  setLights(night: boolean, rain = false) {
+    this.headlight.intensity = night ? 350 : rain ? 60 : 0
+  }
+
+  // --------------------------------------------------------------- update
+  update(dt: number, input: Input) {
+    this.cmdArm = input.arm
+    this.cmdBucket = input.bucketCmd
+    this.events.cut = 0
+    this.events.dump = 0
+    this.events.spill = 0
+
+    if (this.fuel <= 0.001) {
+      dt = 0
+    } else {
+      this.fuel = Math.max(0, this.fuel - (0.00022 + this.rpm * 0.0011 + (this.digging ? 0.0004 : 0)) * dt)
+    }
+    this.hours += dt / 3600
+    this.condition = Math.max(0.2, this.condition - 0.00002 * this.rpm * dt)
+
+    this.updateTracks(dt, input)
+
+    // ---- giro da casa
+    const loadFactor = (1 - 0.4 * this.load) * (0.75 + 0.25 * this.condition)
+    this.prevSwing = this.swing
+    // giro com inércia: a casa de 21 t não para na hora
+    const swingTarget = input.swing * 0.42 * loadFactor * (this.stability < 0.3 ? 0.5 : 1)
+    this.swingVel += (swingTarget - this.swingVel) * Math.min(1, dt * 2.2)
+    if (Math.abs(this.swingVel) > 0.002) this.swing += this.swingVel * dt
+    this.house.rotation.y = this.swing
+    this.swingRate = Math.abs(this.swing - this.prevSwing) / Math.max(dt, 1e-4)
+
+    // ---- hidráulica
+    const digging = this.isDigging()
+    this.digging = digging
+    const stall = digging ? 0.55 : 1
+
+    const before = this.boom + this.stick + this.bucket
+    // vazão compartilhada: mexer em duas funções ao mesmo tempo deixa as duas mais lentas
+    let active = 0
+    if (Math.abs(input.arm.y) > 0.15) active++
+    if (Math.abs(input.arm.x) > 0.15) active++
+    if (Math.abs(input.bucketCmd) > 0.15) active++
+    if (Math.abs(input.swing) > 0.15) active++
+    const flow = 1 / (1 + 0.42 * Math.max(0, active - 1))
+    const rate = loadFactor * stall * flow
+    this.boom = this.moveJoint(this.boom, input.arm.y, 0.36, dt, -0.45, 0.95, rate)
+    this.stick = this.moveJoint(this.stick, -input.arm.x, 0.48, dt, -2.15, 0.15, rate)
+    this.bucket = this.moveJoint(this.bucket, input.bucketCmd, 0.72, dt, -1.5, 1.4, rate)
+    this.jointActivity =
+      (Math.abs(this.boom + this.stick + this.bucket - before) / Math.max(dt, 1e-4)) * 1.6 +
+      Math.abs(input.swing) * 0.5
+
+    this.boomPivot.rotation.x = -this.boom
+    this.stickPivot.rotation.x = -this.stick
+    this.bucketPivot.rotation.x = -this.bucket
+
+    this.placeOnGround(false)
+    this.updateStability(dt)
+    this.updateCylinders()
+    this.updateSoil(dt, digging)
+
+    this.grains?.setFill(this.load, this.bucketPivot)
+  }
+
+  // --------------------------------------------------------------- esteiras
+  private updateTracks(dt: number, input: Input) {
+    const track = input.track
+    const layer = LAYERS[this.terrain.layerAt(this.x, this.z)]
+    const h = this.terrain.heightAt(this.x, this.z)
+    const wet = h < this.terrain.waterLevel + 0.9
+    const slope = this.terrain.slopeAt(this.x, this.z)
+
+    let grip = layer.friction
+    grip *= wet ? 0.5 : 1
+    grip *= 1 - 0.4 * this.terrain.wetness
+    grip *= THREE.MathUtils.clamp(1 - slope * 0.9, 0.35, 1)
+    grip *= 1 - 0.55 * this.sink
+    grip = Math.max(0.12, grip)
+
+    const leftTarget = (track.y + track.x * 0.55) * 3.0 * grip
+    const rightTarget = (track.y - track.x * 0.55) * 3.0 * grip
+    const maxDelta = (1.4 + 2.4 * grip) * dt
+    this.trackL += THREE.MathUtils.clamp(leftTarget - this.trackL, -maxDelta, maxDelta)
+    this.trackR += THREE.MathUtils.clamp(rightTarget - this.trackR, -maxDelta, maxDelta)
+
+    const v = (this.trackL + this.trackR) / 2
+    const yawRate = (this.trackR - this.trackL) / (TRACK_HALF_W * 2.6)
+    this.yaw += yawRate * dt
+    this.speed = v
+
+    this.x += Math.sin(this.yaw) * v * dt
+    this.z += Math.cos(this.yaw) * v * dt
+    const lim = this.terrain.size / 2 - 6
+    this.x = THREE.MathUtils.clamp(this.x, -lim, lim)
+    this.z = THREE.MathUtils.clamp(this.z, -lim, lim)
+
+    // patinação e atolamento
+    const demand = Math.max(Math.abs(leftTarget), Math.abs(rightTarget)) / 3
+    const achieved = (Math.abs(this.trackL) + Math.abs(this.trackR)) / 6
+    this.slipping = demand - achieved > 0.28 && demand > 0.15
+    const digging = this.slipping && Math.abs(v) < 1.2
+    this.sink = THREE.MathUtils.clamp(this.sink + (digging ? 0.5 : -0.22) * dt, 0, 1)
+
+    if (this.sink > 0.8 && Math.abs(v) < 0.3) this.stuckTimer += dt
+    else this.stuckTimer = Math.max(0, this.stuckTimer - dt * 0.5)
+    this.stuck = this.stuckTimer > 1.2
+
+    // reverter ajuda a sair
+    if (this.stuck && track.y < -0.2) this.sink = Math.max(0, this.sink - 0.45 * dt)
+
+    // esteiras visuais acompanham o deslocamento
+    this.beltL.advance(this.trackL * dt)
+    this.beltR.advance(this.trackR * dt)
+
+    // sulcos no terreno
+    this.rutTimer += dt
+    if (this.rutTimer > 0.12 && Math.abs(v) > 0.15) {
+      this.rutTimer = 0
+      const rightX = -Math.cos(this.yaw)
+      const rightZ = Math.sin(this.yaw)
+      const depth = 0.03 + 0.05 * this.sink * (1 + 0.8 * this.terrain.wetness)
+      for (const side of [-1, 1]) {
+        this.terrain.rut(
+          this.x + rightX * side * TRACK_HALF_W,
+          this.z + rightZ * side * TRACK_HALF_W,
+          0.62,
+          depth,
+        )
+      }
+    }
+  }
+
+  private moveJoint(
+    current: number,
+    cmd: number,
+    rate: number,
+    dt: number,
+    min: number,
+    max: number,
+    factor: number,
+  ) {
+    const delta = cmd * rate * factor * dt
+    return THREE.MathUtils.clamp(current + delta, min, max)
+  }
+
+  private isDigging(): boolean {
+    const tip = this.tipWorld
+    const ground = this.terrain.heightAt(tip.x, tip.z)
+    // Corta apenas se o operador está fechando a caçamba / puxando a lança
+    // E a ponta está descendo. Levantar o braço não escava — senão o jogador
+    // nunca conseguiria sair do buraco que acabou de abrir.
+    const rising = tip.y > this.prevTipY + 0.002
+    this.prevTipY = tip.y
+    const intent = (this.cmdBucket > 0.1 || this.cmdArm.x > 0.1) && !rising
+    return tip.y < ground - 0.02 && this.load < 1 && this.bucket > -0.2 && intent
+  }
+
+  private updateSoil(dt: number, digging: boolean) {
+    const tip = this.tipWorld
+    const ground = this.terrain.heightAt(tip.x, tip.z)
+    const penetration = ground - tip.y
+    this.stalled = digging && penetration > 0.5
+
+    if (digging && penetration > 0.02) {
+      const layerIdx = this.terrain.layerAt(tip.x, tip.z)
+      const bite = Math.min(penetration, 0.55)
+      const rate = 0.11 * (0.35 + bite * 1.5)
+      const removed = this.terrain.cut(tip.x, tip.z, 1.25, rate * dt)
+      if (removed > 0) {
+        this.burstAcc += dt
+        if (this.grains && this.burstAcc > 0.07) {
+          this.burstAcc = 0
+          this.grains.burst(tip, 3, 1.7)
+        }
+        this.events.cut += removed
+        this.mix[layerIdx] += removed
+        this.load = Math.min(1, this.load + removed / this.capacity)
+      }
+    }
+
+    // derramamento: inclinação da caçamba + giro brusco (coesão segura o material)
+    const exposure = Math.max(0, 0.18 - this.bucket) / 0.18
+    const loose = 1 - this.mixCohesion
+    if (this.load > 0.12 && exposure > 0) {
+      const spill = exposure * loose * 0.55 * dt * this.capacity
+      this.spill(spill)
+    }
+    if (this.load > 0.5 && this.swingRate > 0.26) {
+      const spill = this.swingRate * loose * 0.06 * dt * this.capacity
+      this.spill(spill)
+    }
+
+    // despejo
+    if (this.bucket < -0.35 && this.load > 0.02) {
+      const volume = Math.min(this.load * this.capacity, 4.2 * dt) * 0.9
+      this.events.dump += volume
+      this.emitDirt(volume)
+      this.terrain.addMaterial(tip.x, tip.z, 1.7, volume)
+      this.load = Math.max(0, this.load - volume / this.capacity)
+      if (this.load < 0.02) this.mix = [0, 0, 0]
+    }
+  }
+
+  private spill(volume: number) {
+    if (volume <= 0 || this.load <= 0) return
+    const tip = this.tipWorld
+    this.events.spill += volume
+    this.emitDirt(volume)
+    this.terrain.addMaterial(tip.x, tip.z, 1.0, volume)
+    this.load = Math.max(0, this.load - volume / this.capacity)
+  }
+
+  /**
+   * Estabilidade real: centro de massa da máquina (21,5 t) + carga na caçamba.
+   * Se a resultante sai do polígono de apoio, a máquina inclina e avisa.
+   */
+  private updateStability(dt: number) {
+    const tip = this.tipWorld
+    const dx = tip.x - this.x
+    const dz = tip.z - this.z
+    const c = Math.cos(-this.yaw)
+    const s = Math.sin(-this.yaw)
+    const lx = dx * c - dz * s
+    const lz = dx * s + dz * c
+    const loadT = this.loadWeight / 1000
+    const m = this.massT + loadT
+    const comX = (loadT * lx) / m
+    const comZ = (loadT * lz - this.massT * 1.05) / m
+    // a inclinação do terreno desloca o centro de massa: é o que tomba escavadeira
+    const useX = Math.abs(comX) / 1.5 + Math.abs(this.quadRoll) * 1.15
+    const useZ = Math.abs(comZ) / 2.1 + Math.abs(this.quadPitch) * 0.85
+    const use = Math.max(useX, useZ)
+    this.stability = THREE.MathUtils.clamp(1 - (use - 0.45) * 1.7, 0, 1)
+    const tx =
+      THREE.MathUtils.clamp((comX / 1.5) * 0.09, -0.1, 0.1) + this.quadRoll * 0.22
+    const tz =
+      THREE.MathUtils.clamp((comZ / 2.1) * 0.07, -0.08, 0.08) - this.quadPitch * 0.2
+    const k = Math.min(1, dt * 3)
+    this.leanX += (tx - this.leanX) * k
+    this.leanZ += (tz - this.leanZ) * k
+  }
+
+  /** solta torrões de verdade na boca da caçamba */
+  private emitDirt(volume: number) {
+    if (!this.grains) return
+    this.pushVec.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)).multiplyScalar(this.speed * 0.5)
+    this.grains.release(volume, this.tipWorld, this.pushVec, this.bucketPivot)
+  }
+
+  private updateCylinders() {
+    for (const c of this.cylinders) c.update()
+  }
+
+  private placeOnGround(snap: boolean) {
+    const quad = this.terrain.sampleQuad(this.x, this.z, TRACK_HALF_W, TRACK_LEN / 2)
+    this.quadRoll = quad.roll
+    this.quadPitch = quad.pitch
+    const targetY = quad.y + 0.02 - this.sink * 0.28
+    this.root.position.x = this.x
+    this.root.position.z = this.z
+    this.root.position.y = snap ? targetY : THREE.MathUtils.lerp(this.root.position.y, targetY, 0.2)
+    this.root.rotation.y = this.yaw
+    this.root.rotation.x = -quad.pitch * 0.7
+    this.root.rotation.z = quad.roll * 0.7 + this.leanX
+    this.root.rotation.x = -quad.pitch * 0.7 + this.leanZ
+  }
+}
