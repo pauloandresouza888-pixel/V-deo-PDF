@@ -208,8 +208,8 @@ export class Excavator {
     }
 
     let best = { boom: 0.5, stick: -1.2, cost: Infinity }
-    for (let b = -0.4; b <= 0.9; b += 0.06) {
-      for (let st = -2.0; st <= -0.7; st += 0.06) {
+    for (let b = -0.45; b <= 1.0; b += 0.05) {
+      for (let st = -2.5; st <= -0.55; st += 0.05) {
         const r = probe(b, st)
         if (!Number.isFinite(r.above) || r.dist < 2.5) continue
         const cost = Math.abs(r.above - 0.1) * 6 + Math.abs(r.dist - 4.6) * 0.8
@@ -852,6 +852,43 @@ export class Excavator {
         M.paint,
       ),
     )
+    // EMENDAS DE CHAPA: friso onde a chapa do dorso encontra as laterais.
+    // Sem isso a lança lê como um bloco maciço em vez de aço soldado.
+    {
+      const topo: Array<[number, number]> = [
+        [0.0, 0.4],
+        [0.45, 0.52],
+        [1.35, 0.64],
+        [2.5, 0.66],
+        [3.75, 0.56],
+        [4.95, 0.36],
+        [BOOM_LEN, 0.2],
+      ]
+      const ventre: Array<[number, number]> = [
+        [0.0, -0.52],
+        [0.9, -0.68],
+        [2.0, -0.76],
+        [3.1, -0.7],
+        [4.3, -0.52],
+        [BOOM_LEN, -0.22],
+      ]
+      const seam = (pts: Array<[number, number]>, x: number, w: number) => {
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [z0, y0] = pts[i]
+          const [z1, y1] = pts[i + 1]
+          const len = Math.hypot(z1 - z0, y1 - y0)
+          const strip = plate(w, 0.022, len - 0.02, M.paintDark)
+          strip.position.set(x, (y0 + y1) / 2, (z0 + z1) / 2)
+          strip.rotation.x = Math.atan2(y1 - y0, z1 - z0)
+          if (Math.abs(x) > 0) strip.rotation.x = -strip.rotation.x
+          this.boomPivot.add(strip)
+        }
+      }
+      for (const sx of [-1, 1]) {
+        seam(topo, sx * 0.322, 0.05)
+        seam(ventre, sx * 0.322, 0.05)
+      }
+    }
     // chapa de reforço rente ao perfil (leitura de lança de máquina real)
     for (const sx of [-1, 1]) {
       const gusset = taperedBox(0.03, 0.86, 0.03, 0.28, 1.5, M.paintDark)

@@ -224,7 +224,12 @@ export function bucketShell(
     return m
   }
   g.add(shell(0, mat))
-  g.add(shell(wall, steel))
+  const innerMat = new THREE.MeshLambertMaterial({
+    color: '#6b6659',
+    flatShading: true,
+    side: THREE.DoubleSide,
+  })
+  g.add(shell(wall, innerMat))
 
   // ---- laterais: chapa com a silhueta + friso de borda (dá leitura de chapa dobrada)
   const shape = new THREE.Shape()
@@ -326,12 +331,6 @@ export function bucketShell(
     pin.position.set(x, -0.87, 1.16)
     g.add(pin)
   }
-
-  // ---- reforço interno do lábio (dentro da boca, discreto)
-  const spill = chamferBox(width - 0.22, 0.035, 0.18, steel, 0.01)
-  spill.position.set(0, -0.3, 1.2)
-  spill.rotation.x = 0.55
-  g.add(spill)
 
   // ---- orelhas: chapa dupla com boss redondo no pino
   for (const sx of [-1, 1]) {
@@ -804,14 +803,15 @@ export function operatorCab(
     }
   }
   // travessa superior e inferior em volta do vidro
-  for (const y of [0.2, h - 0.1]) {
+  for (const y of [0.16, h - 0.05]) {
+    const th = y < 0.3 ? 0.14 : 0.1
     for (const sz of [-1, 1]) {
-      const rail = plate(w - 0.06, 0.16, 0.08, paint)
+      const rail = plate(w - 0.06, th, 0.08, paint)
       rail.position.set(0, y, (sz * (d - 0.06)) / 2)
       g.add(rail)
     }
     for (const sx of [-1, 1]) {
-      const rail = plate(0.08, 0.16, d - 0.06, paint)
+      const rail = plate(0.08, th, d - 0.06, paint)
       rail.position.set((sx * (w - 0.06)) / 2, y, 0)
       g.add(rail)
     }
@@ -862,12 +862,12 @@ export function operatorCab(
 
   for (const sx of [-1, 1]) {
     // janela grande em cima + chapa embaixo (é assim que a cabine é feita)
-    seal(d - 0.24, h - 0.72, (sx * (w - 0.06)) / 2 - sx * 0.02, h * 0.66, 0, 'x')
-    const side = plate(0.03, h - 0.72, d - 0.24, glass)
-    side.position.set((sx * (w - 0.06)) / 2, h * 0.66, 0)
+    seal(d - 0.22, h - 0.6, (sx * (w - 0.06)) / 2 - sx * 0.02, h * 0.665, 0, 'x')
+    const side = plate(0.03, h - 0.6, d - 0.22, glass)
+    side.position.set((sx * (w - 0.06)) / 2, h * 0.665, 0)
     g.add(side)
-    const lower = plate(0.035, 0.46, d - 0.2, paint)
-    lower.position.set((sx * (w - 0.06)) / 2, 0.3, 0)
+    const lower = plate(0.035, 0.44, d - 0.2, paint)
+    lower.position.set((sx * (w - 0.06)) / 2, 0.28, 0)
     g.add(lower)
   }
 
