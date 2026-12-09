@@ -209,13 +209,24 @@ export function bucketShell(
   g.add(shell)
 
   // ---- 2. laterais maciças (as "bochechas" que fecham a concha)
+  // silhueta lateral de caçamba de escavadeira (frente reta, ombro e costas)
+  const cheekPts: Array<[number, number]> = [
+    [1.24, -0.46],
+    [1.02, -0.57],
+    [0.52, -0.61],
+    [0.12, -0.53],
+    [-0.16, -0.31],
+    [-0.3, 0.02],
+    [-0.32, 0.34],
+    [-0.2, 0.5],
+    [0.18, 0.52],
+    [0.62, 0.42],
+    [0.92, 0.2],
+    [1.06, -0.06],
+  ]
   const cheek = new THREE.Shape()
-  cheek.moveTo(prof[0][0], prof[0][1])
-  for (let i = 1; i < prof.length; i++) cheek.lineTo(prof[i][0], prof[i][1])
-  cheek.lineTo(1.16, -0.2)
-  cheek.lineTo(0.82, 0.12)
-  cheek.lineTo(0.42, 0.44)
-  cheek.lineTo(0.1, 0.6)
+  cheek.moveTo(cheekPts[0][0], cheekPts[0][1])
+  for (let i = 1; i < cheekPts.length; i++) cheek.lineTo(cheekPts[i][0], cheekPts[i][1])
   cheek.closePath()
   const cheekGeo = new THREE.ExtrudeGeometry(cheek, {
     depth: 0.07,
@@ -229,11 +240,10 @@ export function bucketShell(
     m.position.set(sx * hw - (sx > 0 ? 0 : 0.07), 0, 0)
     m.castShadow = true
     g.add(m)
-    // chapa de desgaste colada na face externa da bochecha
-    const wear = new THREE.Mesh(cheekGeo, steel)
-    wear.scale.set(0.1, 0.86, 0.86)
-    wear.position.set(sx * (hw + 0.004) - (sx > 0 ? 0 : 0.01), 0.0, 0.12)
-    wear.castShadow = true
+    // fita de desgaste: chapa fina soldada por fora da bochecha
+    const wear = plate(0.02, 0.34, 0.7, steel)
+    wear.position.set(sx * (hw + 0.012), -0.12, 0.62)
+    wear.rotation.x = 0.22
     g.add(wear)
     // borda superior da bochecha (perfil em U, dá espessura à boca)
     const flange = plate(0.1, 0.07, 0.5, steel)
@@ -281,12 +291,17 @@ export function bucketShell(
   for (let i = 0; i < teeth; i++) {
     const t = teeth === 1 ? 0.5 : i / (teeth - 1)
     const x = (t - 0.5) * (width - 0.24)
-    const adapter = taperedBox(0.2, 0.19, 0.19, 0.17, 0.13, steel)
-    adapter.position.set(x, -0.45, 1.2)
+    const adapter = taperedBox(0.17, 0.16, 0.14, 0.13, 0.16, steel)
+    adapter.position.set(x, -0.44, 1.14)
+    adapter.rotation.x = 0.1
     g.add(adapter)
-    const tooth = taperedBox(0.175, 0.155, 0.05, 0.05, 0.36, toothMat)
-    tooth.position.set(x, -0.47, 1.31)
-    tooth.rotation.x = 0.22
+    const pin = cylinder(0.022, 0.022, 0.19, steel, 6)
+    pin.rotation.z = Math.PI / 2
+    pin.position.set(x, -0.4, 1.24)
+    g.add(pin)
+    const tooth = taperedBox(0.14, 0.13, 0.02, 0.02, 0.34, toothMat)
+    tooth.position.set(x, -0.45, 1.28)
+    tooth.rotation.x = 0.14
     tooth.castShadow = true
     g.add(tooth)
   }
@@ -664,8 +679,16 @@ export function operatorCab(
   visor.rotation.x = -0.16
   g.add(visor)
 
+  // moldura preta de vedação (um aro escuro atrás de cada vidro)
+  const seal = (pw: number, ph: number, px: number, py: number, pz: number, axis: 'z' | 'x') => {
+    const back = axis === 'z' ? plate(pw + 0.07, ph + 0.07, 0.012, dark) : plate(0.012, ph + 0.07, pw + 0.07, dark)
+    back.position.set(px, py, pz)
+    g.add(back)
+  }
+
   // vidros: frente, traseira e os dois lados
   const front = plate(w - 0.2, h - 0.42, 0.03, glass)
+  seal(w - 0.2, h - 0.42, 0, h / 2 + 0.02, d / 2 - 0.07, 'z')
   front.position.set(0, h / 2 + 0.02, d / 2 - 0.05)
   g.add(front)
   // limpador
@@ -677,12 +700,14 @@ export function operatorCab(
   wiperPivot.add(wiper)
   g.add(wiperPivot)
 
+  seal(w - 0.2, h - 0.5, 0, h / 2, -d / 2 + 0.07, 'z')
   const back = plate(w - 0.2, h - 0.5, 0.03, glass)
   back.position.set(0, h / 2, -d / 2 + 0.05)
   g.add(back)
 
   for (const sx of [-1, 1]) {
     // janela grande em cima + chapa embaixo (é assim que a cabine é feita)
+    seal(d - 0.24, h - 0.72, (sx * (w - 0.06)) / 2 - sx * 0.02, h * 0.66, 0, 'x')
     const side = plate(0.03, h - 0.72, d - 0.24, glass)
     side.position.set((sx * (w - 0.06)) / 2, h * 0.66, 0)
     g.add(side)
@@ -752,6 +777,23 @@ export function operatorCab(
       dark,
     ),
   )
+
+  // retrovisores: haste dobrável + espelho retangular
+  for (const sx of [-1, 1]) {
+    const post = cylinder(0.022, 0.022, 0.42, dark, 6)
+    post.rotation.z = sx * 0.5
+    post.position.set(sx * (w / 2 + 0.14), h - 0.06, d / 2 - 0.02)
+    g.add(post)
+    const arm = plate(0.05, 0.05, 0.26, dark)
+    arm.position.set(sx * (w / 2 + 0.24), h + 0.12, d / 2 + 0.1)
+    g.add(arm)
+    const glassMirror = plate(0.03, 0.26, 0.34, glass)
+    glassMirror.position.set(sx * (w / 2 + 0.24), h + 0.12, d / 2 + 0.26)
+    g.add(glassMirror)
+    const mirrorBack = plate(0.05, 0.3, 0.38, dark)
+    mirrorBack.position.set(sx * (w / 2 + 0.215), h + 0.12, d / 2 + 0.26)
+    g.add(mirrorBack)
+  }
 
   // interior
   const seat = plate(w * 0.42, 0.1, d * 0.34, seatMat)
