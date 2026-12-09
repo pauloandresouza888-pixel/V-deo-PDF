@@ -79,6 +79,7 @@ function render(
     focus?: Box
     bg?: [number, number, number]
     pad?: number
+    lines?: Array<[THREE.Vector3, THREE.Vector3]>
   },
 ) {
   const W = opts.w ?? 900
@@ -193,6 +194,26 @@ function render(
     }
   }
 
+  // contornos (linhas) por cima, com oclusão aproximada por profundidade
+  if (opts.lines) {
+    const put = (x: number, y: number, d: number) => {
+      if (x < 0 || y < 0 || x >= W || y >= H) return
+      const k = y * W + x
+      if (d < depth[k] - 0.05) return
+      const i = k * 3
+      px[i] = 24; px[i + 1] = 22; px[i + 2] = 18
+    }
+    for (const [a, b] of opts.lines) {
+      const A = { x: (a.dot(right) - cx) * scale + W / 2, y: H / 2 - (a.dot(up) - cy) * scale, d: a.dot(eye) }
+      const B = { x: (b.dot(right) - cx) * scale + W / 2, y: H / 2 - (b.dot(up) - cy) * scale, d: b.dot(eye) }
+      const steps = Math.max(1, Math.ceil(Math.max(Math.abs(B.x - A.x), Math.abs(B.y - A.y))))
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps
+        put(Math.round(A.x + (B.x - A.x) * t), Math.round(A.y + (B.y - A.y) * t), A.d + (B.d - A.d) * t)
+      }
+    }
+  }
+
   let written = 0
   for (let i = 0; i < depth.length; i++) if (depth[i] > -Infinity) written++
   console.log('pixels cobertos:', written, 'de', W * H)
@@ -235,7 +256,19 @@ const box = (p: THREE.Vector3, dx: number, dy: number, dz: number) =>
     new THREE.Vector3(p.x + dx, p.y + dy, p.z + dz),
   )
 
-render(exTris, { file: '/tmp/excavator.png', yaw: -1.05, pitch: 0.24 })
+// segmentos de contorno das peças (mesma lista que o jogo usa)
+const linhas: Array<[THREE.Vector3, THREE.Vector3]> = []
+for (const l of excavator.outlines) {
+  const pos = (l.geometry as THREE.BufferGeometry).attributes.position
+  l.updateMatrixWorld(true)
+  for (let i = 0; i < pos.count; i += 2) {
+    const a = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(l.matrixWorld)
+    const b = new THREE.Vector3().fromBufferAttribute(pos, i + 1).applyMatrix4(l.matrixWorld)
+    linhas.push([a, b])
+  }
+}
+console.log('segmentos de contorno:', linhas.length)
+render(exTris, { file: '/tmp/excavator.png', yaw: -1.05, pitch: 0.24, lines: linhas })
 render(exTris, { file: '/tmp/excavator-side.png', yaw: -Math.PI / 2, pitch: 0.05 })
 render(exTris, { file: '/tmp/ex-bucket.png', yaw: -1.25, pitch: 0.34, focus: box(tipE, 1.3, 1.3, 1.3) })
 render(exTris, { file: '/tmp/ex-bucket-front.png', yaw: -2.35, pitch: 0.2, focus: box(tipE, 1.4, 1.4, 1.4) })

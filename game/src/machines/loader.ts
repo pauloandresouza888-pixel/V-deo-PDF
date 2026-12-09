@@ -8,6 +8,7 @@ import {
   boltRing,
   extrudedProfile,
   bucketShell,
+  addOutlines,
   chamferBox,
   cylinder,
   operatorCab,
@@ -78,6 +79,12 @@ function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z
 
 export class Loader {
   root = new THREE.Group()
+  /** linhas de contorno (podem ser desligadas no HUD) */
+  outlines: THREE.LineSegments[] = []
+  setOutlines(on: boolean) {
+    for (const l of this.outlines) l.visible = on
+  }
+
 
   private rear = new THREE.Group()
   private front = new THREE.Group()
@@ -137,6 +144,8 @@ export class Loader {
     this.x = spawn.x
     this.z = spawn.z
     this.buildModel()
+    // contorno de tinta nas peças grandes (estilo desenho técnico)
+    this.outlines = addOutlines(this.root, 0.5)
     this.root.rotation.order = 'YXZ'
     this.root.add(this.rear, this.front)
     this.placeOnGround(true)
