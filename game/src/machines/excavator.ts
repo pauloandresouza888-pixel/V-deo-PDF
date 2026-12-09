@@ -15,6 +15,7 @@ import {
   addOutlines,
   chamferBox,
   cylinder,
+  decalPlate,
   operatorCab,
   plate,
   taperedBox,
@@ -546,6 +547,15 @@ export class Excavator {
     tow.position.set(0, 0.0, -2.3)
     this.house.add(tow)
 
+    // adesivo de frota no contrapeso (número + nome) e na traseira
+    for (const side of [-1, 1]) {
+      const d = decalPlate(0.78, 0.39, '07', 'GARIMPO')
+      if (!d) break
+      d.position.set(side * 1.287, 0.34, -1.72)
+      d.rotation.y = side * Math.PI * 0.5
+      this.house.add(d)
+    }
+
     // capô do motor
     const hood = chamferBox(1.34, 0.42, 1.36, M.paint, 0.1)
     hood.position.set(0.46, 0.96, -1.02)
@@ -918,6 +928,21 @@ export class Excavator {
     footTube.position.set(0, -0.24, 0.24)
     this.boomPivot.add(footTube)
 
+    // logotipo na lateral da lança (como as máquinas de obra têm)
+    {
+      const d = decalPlate(0.62, 0.31, '07', 'GARIMPO')
+      if (d) {
+        d.position.set(0.302, 0.12, 2.5)
+        d.rotation.y = Math.PI * 0.5
+        this.boomPivot.add(d)
+        const d2 = decalPlate(0.62, 0.31, '07', 'GARIMPO')
+        if (d2) {
+          d2.position.set(-0.302, 0.12, 2.5)
+          d2.rotation.y = -Math.PI * 0.5
+          this.boomPivot.add(d2)
+        }
+      }
+    }
     this.boomPivot.add(
       // lança: caixa funda no pé, afinando até a ponta, com o dorso em arco
       extrudedProfile(

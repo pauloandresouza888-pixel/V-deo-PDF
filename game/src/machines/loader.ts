@@ -12,6 +12,7 @@ import {
   addOutlines,
   chamferBox,
   cylinder,
+  decalPlate,
   operatorCab,
   plate,
   louverPanel,
@@ -226,6 +227,15 @@ export class Loader {
     const hitch = chamferBox(0.18, 0.22, 0.26, M.dark, 0.03)
     hitch.position.set(0, 1.24, -2.98)
     this.rear.add(hitch)
+
+    // adesivo de frota nas laterais do contrapeso
+    for (const side of [-1, 1]) {
+      const d = decalPlate(0.7, 0.35, '12', 'GARIMPO')
+      if (!d) break
+      d.position.set(side * 1.077, 1.9, -2.58)
+      d.rotation.y = side * Math.PI * 0.5
+      this.rear.add(d)
+    }
 
     // escapamento + filtro de ar
     this.rear.add(
