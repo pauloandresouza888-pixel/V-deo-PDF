@@ -69,6 +69,8 @@ export interface ExcavatorRig {
   /** farol de trabalho (posição no frame da casa) */
   lamp: THREE.Vector3
   cylinders: RigCylinder[]
+  /** animação própria do modelo (esteira rolando), chamada a cada quadro */
+  tick?: (dt: number, vLeft: number, vRight: number) => void
 }
 
 function lambert(m: THREE.Material): THREE.MeshLambertMaterial {

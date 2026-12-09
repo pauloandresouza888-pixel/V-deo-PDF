@@ -6,23 +6,27 @@ import type { ExcavatorRig } from './excavatorRig'
  * Escavadeira do Tripo (`public/models/escavador-tripo.glb`) — modelo realista
  * de 500 mil triângulos, decimado para ~40 mil antes de entrar no repositório.
  *
- * Diferente do GLB leve, este arquivo é **uma malha só**: esteira, casa, lança,
- * braço e caçamba estão soldados, sem hierarquia. Por isso aqui o rig é feito
- * com **skinning**: quatro ossos (chassi, casa giratória, lança, braço) e um
- * peso por vértice, calculado pela distância do vértice à linha do braço.
+ * O arquivo é **uma malha só**: esteira, casa, lança, braço e caçamba soldados,
+ * sem hierarquia. Aqui ela é partida em **quatro peças rígidas** (chassi, casa
+ * giratória, lança, braço) pela distância de cada triângulo à linha do braço:
+ * os triângulos que caem no meio da junta entram nas duas peças, então a junta
+ * fica com as duas chapas sobrepostas e não abre buraco ao dobrar.
  *
- * Convenções do arquivo: Y para cima, frente para −X, em unidades de ~10,7 m
- * (a esteira inteira mede 1,0 unidade). O jogo usa Y para cima e Z para a
- * frente, então o modelo passa por (x,y,z) → (z, y, −x) mais escala, e ainda
- * por um aperto lateral (o modelo é largo demais para o padrão do jogo).
+ * Convenções do arquivo: Y para cima, frente para −X, em unidades de ~8 m (a
+ * esteira inteira mede 0,46 unidade). O jogo usa Y para cima e Z para a frente,
+ * então o modelo passa por (x,y,z) → (z, y, −x) mais escala, e ainda por um
+ * aperto lateral (o modelo é largo demais para o padrão do jogo).
  *
  * A caçamba do arquivo é descartada: o jogo usa a caçamba própria, com boca e
  * fundo de verdade (é ela que segura a terra granular e encosta no terreno).
+ *
+ * A esteira é animada à parte: os vértices do cinto andam por um laço em volta
+ * do trem de rodagem na velocidade das esteiras (`tick`).
  */
 
-/** metros por unidade do GLB (esteira de 0,46 unidade → 4,9 m) */
+/** metros por unidade do GLB (esteira de 0,46 unidade → ~3,7 m) */
 const S = 8.0
-/** aperto no eixo lateral (o arquivo é largo demais: 4,9 m de largura) */
+/** aperto no eixo lateral (o arquivo é largo demais: 3,9 m → 2,6 m) */
 const SQUASH = 0.66
 /** eixo de giro da casa, em x do modelo (centro do trem de rodagem) */
 const SWING_X = 0.17
@@ -187,150 +191,183 @@ export async function loadTripoRig(url: string, data?: ArrayBuffer): Promise<Exc
     colors[i * 3 + 2] = c.b
   }
 
-  // ------------------------------------------------- corta a caçamba do arquivo
-  const dom = (i: number) => {
-    const i4 = i * 4
-    let best = 0
-    let bv = -1
-    for (let k = 0; k < 4; k++) {
-      if (skinWeight[i4 + k] > bv) {
-        bv = skinWeight[i4 + k]
-        best = k
-      }
-    }
-    return best
-  }
+  // ------------------------------------------- quatro peças rígidas (sem skinning)
+  // A malha é soldada, então cada triângulo vai inteiro para a peça do osso
+  // dominante. Triângulos que ficam no meio da junta entram nas DUAS peças: a
+  // junta fica com as duas chapas sobrepostas (como pino de verdade) e não
+  // abre buraco quando a máquina se dobra.
   const wdiff = (a: number, b: number) => {
     let d = 0
     for (let k = 0; k < 4; k++) d += Math.abs(skinWeight[a * 4 + k] - skinWeight[b * 4 + k])
     return d
   }
-  const kept: number[] = []
+  const parts: number[][] = [[], [], [], []]
+  const triW = [0, 0, 0, 0]
   for (let i = 0; i < idx.length; i += 3) {
     const a = idx[i]
     const b = idx[i + 1]
     const c = idx[i + 2]
     if (cut[a] && cut[b] && cut[c]) continue
-    // triângulo que atravessa dois ossos de uma vez: com skinning ele vira
-    // uma "agulha" ao posar. São sobras da decimação; saem fora.
+    // triângulo que atravessa dois ossos de uma vez (sobra da decimação)
     if (wdiff(a, b) > 1.0 || wdiff(b, c) > 1.0 || wdiff(a, c) > 1.0) continue
-    kept.push(a, b, c)
+    triW[0] = triW[1] = triW[2] = triW[3] = 0
+    for (const v of [a, b, c]) for (let k = 0; k < 4; k++) triW[k] += skinWeight[v * 4 + k]
+    const order = [0, 1, 2, 3].sort((x, y) => triW[y] - triW[x])
+    parts[order[0]].push(a, b, c)
+    if (triW[order[1]] > triW[order[0]] * 0.5) parts[order[1]].push(a, b, c)
   }
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4))
-  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4))
-  geo.setIndex(kept)
-  geo.computeVertexNormals()
 
-  // ------------------------------------------------------------------- ossos
-  const body = new THREE.Group()
-  const base = new THREE.Bone()
-  const swing = new THREE.Bone()
-  const boom = new THREE.Bone()
-  const stick = new THREE.Bone()
-  base.name = 'chassi'
-  swing.name = 'casa'
-  boom.name = 'lanca'
-  stick.name = 'braco'
-  swing.position.set(0, 0, 0)
-  boom.position.copy(P0)
-  stick.position.copy(P1).sub(P0)
-  base.add(swing)
-  swing.add(boom)
-  boom.add(stick)
-
+  const position = new THREE.Float32BufferAttribute(pos, 3)
+  const color = new THREE.Float32BufferAttribute(colors, 3)
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })
-  const mesh = new THREE.SkinnedMesh(geo, mat)
-  mesh.name = 'escavadeira-tripo'
-  mesh.castShadow = true
-  mesh.receiveShadow = false
-  mesh.userData.noOutline = true
-  mesh.frustumCulled = false
-  body.add(mesh, base)
-  body.updateMatrixWorld(true)
-  const skeleton = new THREE.Skeleton([base, swing, boom, stick])
-  mesh.bind(skeleton)
-  body.updateMatrixWorld(true)
-
-  // ------------------------------------------------- assa a pose de repouso
-  // O arquivo vem com a lança a ~19° e o braço pendurado. O jogo comanda as
-  // juntas em ângulos próprios (os mesmos do GLB leve), então a diferença de
-  // repouso é aplicada na geometria: a malha passa a "nascer" já na pose que o
-  // resto do jogo espera.
-  const authBoom = Math.atan2(J1[1] - J0[1], J0[0] - J1[0])
-  const authStick = Math.atan2(J2[1] - J1[1], J1[0] - J2[0]) - authBoom
-  const dBoom = authBoom - BOOM_REST
-  const dStick = authStick - STICK_REST
-  boom.rotation.x = dBoom
-  stick.rotation.x = dStick
-  body.updateMatrixWorld(true)
-  {
-    const pos = geo.attributes.position as THREE.BufferAttribute
-    const v = new THREE.Vector3()
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i)
-      mesh.applyBoneTransform(i, v)
-      pos.setXYZ(i, v.x, v.y, v.z)
-    }
-    pos.needsUpdate = true
-    geo.computeVertexNormals()
-    // pinos depois do giro
-    const rot = (p: THREE.Vector3, o: THREE.Vector3, a: number) => {
-      const d = p.clone().sub(o)
-      const c = Math.cos(a)
-      const sn = Math.sin(a)
-      return new THREE.Vector3(o.x + d.x, o.y + d.y * c - d.z * sn, o.z + d.y * sn + d.z * c)
-    }
-    const P1b = rot(P1, P0, dBoom)
-    const P2b = rot(rot(P2, P1, dStick), P0, dBoom)
-    stick.position.copy(P1b).sub(P0)
-    P1.copy(P1b)
-    P2.copy(P2b)
-    AB.copy(P1).sub(P0)
-    BC.copy(P2).sub(P1)
+  const makeMesh = (name: string, list: number[]) => {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', position)
+    g.setAttribute('color', color)
+    g.setIndex(list)
+    const m = new THREE.Mesh(g, mat)
+    m.name = name
+    m.castShadow = true
+    m.receiveShadow = false
+    m.frustumCulled = false
+    m.userData.noOutline = true
+    return m
   }
-  boom.rotation.x = 0
-  stick.rotation.x = 0
-  body.updateMatrixWorld(true)
-  // os ossos mudaram de posição na geometria: as matrizes de bind têm que
-  // ser recalculadas, senão o braço "escorrega" alguns metros ao ser posado
-  skeleton.calculateInverses()
 
-  // ------------------------------------------------------------- medidas
-  // trem de rodagem: tudo baixo e à frente do eixo de giro
+  const body = new THREE.Group()
+  const house = new THREE.Group()
+  const boomG = new THREE.Group()
+  const stickG = new THREE.Group()
+  house.name = 'casa'
+  boomG.name = 'lanca'
+  stickG.name = 'braco'
+  boomG.position.copy(P0)
+  stickG.position.copy(P1).sub(P0)
+  body.add(house)
+  house.add(boomG)
+  boomG.add(stickG)
+
+  body.add(makeMesh('chassi-malha', parts[0]))
+  house.add(makeMesh('casa-malha', parts[1]))
+  {
+    const m = makeMesh('lanca-malha', parts[2])
+    m.position.copy(P0).negate()
+    boomG.add(m)
+  }
+  {
+    const m = makeMesh('braco-malha', parts[3])
+    m.position.copy(P1).negate()
+    stickG.add(m)
+  }
+
+  // ------------------------------------------------------- esteira que rola
+  // O cinto do arquivo é um laço fechado em volta do trem de rodagem. Aqui os
+  // vértices do cinto andam por esse laço na velocidade da esteira — sem isso
+  // a máquina desliza com as sapatas paradinhas.
   const trackBox = new THREE.Box3()
   for (let i = 0; i < n; i++) {
     const y = pos[i * 3 + 1]
-    if (y > 0.1 * S) continue
-    const z = pos[i * 3 + 2]
-    if (z < -4 || z > 4) continue
-    trackBox.expandByPoint(new THREE.Vector3(pos[i * 3], y, z))
+    if (y > 0.12 * S) continue
+    trackBox.expandByPoint(new THREE.Vector3(pos[i * 3], y, pos[i * 3 + 2]))
   }
-  const trackLen = trackBox.isEmpty() ? 4.9 : trackBox.max.z - trackBox.min.z
-  const trackHalfW = trackBox.isEmpty() ? 1.6 : trackBox.max.x
+  const trackLen = trackBox.isEmpty() ? 3.6 : trackBox.max.z - trackBox.min.z
+  const halfW = trackBox.isEmpty() ? 1.6 : Math.max(Math.abs(trackBox.min.x), Math.abs(trackBox.max.x))
 
-  const boomLen = L1
-  const stickLen = L2
-  const boomRest = BOOM_REST
-  const stickRest = STICK_REST
+  type Belt = { idxs: number[]; s: number[]; d: number[]; cz: number; cy: number; a: number; r: number; len: number }
+  const belts: Belt[] = []
+  for (const side of [-1, 1]) {
+    let zmin = Infinity, zmax = -Infinity, ymin = Infinity, ymax = -Infinity
+    for (let i = 0; i < n; i++) {
+      const x = pos[i * 3]
+      if (Math.sign(x) !== side || Math.abs(x) < 0.42 * halfW) continue
+      if (pos[i * 3 + 1] > 0.16 * S) continue
+      zmin = Math.min(zmin, pos[i * 3 + 2]); zmax = Math.max(zmax, pos[i * 3 + 2])
+      ymin = Math.min(ymin, pos[i * 3 + 1]); ymax = Math.max(ymax, pos[i * 3 + 1])
+    }
+    if (!Number.isFinite(zmin)) continue
+    const r = (ymax - ymin) / 2
+    const cz = (zmax + zmin) / 2
+    const cy = (ymax + ymin) / 2
+    const a = Math.max(0.05, (zmax - zmin) / 2 - r)
+    const belt: Belt = { idxs: [], s: [], d: [], cz, cy, a, r, len: 2 * (2 * a + Math.PI * r) }
+    for (let i = 0; i < n; i++) {
+      const x = pos[i * 3]
+      if (Math.sign(x) !== side || Math.abs(x) < 0.42 * halfW) continue
+      const y = pos[i * 3 + 1]
+      const z = pos[i * 3 + 2]
+      const zc = Math.max(cz - a, Math.min(cz + a, z))
+      const dy = y - cy
+      const dz = z - zc
+      const d = Math.hypot(dz, dy) - r
+      if (d < -0.16 || d > 0.04) continue
+      let s: number
+      if (z >= cz - a && z <= cz + a) {
+        s = dy < 0 ? z - (cz - a) : 2 * a + Math.PI * r + (cz + a - z)
+      } else if (z > cz + a) {
+        const phi = Math.atan2(z - (cz + a), -dy)
+        s = 2 * a + (phi < 0 ? phi + Math.PI : phi) * r
+      } else {
+        const phi = Math.atan2(cz - a - z, dy)
+        s = 4 * a + Math.PI * r + (phi < 0 ? phi + Math.PI : phi) * r
+      }
+      belt.idxs.push(i)
+      belt.s.push(s)
+      belt.d.push(d)
+    }
+    belts.push(belt)
+  }
+
+  const beltAt = (b: Belt, s: number) => {
+    let t = ((s % b.len) + b.len) % b.len
+    if (t < 2 * b.a) return { z: b.cz - b.a + t, y: b.cy - b.r, nz: 0, ny: -1 }
+    t -= 2 * b.a
+    if (t < Math.PI * b.r) {
+      const p = t / b.r
+      return { z: b.cz + b.a + Math.sin(p) * b.r, y: b.cy - Math.cos(p) * b.r, nz: Math.sin(p), ny: -Math.cos(p) }
+    }
+    t -= Math.PI * b.r
+    if (t < 2 * b.a) return { z: b.cz + b.a - t, y: b.cy + b.r, nz: 0, ny: 1 }
+    t -= 2 * b.a
+    const p = t / b.r
+    return { z: b.cz - b.a - Math.sin(p) * b.r, y: b.cy + Math.cos(p) * b.r, nz: -Math.sin(p), ny: Math.cos(p) }
+  }
+
+  const arr = position.array as Float32Array
+  const tick = (dt: number, vLeft: number, vRight: number) => {
+    const speeds = [vLeft, vRight]
+    let moved = false
+    for (let bi = 0; bi < belts.length; bi++) {
+      const belt = belts[bi]
+      const v = speeds[bi] ?? 0
+      if (Math.abs(v) < 1e-4) continue
+      moved = true
+      for (let k = 0; k < belt.idxs.length; k++) {
+        belt.s[k] -= v * dt // indo para a frente, o cinto corre para trás embaixo
+        const p = beltAt(belt, belt.s[k])
+        const i = belt.idxs[k]
+        arr[i * 3 + 1] = p.y + p.ny * belt.d[k]
+        arr[i * 3 + 2] = p.z + p.nz * belt.d[k]
+      }
+    }
+    if (moved) position.needsUpdate = true
+  }
 
   return {
     body,
-    house: swing as unknown as THREE.Group,
-    boom: boom as unknown as THREE.Group,
-    stick: stick as unknown as THREE.Group,
-    boomRest,
-    stickRest,
-    boomLen,
-    stickLen,
+    house,
+    boom: boomG,
+    stick: stickG,
+    boomRest: BOOM_REST,
+    stickRest: STICK_REST,
+    boomLen: L1,
+    stickLen: L2,
     stickPos: P1.clone().sub(P0),
     stickTip: P2.clone().sub(P1),
     trackLen,
-    trackHalfW,
+    trackHalfW: halfW,
     seat: new THREE.Vector3(0, 0.3 * S, 0.1 * S),
     lamp: new THREE.Vector3(0, 0.36 * S, 0.14 * S),
     cylinders: [],
+    tick,
   }
 }
