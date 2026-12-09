@@ -673,7 +673,39 @@ export function decalPlate(
   })
   const m = new THREE.Mesh(geo, mat)
   m.renderOrder = 2
+  m.userData.noOutline = true // contorno num adesivo viraria uma moldura preta
   return m
+}
+
+/**
+ * Mancha de barro que só aparece com o uso. Cada máquina guarda um `wear`
+ * (0..1) que cresce com o serviço; as manchas acordam em limiares diferentes,
+ * então a sujeira vai "chegando" em vez de aparecer toda de uma vez.
+ */
+export type WearBlob = { mesh: THREE.Mesh; from: number }
+export function wearBlob(
+  mat: THREE.Material,
+  w: number,
+  h: number,
+  d: number,
+  from: number,
+): WearBlob {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
+  mesh.castShadow = false
+  mesh.receiveShadow = true
+  mesh.scale.setScalar(0.001)
+  mesh.visible = false
+  mesh.userData.noOutline = true
+  return { mesh, from }
+}
+
+/** aplica o desgaste nas manchas: 0 = limpa, 1 = usada de obra */
+export function applyWear(blobs: WearBlob[], wear: number) {
+  for (const b of blobs) {
+    const k = THREE.MathUtils.clamp((wear - b.from) / 0.28, 0, 1)
+    b.mesh.visible = k > 0.02
+    if (b.mesh.visible) b.mesh.scale.setScalar(0.35 + k * 0.65)
+  }
 }
 
 export function workLight(

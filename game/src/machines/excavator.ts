@@ -16,6 +16,9 @@ import {
   chamferBox,
   cylinder,
   decalPlate,
+  wearBlob,
+  applyWear,
+  type WearBlob,
   operatorCab,
   plate,
   taperedBox,
@@ -98,6 +101,9 @@ export class Excavator {
 
 
   private house = new THREE.Group()
+  /** desgaste acumulado (0 = nova, 1 = usada de obra) */
+  wear = 0
+  private wearBlobs: WearBlob[] = []
   // ligação da caçamba (4 barras)
   private hlink = new THREE.Group()
   private hlinkEnd = new THREE.Object3D()
@@ -657,6 +663,20 @@ export class Excavator {
     fuelCap.position.set(-1.02, 0.9, -0.72)
     this.house.add(fuelCap)
 
+    // ---- desgaste progressivo: manchas que só aparecem com o serviço
+    for (let i = 0; i < 7; i++) {
+      const side = i % 2 ? 1 : -1
+      const b = wearBlob(M.dirt, 0.5 + (i % 3) * 0.16, 0.1, 0.4 + (i % 2) * 0.22, 0.06 * i)
+      b.mesh.position.set(side * (TRACK_HALF_W + 0.32), 0.18, -1.4 + i * 0.5)
+      this.root.add(b.mesh)
+      this.wearBlobs.push(b)
+    }
+    for (let i = 0; i < 4; i++) {
+      const b = wearBlob(M.dirt, 0.34, 0.09, 0.26, 0.12 + 0.13 * i)
+      b.mesh.position.set(-0.35 + i * 0.24, 0.05, -0.6 + i * 0.1)
+      this.bucketPivot.add(b.mesh)
+      this.wearBlobs.push(b)
+    }
     // sujeira de obra: barro acumulado no rodapé da casa e no contrapeso
     for (const sx of [-1, 1]) {
       const mud = plate(0.03, 0.16, 2.4, M.dirt)
@@ -1438,6 +1458,11 @@ export class Excavator {
     this.updateCylinders()
     this.updateSoil(dt, digging)
     this.updatePile(dt)
+
+    // desgaste: cresce com o serviço (andar + escavar), satura em 1
+    const work = Math.min(1, Math.abs(this.speed) / 3.2) * 0.6 + (this.digging ? 0.55 : 0)
+    this.wear = Math.min(1, this.wear + dt * work * 0.012)
+    applyWear(this.wearBlobs, this.wear)
 
     this.grains?.setFill(this.load, this.bucketPivot)
   }

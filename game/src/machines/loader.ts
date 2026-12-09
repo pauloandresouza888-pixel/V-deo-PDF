@@ -13,6 +13,9 @@ import {
   chamferBox,
   cylinder,
   decalPlate,
+  wearBlob,
+  applyWear,
+  type WearBlob,
   operatorCab,
   plate,
   louverPanel,
@@ -58,6 +61,7 @@ const M = {
   steelLight: new THREE.MeshLambertMaterial({ color: '#c9c3b4', flatShading: true }),
   dark: new THREE.MeshLambertMaterial({ color: '#33332f', flatShading: true }),
   rubber: new THREE.MeshLambertMaterial({ color: '#26262a', flatShading: true }),
+  dirt: new THREE.MeshLambertMaterial({ color: '#6d5335', flatShading: true }),
   glass: new THREE.MeshLambertMaterial({
     color: '#3a6a86',
     flatShading: true,
@@ -67,7 +71,6 @@ const M = {
   bucket: new THREE.MeshLambertMaterial({ color: '#c9491a', flatShading: true }),
   under: new THREE.MeshLambertMaterial({ color: '#4a4a45', flatShading: true }),
   walk: new THREE.MeshLambertMaterial({ color: '#3a3a37', flatShading: true }),
-  dirt: new THREE.MeshLambertMaterial({ color: '#6d5335', flatShading: true }),
   seat: new THREE.MeshLambertMaterial({ color: '#2a2f33', flatShading: true }),
   lamp: new THREE.MeshLambertMaterial({ color: '#ffe9b0', emissive: '#7a6320', flatShading: true }),
 
@@ -101,6 +104,9 @@ export class Loader {
   private front = new THREE.Group()
   private boomPivot = new THREE.Group()
   readonly bucketPivot = new THREE.Group()
+  /** desgaste acumulado (0 = nova, 1 = usada de obra) */
+  wear = 0
+  private wearBlobs: WearBlob[] = []
   /** volume útil no frame do pino (piso real medido em y ≈ −0,92) */
   readonly pocket = {
     c: new THREE.Vector3(0, -0.6, 0.6),
@@ -552,6 +558,21 @@ export class Loader {
     this.tipObj.position.set(0, -0.42, 0.96)
     this.bucketPivot.add(this.tipObj)
 
+    // ---- desgaste progressivo (manchas que aparecem com o serviço)
+    for (let i = 0; i < 8; i++) {
+      const side = i % 2 ? 1 : -1
+      const b = wearBlob(M.dirt, 0.46 + (i % 3) * 0.14, 0.12, 0.5 + (i % 2) * 0.2, 0.05 * i)
+      b.mesh.position.set(side * (TRACK_HALF_W + 0.14), 0.2, -1.4 + i * 0.42)
+      this.root.add(b.mesh)
+      this.wearBlobs.push(b)
+    }
+    for (let i = 0; i < 4; i++) {
+      const b = wearBlob(M.dirt, 0.3, 0.1, 0.24, 0.1 + 0.14 * i)
+      b.mesh.position.set(-0.5 + i * 0.34, 0.06, 0.3 + i * 0.12)
+      this.bucketPivot.add(b.mesh)
+      this.wearBlobs.push(b)
+    }
+
     // ============================================ 6. HIDRÁULICA
     for (const sx of [-1, 1]) {
       this.addCylinder(
@@ -806,6 +827,10 @@ export class Loader {
     this.updateSoil(dt)
 
     this.updateCylinders()
+
+    const work = Math.min(1, Math.abs(this.speed) / 3.2) * 0.7 + (this.digging ? 0.5 : 0)
+    this.wear = Math.min(1, this.wear + dt * work * 0.012)
+    applyWear(this.wearBlobs, this.wear)
 
     this.grains?.setFill(this.load, this.bucketPivot)
 
