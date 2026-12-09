@@ -10,6 +10,7 @@ import * as fs from 'node:fs'
 import { Terrain } from '../src/world/terrain'
 import { Excavator } from '../src/machines/excavator'
 import { Loader } from '../src/machines/loader'
+import { Dozer } from '../src/machines/dozer'
 
 type Tri = { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3; col: THREE.Color }
 
@@ -226,11 +227,13 @@ function render(
 const terrain = new Terrain({ size: 80, segments: 40, waterLevel: -50 })
 const excavator = new Excavator(terrain, { x: 0, z: 0 })
 const loader = new Loader(terrain, { x: 0, z: 0 })
+const dozer = new Dozer(terrain, { x: 0, z: 0 })
 
 const idle = { track: { x: 0, y: 0 }, arm: { x: 0, y: 0 }, swing: 0, bucketCmd: 0 }
 for (let i = 0; i < 4; i++) {
   excavator.update(1 / 60, idle as any)
   loader.update(1 / 60, idle as any)
+  dozer.update(1 / 60, idle as any)
 }
 
 const exRoot = excavator.root
@@ -243,6 +246,12 @@ const lRoot = loader.root
 lRoot.position.set(0, 0, 0)
 lRoot.rotation.set(0, 0, 0)
 lRoot.updateMatrixWorld(true)
+
+const dRoot = dozer.root
+dRoot.position.set(0, 0, 0)
+dRoot.rotation.set(0, 0, 0)
+dRoot.updateMatrixWorld(true)
+const dTris = collect(dRoot)
 
 const tipE = excavator.tipWorld.clone()
 const tipL = loader.tipWorld.clone()
@@ -277,6 +286,34 @@ render(exTris, { file: '/tmp/q-cab.png', w: 620, h: 440, yaw: -1.9, pitch: 0.3, 
 render(exTris, { file: '/tmp/excavator-side.png', yaw: -Math.PI / 2, pitch: 0.05 })
 render(exTris, { file: '/tmp/ex-bucket.png', yaw: -1.25, pitch: 0.34, focus: box(tipE, 1.3, 1.3, 1.3) })
 render(exTris, { file: '/tmp/ex-bucket-front.png', yaw: -2.35, pitch: 0.2, focus: box(tipE, 1.4, 1.4, 1.4) })
+// dozer trabalhando: lâmina baixa empurrando terra (mostra o monte na lâmina)
+const d2 = new Dozer(terrain, { x: 0, z: -10 })
+for (let i = 0; i < 420; i++) d2.update(1 / 60, { ...idle, track: { x: 0, y: 1 } } as any)
+const d2Tris = collect(d2.root)
+const d2tip = d2.tipWorld.clone()
+console.log('dozer trabalhando: load', d2.load.toFixed(2), '| z', d2.z.toFixed(1))
+render(d2Tris, {
+  file: '/tmp/dozer-work.png',
+  w: 780,
+  h: 520,
+  yaw: -1.15,
+  pitch: 0.3,
+  focus: box(d2tip, 1.6, 1.2, 1.6),
+})
+
+render(dTris, { file: '/tmp/dozer.png', yaw: -1.02, pitch: 0.22 })
+render(dTris, { file: '/tmp/dozer-side.png', yaw: -Math.PI / 2, pitch: 0.04 })
+render(dTris, { file: '/tmp/dozer-front.png', yaw: 0.03, pitch: 0.12 })
+render(dTris, { file: '/tmp/dozer-rear.png', yaw: 2.35, pitch: 0.3 })
+render(dTris, { file: '/tmp/dozer-top.png', yaw: 0.02, pitch: 1.05 })
+render(dTris, {
+  file: '/tmp/dozer-blade.png',
+  w: 620,
+  h: 460,
+  yaw: -1.6,
+  pitch: 0.3,
+  focus: box(new THREE.Vector3(0, 0.9, 2.3), 1.9, 1.3, 1.1),
+})
 render(lTris, { file: '/tmp/loader.png', yaw: -1.05, pitch: 0.24 })
 render(lTris, { file: '/tmp/loader-side.png', yaw: -Math.PI / 2, pitch: 0.05 })
 render(lTris, { file: '/tmp/ld-bucket.png', yaw: -1.25, pitch: 0.34, focus: box(tipL, 1.9, 1.6, 1.9) })
