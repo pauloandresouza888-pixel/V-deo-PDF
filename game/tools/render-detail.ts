@@ -202,6 +202,14 @@ const box = (x: number, y: number, z: number, dx: number, dy: number, dz: number
   new THREE.Box3(new THREE.Vector3(x - dx, y - dy, z - dz), new THREE.Vector3(x + dx, y + dy, z + dz))
 
 // cabine
+{
+  const ldx = new Loader(new Terrain({ size: 90, segments: 60, waterLevel: -50 }), { x: 0, z: 0 })
+  const t2 = new THREE.Scene()
+  t2.add(ldx.root)
+  for (let i = 0; i < 4; i++) ldx.update(1 / 60, { track: { x: 0, y: 0 }, arm: { x: 0, y: 0 }, swing: 0, bucketCmd: 0 } as any)
+  const tp2 = ldx.tipWorld
+  render(collect(t2), { file: '/tmp/d-lz.png', yaw: 0.55, pitch: 0.2, w: 700, h: 540, focus: box(tp2.x, tp2.y + 0.7, tp2.z - 1.1, 1.7, 1.0, 1.5) })
+}
 render(tris, { file: '/tmp/d-cab.png', yaw: -0.9, pitch: 0.24, w: 700, h: 560, focus: box(-0.7, 2.6, 0.9, 1.5, 1.2, 1.5) })
 // caçamba
 const t = machine.tipWorld

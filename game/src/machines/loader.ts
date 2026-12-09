@@ -482,20 +482,11 @@ export class Loader {
     cross.position.set(0, 0.04, ARM_LEN * 0.5)
     this.boomPivot.add(cross)
 
-    // balancim + tirantes de inclinação
-    const bell = chamferBox(0.5, 0.72, 0.2, M.paint, 0.04)
-    bell.position.set(0, 0.4, ARM_LEN * 0.8)
-    this.boomPivot.add(bell)
-    const bellPin = cylinder(0.09, 0.09, 0.54, M.steelLight, 8)
-    bellPin.rotation.z = Math.PI / 2
-    bellPin.position.set(0, 0.58, ARM_LEN * 0.8)
-    this.boomPivot.add(bellPin)
-    for (const sx of [-1, 1]) {
-      const rod = plate(0.09, 0.18, 0.94, M.steel)
-      rod.position.set(sx * 0.44, 0.2, ARM_LEN * 0.9)
-      rod.rotation.x = -0.5
-      this.boomPivot.add(rod)
-    }
+    // ===== BALANCIM (Z-BAR) + TIRANTE DE INCLINAÇÃO =====
+    // A pá carregadeira real não tem o cilindro indo direto na caçamba: ele
+    // empurra um balancim que gira no braço, e o tirante leva o movimento ao
+    // olhal da caçamba. É o mesmo 4-barras da escavadeira, em outra posição.
+    this.buildTiltLinkage()
     // mangueiras presas na face externa dos braços (2 linhas por lado)
     for (const sx of [-1, 1]) {
       for (const dz of [0, 0.1]) {
@@ -559,8 +550,8 @@ export class Loader {
         0.12,
       )
       this.addCylinder(
-        this.anchor(this.boomPivot, sx * 0.28, 0.58, ARM_LEN * 0.78),
-        this.anchor(this.bucketPivot, sx * 0.44, 0.66, -0.28),
+        this.anchor(this.boomPivot, sx * 0.28, 0.58, ARM_LEN * 0.42),
+        this.crankRear,
         0.085,
       )
       this.addCylinder(
@@ -614,6 +605,108 @@ export class Loader {
     o.position.set(x, y, z)
     parent.add(o)
     return o
+  }
+
+  // ------------------------------------------------- balancim (Z-bar)
+  private crank = new THREE.Group()
+  private crankRear = new THREE.Object3D()
+  private tiltLink = new THREE.Group()
+  private crankPivot = new THREE.Vector3(0, 0.56, ARM_LEN * 0.72)
+  private readonly crankLen = 0.46
+  private readonly tiltLen = 0.52
+  /** olhal da caçamba (frame da caçamba) onde o tirante encaixa */
+  private readonly lugLocal = new THREE.Vector3(0, 0.6, -0.22)
+  private lastLinkSol: { y: number; z: number } | null = null
+
+  private buildTiltLinkage() {
+    this.crank.position.copy(this.crankPivot)
+    this.boomPivot.add(this.crank)
+    // balancim: duas chapas com formato de triângulo + almas
+    for (const sx of [-1, 1]) {
+      const arm = chamferBox(0.05, 0.2, this.crankLen, M.paint, 0.02)
+      arm.position.set(sx * 0.3, 0, this.crankLen / 2)
+      this.crank.add(arm)
+      const bossFront = cylinder(0.075, 0.075, 0.06, M.steel, 8)
+      bossFront.rotation.z = Math.PI / 2
+      bossFront.position.set(sx * 0.3, 0, this.crankLen - 0.02)
+      this.crank.add(bossFront)
+      const bossRear = cylinder(0.075, 0.075, 0.06, M.steel, 8)
+      bossRear.rotation.z = Math.PI / 2
+      bossRear.position.set(sx * 0.3, 0, 0.02)
+      this.crank.add(bossRear)
+      const bossMid = cylinder(0.09, 0.09, 0.06, M.steel, 8)
+      bossMid.rotation.z = Math.PI / 2
+      bossMid.position.set(sx * 0.3, 0, this.crankLen * 0.45)
+      this.crank.add(bossMid)
+    }
+    const web = chamferBox(0.3, 0.16, 0.16, M.paint, 0.02)
+    web.position.set(0, 0, this.crankLen * 0.5)
+    this.crank.add(web)
+    // pino do balancim no braço
+    const crankPin = cylinder(0.08, 0.08, 0.66, M.steelLight, 8)
+    crankPin.rotation.z = Math.PI / 2
+    crankPin.position.copy(this.crankPivot)
+    this.boomPivot.add(crankPin)
+
+    // tirante (dog bone) do balancim até o olhal da caçamba
+    const bar = chamferBox(0.11, 0.16, this.tiltLen, M.steel, 0.02)
+    bar.position.z = this.tiltLen / 2
+    this.tiltLink.add(bar)
+    for (const zz of [0.04, this.tiltLen - 0.04]) {
+      const eye = cylinder(0.07, 0.07, 0.13, M.paintDark, 8)
+      eye.rotation.z = Math.PI / 2
+      eye.position.set(0, 0, zz)
+      this.tiltLink.add(eye)
+    }
+    this.boomPivot.add(this.tiltLink)
+
+    // ponta traseira do balancim = berço do cilindro
+    this.boomPivot.add(this.crankRear)
+    this.solveLinkage()
+  }
+
+  private solveLinkage() {
+    if (!this.crank.parent) return
+    // olhal da caçamba levado para o frame do braço (rotação x = -curl)
+    const phi = -this.curl
+    const cos = Math.cos(phi)
+    const sin = Math.sin(phi)
+    const lugY = this.lugLocal.y * cos - this.lugLocal.z * sin
+    const lugZ = ARM_LEN + this.lugLocal.y * sin + this.lugLocal.z * cos
+
+    const ay = this.crankPivot.y
+    const az = this.crankPivot.z
+    const dy = lugY - ay
+    const dz = lugZ - az
+    const d = Math.hypot(dy, dz)
+    const L1 = this.crankLen
+    const L2 = this.tiltLen
+    if (d < 1e-4 || d > L1 + L2 || d < Math.abs(L1 - L2)) return
+    const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d)
+    const h2 = L1 * L1 - a * a
+    if (h2 < 0) return
+    const hh = Math.sqrt(h2)
+    const uy = dy / d
+    const uz = dz / d
+    const c1 = { y: ay + (uy * a - uz * hh), z: az + (uz * a + uy * hh) }
+    const c2 = { y: ay + (uy * a + uz * hh), z: az + (uz * a - uy * hh) }
+    let pick = c1
+    if (this.lastLinkSol) {
+      const d1 = (c1.y - this.lastLinkSol.y) ** 2 + (c1.z - this.lastLinkSol.z) ** 2
+      const d2 = (c2.y - this.lastLinkSol.y) ** 2 + (c2.z - this.lastLinkSol.z) ** 2
+      pick = d1 <= d2 ? c1 : c2
+    } else {
+      pick = c1.y <= c2.y ? c1 : c2
+    }
+    this.lastLinkSol = pick
+
+    const ang = Math.atan2(-(pick.y - ay), pick.z - az)
+    this.crank.rotation.x = ang
+    // a ponta traseira fica do outro lado do pino (é onde o cilindro empurra)
+    // a ponta traseira fica do outro lado do pino (é onde o cilindro empurra)
+    this.crankRear.position.set(0, ay + Math.sin(ang) * 0.26, az - Math.cos(ang) * 0.26)
+    this.tiltLink.position.set(0, pick.y, pick.z)
+    this.tiltLink.rotation.x = Math.atan2(-(lugY - pick.y), lugZ - pick.z)
   }
 
   private addCylinder(a: THREE.Object3D, b: THREE.Object3D, r: number) {
@@ -696,6 +789,7 @@ export class Loader {
 
     this.boomPivot.rotation.x = -this.boom
     this.bucketPivot.rotation.x = -this.curl
+    this.solveLinkage()
 
     this.placeOnGround(false)
     this.followGround(input)
