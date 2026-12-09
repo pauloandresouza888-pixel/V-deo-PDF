@@ -66,6 +66,15 @@ const M = {
   dirt: new THREE.MeshLambertMaterial({ color: '#6d5335', flatShading: true }),
   seat: new THREE.MeshLambertMaterial({ color: '#2a2f33', flatShading: true }),
   lamp: new THREE.MeshLambertMaterial({ color: '#ffe9b0', emissive: '#7a6320', flatShading: true }),
+
+}
+
+// As superfícies são empurradas 1 unidade de profundidade para trás: assim as
+// linhas de contorno (desenhadas na face exata) não somem por z-fighting.
+for (const mat of Object.values(M)) {
+  mat.polygonOffset = true
+  mat.polygonOffsetFactor = 1
+  mat.polygonOffsetUnits = 1
 }
 
 function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) {
