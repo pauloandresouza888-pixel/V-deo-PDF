@@ -220,35 +220,94 @@ export class Excavator {
       if (side < 0) this.beltL = belt
       else this.beltR = belt
 
-      // quadro da esteira
-      const frame = chamferBox(0.4, 0.5, 2.6, U, 0.05)
-      frame.position.set(x, 0.52, 0)
-      this.root.add(frame)
-      const frameFoot = plate(0.44, 0.16, 2.6, U)
-      frameFoot.position.set(x, 0.28, 0)
+      // quadro da esteira em banana (mais baixo no meio, bojo nos extremos)
+      const frameMid = chamferBox(0.38, 0.34, 2.3, U, 0.06)
+      frameMid.position.set(x, 0.5, 0)
+      this.root.add(frameMid)
+      for (const zz of [-1.55, 1.55]) {
+        const nose = chamferBox(0.38, 0.46, 0.8, U, 0.1)
+        nose.position.set(x, 0.52, zz)
+        this.root.add(nose)
+      }
+      const frameFoot = plate(0.42, 0.1, 2.9, U)
+      frameFoot.position.set(x, 0.34, 0)
       this.root.add(frameFoot)
 
-      // roda-guia (frente) e roda-motriz (trás)
-      for (const [zz, r] of [
-        [2.0, 0.32],
-        [-2.0, 0.3],
-      ] as Array<[number, number]>) {
-        const w = cylinder(r, r, 0.5, M.under, 14)
-        w.rotation.z = Math.PI / 2
-        w.position.set(x, 0.46, zz)
-        this.root.add(w)
-        const hub = cylinder(r * 0.5, r * 0.5, 0.52, M.dark, 10)
-        hub.rotation.z = Math.PI / 2
-        hub.position.set(x, 0.46, zz)
-        this.root.add(hub)
-        boltRing(this.root, r * 0.38, 6, 0.026, 0.54, M.steelLight, 'x', [x, 0.46, zz])
+      // roletes inferiores (4) — é o que aparece por baixo da sapata
+      for (const zz of [-1.15, -0.45, 0.45, 1.15]) {
+        const roller = cylinder(0.115, 0.115, 0.24, M.under, 10)
+        roller.rotation.z = Math.PI / 2
+        roller.position.set(x, 0.24, zz)
+        this.root.add(roller)
+        const axle = cylinder(0.04, 0.04, 0.3, M.dark, 6)
+        axle.rotation.z = Math.PI / 2
+        axle.position.set(x, 0.24, zz)
+        this.root.add(axle)
+      }
+      // rolete superior (segura o ramo de cima da esteira)
+      const topRoller = cylinder(0.1, 0.1, 0.22, M.under, 10)
+      topRoller.rotation.z = Math.PI / 2
+      topRoller.position.set(x, 0.72, 0.1)
+      this.root.add(topRoller)
+
+      // roda-guia (frente): disco liso com cubo, sem parafusos aparentes
+      {
+        const idler = cylinder(0.34, 0.34, 0.34, M.under, 18)
+        idler.rotation.z = Math.PI / 2
+        idler.position.set(x, 0.46, 1.99)
+        this.root.add(idler)
+        const idlerHub = cylinder(0.16, 0.16, 0.4, M.dark, 12)
+        idlerHub.rotation.z = Math.PI / 2
+        idlerHub.position.set(x, 0.46, 1.99)
+        this.root.add(idlerHub)
+        // tensor da esteira (cilindro com mola, atrás da roda-guia)
+        const tensioner = cylinder(0.09, 0.09, 0.5, M.steel, 8)
+        tensioner.rotation.x = Math.PI / 2
+        tensioner.position.set(x, 0.5, 1.6)
+        this.root.add(tensioner)
       }
 
-      // motor de tração + engrenagem final
-      const motor = cylinder(0.19, 0.19, 0.2, U, 10)
+      // roda-motriz (trás): dentada, como a coroa real
+      {
+        const sprocket = cylinder(0.3, 0.3, 0.28, M.under, 12)
+        sprocket.rotation.z = Math.PI / 2
+        sprocket.position.set(x, 0.46, -1.99)
+        this.root.add(sprocket)
+        for (let t = 0; t < 11; t++) {
+          const a = (t / 11) * Math.PI * 2
+          const tooth = chamferBox(0.26, 0.07, 0.09, M.under, 0.01)
+          tooth.position.set(x, 0.46 + Math.cos(a) * 0.31, -1.99 + Math.sin(a) * 0.31)
+          tooth.rotation.x = -a
+          this.root.add(tooth)
+        }
+        const hub = cylinder(0.15, 0.15, 0.36, M.dark, 12)
+        hub.rotation.z = Math.PI / 2
+        hub.position.set(x, 0.46, -1.99)
+        this.root.add(hub)
+      }
+
+      // motor de tração + engrenagem final (o "tambor" que aparece do lado de fora)
+      const finalDrive = cylinder(0.24, 0.24, 0.16, M.under, 14)
+      finalDrive.rotation.z = Math.PI / 2
+      finalDrive.position.set(x + side * 0.24, 0.46, -1.99)
+      this.root.add(finalDrive)
+      const motor = cylinder(0.17, 0.17, 0.14, M.dark, 10)
       motor.rotation.z = Math.PI / 2
-      motor.position.set(x - side * 0.3, 0.42, -1.5)
+      motor.position.set(x - side * 0.22, 0.46, -1.99)
       this.root.add(motor)
+      boltRing(this.root, 0.19, 8, 0.02, 0.34, M.steelLight, 'x', [x + side * 0.3, 0.46, -1.99])
+      // tubo de graxa do tensor
+      this.root.add(
+        tube(
+          [
+            [x + side * 0.2, 0.56, 1.5],
+            [x + side * 0.24, 0.66, 1.24],
+            [x + side * 0.2, 0.7, 1.0],
+          ],
+          0.02,
+          M.accent,
+        ),
+      )
 
       // protetor de esteira + limpador
       const guard = chamferBox(0.64, 0.07, 1.9, M.paintDark, 0.02)
@@ -259,9 +318,17 @@ export class Excavator {
         bracket.position.set(x, 0.85, zz)
         this.root.add(bracket)
       }
-      const mudTrack = chamferBox(0.4, 0.07, 1.5, M.dirt, 0.03)
-      mudTrack.position.set(x + side * 0.04, 0.66, -0.15)
-      this.root.add(mudTrack)
+      // barro acumulado em placas irregulares (não uma faixa reta)
+      for (const [zz, len, yy] of [
+        [-0.75, 0.5, 0.63],
+        [-0.1, 0.62, 0.66],
+        [0.62, 0.44, 0.62],
+        [1.2, 0.34, 0.6],
+      ] as Array<[number, number, number]>) {
+        const mud = chamferBox(0.36, 0.06, len, M.dirt, 0.03)
+        mud.position.set(x + side * 0.03, yy, zz)
+        this.root.add(mud)
+      }
       const cleaner = plate(0.34, 0.1, 0.4, U)
       cleaner.position.set(x, 0.3, 1.94)
       this.root.add(cleaner)
@@ -634,19 +701,19 @@ export class Excavator {
       // lança: caixa funda no pé, afinando até a ponta, com o dorso em arco
       extrudedProfile(
         [
-          [0.0, -0.5],
-          [0.8, -0.63],
-          [1.9, -0.67],
-          [3.0, -0.58],
-          [4.2, -0.42],
-          [BOOM_LEN, -0.2],
+          [0.0, -0.52],
+          [0.9, -0.68],
+          [2.0, -0.76],
+          [3.1, -0.7],
+          [4.3, -0.52],
+          [BOOM_LEN, -0.22],
           [BOOM_LEN, 0.2],
-          [5.0, 0.33],
-          [3.9, 0.46],
-          [2.6, 0.53],
-          [1.2, 0.53],
-          [0.36, 0.45],
-          [0.0, 0.37],
+          [4.95, 0.36],
+          [3.75, 0.56],
+          [2.5, 0.66],
+          [1.35, 0.64],
+          [0.45, 0.52],
+          [0.0, 0.4],
         ],
         0.66,
         M.paint,
@@ -733,6 +800,30 @@ export class Excavator {
     boomLamp.position.set(0.3, 0.44, 0.72)
     boomLamp.rotation.x = 0.5
     this.boomPivot.add(boomLamp)
+
+    // orelhas dos dois cilindros de elevação, soldadas na barriga da lança
+    for (const sx of [-1, 1]) {
+      const earPlate = plate(0.06, 0.34, 0.5, M.paintDark)
+      earPlate.position.set(sx * 0.3, -0.42, 2.1)
+      earPlate.rotation.x = -0.28
+      this.boomPivot.add(earPlate)
+      const earPin = cylinder(0.06, 0.06, 0.16, M.steelLight, 8)
+      earPin.rotation.z = Math.PI / 2
+      earPin.position.set(sx * 0.3, -0.5, 2.2)
+      this.boomPivot.add(earPin)
+    }
+    // chapa de reforço no pé da lança (onde a máquina sofre mais esforço)
+    for (const sx of [-1, 1]) {
+      const boot = plate(0.05, 0.5, 0.62, M.paintDark)
+      boot.position.set(sx * 0.32, -0.18, 0.42)
+      this.boomPivot.add(boot)
+      for (const zz of [0.22, 0.62]) {
+        const bolt = cylinder(0.022, 0.022, 0.07, M.steelLight, 6)
+        bolt.rotation.z = Math.PI / 2
+        bolt.position.set(sx * 0.35, -0.05, zz)
+        this.boomPivot.add(bolt)
+      }
+    }
 
     // topo da lança: orelha do cilindro do braço
     const boomEar = chamferBox(0.38, 0.3, 0.46, M.paintDark, 0.04)

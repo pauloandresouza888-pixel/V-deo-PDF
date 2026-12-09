@@ -238,6 +238,7 @@ const box = (p: THREE.Vector3, dx: number, dy: number, dz: number) =>
 render(exTris, { file: '/tmp/excavator.png', yaw: -1.05, pitch: 0.24 })
 render(exTris, { file: '/tmp/excavator-side.png', yaw: -Math.PI / 2, pitch: 0.05 })
 render(exTris, { file: '/tmp/ex-bucket.png', yaw: -1.25, pitch: 0.34, focus: box(tipE, 1.3, 1.3, 1.3) })
+render(exTris, { file: '/tmp/ex-bucket-front.png', yaw: -2.35, pitch: 0.2, focus: box(tipE, 1.4, 1.4, 1.4) })
 render(lTris, { file: '/tmp/loader.png', yaw: -1.05, pitch: 0.24 })
 render(lTris, { file: '/tmp/loader-side.png', yaw: -Math.PI / 2, pitch: 0.05 })
 render(lTris, { file: '/tmp/ld-bucket.png', yaw: -1.25, pitch: 0.34, focus: box(tipL, 1.9, 1.6, 1.9) })
