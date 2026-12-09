@@ -3,6 +3,7 @@ import { Terrain } from './world/terrain'
 import { fbm } from './world/noise'
 import { Excavator } from './machines/excavator'
 import { Loader } from './machines/loader'
+import { Dozer } from './machines/dozer'
 import { CameraRig } from './camera/cameraRig'
 import { Input } from './core/input'
 import { MachineAudio } from './core/audio'
@@ -350,8 +351,9 @@ function findNearby(from: { x: number; z: number }): { x: number; z: number } {
   return { x: from.x + 10, z: from.z + 6 }
 }
 const loader = new Loader(terrain, findNearby(spawn))
-scene.add(excavator.root, loader.root)
-let machine: Excavator | Loader = excavator
+const dozer = new Dozer(terrain, findNearby({ x: spawn.x + 15, z: spawn.z + 9 }))
+scene.add(excavator.root, loader.root, dozer.root)
+let machine: Excavator | Loader | Dozer = excavator
 
 // terra granular: torrões independentes que enchem a caçamba e caem de verdade
 const grains = new GranularLoad(scene, terrain, {
@@ -360,6 +362,7 @@ const grains = new GranularLoad(scene, terrain, {
 })
 excavator.grains = grains
 loader.grains = grains
+dozer.grains = grains
 grains.bind(excavator.bucketPivot, excavator.pocket)
 
 // sombra de contato
@@ -450,13 +453,17 @@ input.onWinch = () => toggleWinch()
 const dieselPos = new THREE.Vector3(spawn.x + 12, terrain.heightAt(spawn.x + 12, spawn.z - 6), spawn.z - 6)
 let refuelTimer = 0
 function switchMachine() {
-  machine = machine === excavator ? loader : excavator
+  machine = machine === excavator ? loader : machine === loader ? dozer : excavator
   rig.setMachine(machine)
   grains.bind(machine.bucketPivot, machine.pocket)
   toast =
-    machine === loader
-      ? 'PÁ CARREGADEIRA · 3,2 m³ · articulada'
-      : 'ESCAVADEIRA · 2,2 m³ · esteiras'
+    machine === dozer
+      ? 'TRATOR DE ESTEIRA · lâmina 3,4 m · ripper'
+      : machine === loader
+        ? 'PÁ CARREGADEIRA · 3,2 m³ · articulada'
+        : 'ESCAVADEIRA · 2,2 m³ · esteiras'
+  const lbl = document.getElementById('loadLabel')
+  if (lbl) lbl.textContent = machine === dozer ? 'LÂMINA' : 'CAÇAMBA'
   toastTimer = 2.6
 }
 input.onSwitchMachine = () => switchMachine()
