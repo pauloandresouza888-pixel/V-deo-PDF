@@ -173,63 +173,68 @@ export function bucketShell(
 ): THREE.Group {
   const g = new THREE.Group()
   const hw = width / 2
+  const wall = 0.07
 
-  // perfil lateral (z,y): da boca (fundo) sobe pelas costas e vai até a borda de corte
-  const prof: Array<[number, number]> = [
-    [0.04, 0.6],
-    [0.0, 0.34],
-    [0.06, 0.06],
-    [0.2, -0.18],
-    [0.42, -0.38],
-    [0.7, -0.48],
-    [1.0, -0.48],
-    [1.16, -0.4],
+  // perfil EXTERNO do fundo, do fio de corte (frente, baixo) até o topo das costas
+  const outer: Array<[number, number]> = [
+    [1.18, -0.5],
+    [0.95, -0.6],
+    [0.55, -0.62],
+    [0.2, -0.6],
+    [0.0, -0.52],
+    [-0.15, -0.36],
+    [-0.26, -0.1],
+    [-0.3, 0.24],
+    [-0.28, 0.48],
   ]
 
-  // ---- 1. chapa curva do fundo (dupla face: é o interior que segura a terra)
-  const verts: number[] = []
-  for (let i = 0; i < prof.length - 1; i++) {
-    const [z0, y0] = prof[i]
-    const [z1, y1] = prof[i + 1]
-    verts.push(-hw, y0, z0, hw, y0, z0, hw, y1, z1)
-    verts.push(-hw, y0, z0, hw, y1, z1, -hw, y1, z1)
+  // ---- 1. concha (chapa do fundo), com espessura aproximada por offset interno
+  const strip = (offset: number, matUse: THREE.Material) => {
+    const verts: number[] = []
+    for (let i = 0; i < outer.length - 1; i++) {
+      const [z0, y0] = outer[i]
+      const [z1, y1] = outer[i + 1]
+      // normal aproximada do segmento (para dentro)
+      const dz = z1 - z0
+      const dy = y1 - y0
+      const len = Math.hypot(dz, dy) || 1
+      const nz = (dy / len) * offset
+      const ny = (-dz / len) * offset
+      verts.push(-hw + wall, y0 + ny, z0 + nz, hw - wall, y0 + ny, z0 + nz, hw - wall, y1 + ny, z1 + nz)
+      verts.push(-hw + wall, y0 + ny, z0 + nz, hw - wall, y1 + ny, z1 + nz, -hw + wall, y1 + ny, z1 + nz)
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+    geo.computeVertexNormals()
+    const m = new THREE.Mesh(
+      geo,
+      new THREE.MeshLambertMaterial({
+        color: (matUse as THREE.MeshLambertMaterial).color,
+        flatShading: true,
+        side: THREE.DoubleSide,
+      }),
+    )
+    m.castShadow = true
+    return m
   }
-  const shellGeo = new THREE.BufferGeometry()
-  shellGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
-  shellGeo.computeVertexNormals()
-  const shell = new THREE.Mesh(
-    shellGeo,
-    new THREE.MeshLambertMaterial({
-      color: (mat as THREE.MeshLambertMaterial).color,
-      flatShading: true,
-      side: THREE.DoubleSide,
-    }),
-  )
-  shell.castShadow = true
-  g.add(shell)
+  g.add(strip(0, mat)) // face de fora
+  g.add(strip(wall, steel)) // face de dentro (aço gasto, mais claro)
 
-  // ---- 2. laterais maciças (as "bochechas" que fecham a concha)
-  // silhueta lateral de caçamba de escavadeira (frente reta, ombro e costas)
+  // ---- 2. bochechas: silhueta de caçamba (J) fechando a concha
   const cheekPts: Array<[number, number]> = [
-    [1.24, -0.46],
-    [1.02, -0.57],
-    [0.52, -0.61],
-    [0.12, -0.53],
-    [-0.16, -0.31],
-    [-0.3, 0.02],
-    [-0.32, 0.34],
-    [-0.2, 0.5],
-    [0.18, 0.52],
-    [0.62, 0.42],
-    [0.92, 0.2],
-    [1.06, -0.06],
+    ...outer,
+    [-0.05, 0.56], // topo das costas (onde soldam as orelhas)
+    [0.34, 0.53],
+    [0.62, 0.42], // lábio / guarda de transbordo
+    [0.86, 0.2],
+    [1.02, -0.1],
   ]
   const cheek = new THREE.Shape()
   cheek.moveTo(cheekPts[0][0], cheekPts[0][1])
   for (let i = 1; i < cheekPts.length; i++) cheek.lineTo(cheekPts[i][0], cheekPts[i][1])
   cheek.closePath()
   const cheekGeo = new THREE.ExtrudeGeometry(cheek, {
-    depth: 0.07,
+    depth: 0.06,
     bevelEnabled: false,
     curveSegments: 2,
   })
@@ -237,94 +242,93 @@ export function bucketShell(
   cheekGeo.computeVertexNormals()
   for (const sx of [-1, 1]) {
     const m = new THREE.Mesh(cheekGeo, mat)
-    m.position.set(sx * hw - (sx > 0 ? 0 : 0.07), 0, 0)
+    m.position.set(sx * hw - (sx > 0 ? 0 : 0.06), 0, 0)
     m.castShadow = true
     g.add(m)
-    // fita de desgaste: chapa fina soldada por fora da bochecha
-    const wear = plate(0.02, 0.34, 0.7, steel)
-    wear.position.set(sx * (hw + 0.012), -0.12, 0.62)
-    wear.rotation.x = 0.22
-    g.add(wear)
-    // borda superior da bochecha (perfil em U, dá espessura à boca)
-    const flange = plate(0.1, 0.07, 0.5, steel)
-    flange.position.set(sx * (hw - 0.02), 0.6, 0.14)
-    flange.rotation.x = 0.1
-    g.add(flange)
   }
 
-  // ---- 3. viga de torção no topo traseiro (onde soldam as orelhas)
-  const beam = chamferBox(width * 0.98, 0.17, 0.28, steel, 0.03)
-  beam.position.set(0, 0.6, 0.04)
-  g.add(beam)
+  // ---- 3. chapa de corte (lip) com bisel + reforço por trás
+  const lip = taperedBox(width - 0.02, 0.1, width - 0.06, 0.05, 0.22, steel)
+  lip.rotation.x = -Math.PI / 2 + 0.28
+  lip.position.set(0, -0.5, 1.06)
+  g.add(lip)
+  const lipBack = plate(width - 0.12, 0.09, 0.12, steel)
+  lipBack.position.set(0, -0.42, 0.92)
+  lipBack.rotation.x = 0.3
+  g.add(lipBack)
 
-  // ---- 4. nervuras no dorso (seguem a curva, do lado de fora)
-  for (const dx of [-0.36, 0, 0.36]) {
-    const rib1 = plate(0.075, 0.4, 0.13, steel)
-    rib1.position.set(dx, 0.42, 0.02)
-    rib1.rotation.x = -0.5
-    g.add(rib1)
-    const rib2 = plate(0.075, 0.34, 0.13, steel)
-    rib2.position.set(dx, 0.14, 0.19)
-    rib2.rotation.x = -0.9
-    g.add(rib2)
-    const rib3 = plate(0.075, 0.3, 0.12, steel)
-    rib3.position.set(dx, -0.16, 0.44)
-    rib3.rotation.x = -1.15
-    g.add(rib3)
-  }
-
-  // ---- 5. borda de corte: chapa biselada na frente do fundo
-  const edge = plate(width * 0.99, 0.13, 0.32, steel)
-  edge.position.set(0, -0.46, 1.19)
-  edge.rotation.x = 0.2
-  g.add(edge)
-  // cantoneiras (cortadores de canto)
-  for (const sx of [-1, 1]) {
-    const corner = taperedBox(0.09, 0.3, 0.05, 0.16, 0.34, steel)
-    corner.position.set(sx * (hw - 0.06), -0.34, 1.02)
-    corner.rotation.x = 0.5
-    corner.rotation.z = sx * 0.12
-    g.add(corner)
-  }
-
-  // ---- 6. dentes: adaptador soldado + dente afunilado com ponta viva
+  // ---- 4. dentes: shank soldado + dente + pino
   for (let i = 0; i < teeth; i++) {
     const t = teeth === 1 ? 0.5 : i / (teeth - 1)
-    const x = (t - 0.5) * (width - 0.24)
-    const adapter = taperedBox(0.17, 0.16, 0.14, 0.13, 0.16, steel)
-    adapter.position.set(x, -0.44, 1.14)
-    adapter.rotation.x = 0.1
-    g.add(adapter)
-    const pin = cylinder(0.022, 0.022, 0.19, steel, 6)
-    pin.rotation.z = Math.PI / 2
-    pin.position.set(x, -0.4, 1.24)
-    g.add(pin)
-    const tooth = taperedBox(0.14, 0.13, 0.02, 0.02, 0.34, toothMat)
-    tooth.position.set(x, -0.45, 1.28)
-    tooth.rotation.x = 0.14
+    const x = (t - 0.5) * (width - 0.3)
+    const shank = taperedBox(0.17, 0.17, 0.13, 0.14, 0.2, steel)
+    shank.rotation.x = 0.12
+    shank.position.set(x, -0.45, 1.1)
+    g.add(shank)
+    const tooth = taperedBox(0.13, 0.15, 0.025, 0.03, 0.36, toothMat)
+    tooth.rotation.x = 0.16
+    tooth.position.set(x, -0.455, 1.28)
     tooth.castShadow = true
     g.add(tooth)
-  }
-
-  // ---- 7. orelhas de engate (pino do braço) e orelha do tirante
-  for (const dx of [-0.26, 0.26]) {
-    const lug = chamferBox(0.14, 0.4, 0.26, steel, 0.02)
-    lug.position.set(dx, 0.66, -0.02)
-    g.add(lug)
-    const pin = cylinder(0.055, 0.055, 0.1, steel, 8)
+    const pin = cylinder(0.02, 0.02, 0.2, steel, 6)
     pin.rotation.z = Math.PI / 2
-    pin.position.set(dx - Math.sign(dx) * 0.0, 0.74, -0.02)
+    pin.position.set(x, -0.4, 1.2)
     g.add(pin)
   }
-  const linkLug = chamferBox(0.17, 0.22, 0.24, steel, 0.02)
-  linkLug.position.set(0, 0.82, -0.04)
-  g.add(linkLug)
 
-  // ---- 8. reforço do calcanhar (costas da caçamba)
-  const heel = plate(width * 0.94, 0.14, 0.22, steel)
-  heel.position.set(0, 0.1, 0.12)
-  heel.rotation.x = 0.85
-  g.add(heel)
+  // ---- 5. cortadores de canto (nas duas bordas, inclinados para fora)
+  for (const sx of [-1, 1]) {
+    const cutter = taperedBox(0.09, 0.3, 0.03, 0.12, 0.42, steel)
+    cutter.position.set(sx * (hw - 0.05), -0.34, 0.98)
+    cutter.rotation.x = 0.42
+    cutter.rotation.z = sx * 0.1
+    g.add(cutter)
+  }
+
+  // ---- 6. fitas de desgaste no fundo (3 barras soldadas por fora)
+  for (const zz of [0.35, 0.68, 0.95]) {
+    const bar = chamferBox(width - 0.34, 0.05, 0.09, steel, 0.015)
+    const yy = -0.6 + (zz - 0.35) * 0.36
+    bar.position.set(0, yy, zz)
+    bar.rotation.x = -0.35
+    g.add(bar)
+  }
+
+  // ---- 7. guarda de transbordo (chapa do lábio superior, entre as orelhas)
+  const spill = plate(width - 0.12, 0.05, 0.42, mat)
+  spill.position.set(0, 0.52, 0.28)
+  spill.rotation.x = -0.22
+  g.add(spill)
+
+  // ---- 8. barra de torção no topo traseiro + orelhas do pino da caçamba
+  const beam = chamferBox(width - 0.06, 0.14, 0.24, steel, 0.03)
+  beam.position.set(0, 0.52, -0.12)
+  g.add(beam)
+  for (const dx of [-0.3, 0.3]) {
+    const lug = plate(0.12, 0.34, 0.28, steel)
+    lug.position.set(dx, 0.66, -0.1)
+    g.add(lug)
+    const boss = cylinder(0.075, 0.075, 0.14, steel, 10)
+    boss.rotation.z = Math.PI / 2
+    boss.position.set(dx, 0.72, -0.1)
+    g.add(boss)
+  }
+  // orelha do tirante (H-link)
+  const linkLug = chamferBox(0.2, 0.2, 0.22, steel, 0.02)
+  linkLug.position.set(0, 0.82, -0.06)
+  g.add(linkLug)
+  const linkPin = cylinder(0.055, 0.055, 0.26, steel, 8)
+  linkPin.rotation.z = Math.PI / 2
+  linkPin.position.set(0, 0.86, -0.06)
+  g.add(linkPin)
+
+  // ---- 9. calcanhar: pastilhas de desgaste nas costas
+  for (const dx of [-0.3, 0, 0.3]) {
+    const heel = plate(0.22, 0.1, 0.16, steel)
+    heel.position.set(dx, -0.34, -0.3)
+    heel.rotation.x = 0.5
+    g.add(heel)
+  }
 
   return g
 }
