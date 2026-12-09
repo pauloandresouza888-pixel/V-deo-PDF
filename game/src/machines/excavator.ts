@@ -808,8 +808,28 @@ export class Excavator {
     }
 
     // ============================================ 5. LANÇA
-    this.boomPivot.position.set(0.18, 0.6, 1.16)
+    this.boomPivot.position.set(0.18, 1.02, 1.16)
     this.house.add(this.boomPivot)
+    // pedestal do pé da lança: duas chapas em pé sobre o deck + tubo do pino
+    for (const sx of [-1, 1]) {
+      const cheek = plate(0.09, 0.62, 0.5, M.paint)
+      cheek.position.set(0.18 + sx * 0.24, 0.71, 1.14)
+      cheek.rotation.x = 0.06
+      this.house.add(cheek)
+      const gus = taperedBox(0.06, 0.34, 0.06, 0.1, 0.34, M.paintDark)
+      gus.position.set(0.18 + sx * 0.29, 0.52, 1.3)
+      gus.rotation.x = 0.5
+      this.house.add(gus)
+      boltRing(this.house, 0.12, 5, 0.02, 0.1, M.steelLight, 'x', [
+        0.18 + sx * 0.3,
+        0.9,
+        1.14,
+      ])
+    }
+    const footTube2 = cylinder(0.13, 0.13, 0.56, M.steel, 12)
+    footTube2.rotation.z = Math.PI / 2
+    footTube2.position.set(0.18, 1.02, 1.16)
+    this.house.add(footTube2)
 
     // base da lança: orelhas de pino + tubo de reforço (sem caixote)
     const boomFoot = chamferBox(0.66, 0.66, 0.42, M.paintDark, 0.05)
