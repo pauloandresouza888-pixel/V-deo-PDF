@@ -1577,6 +1577,8 @@ export class Excavator {
 
     this.applyPose()
     this.solveLinkage()
+    // animação própria do modelo (esteira rolando)
+    this.rig?.tick?.(dt, this.trackL, this.trackR)
 
     this.placeOnGround(false)
     this.updateStability(dt)
