@@ -462,37 +462,59 @@ function switchMachine() {
 input.onSwitchMachine = () => switchMachine()
 
 input.onToggleCamera = () => rig.toggle()
-input.onFirstGesture = () => {
-  audio.start()
-  audio.forceResume()
-}
-
 const soundBtn = document.getElementById('btn-sound') as HTMLElement | null
+let cranked = false
+
 const paintSound = () => {
   if (!soundBtn) return
-  soundBtn.textContent = audio.enabled ? 'Som' : 'Mudo'
+  const st = audio.state
+  if (!audio.enabled) soundBtn.textContent = 'Mudo'
+  else if (st === 'rodando') soundBtn.textContent = 'Som'
+  else soundBtn.textContent = 'Som · toque'
   soundBtn.classList.toggle('muted', !audio.enabled)
 }
+
+// quando o contexto realmente entra em 'running', toca a partida do motor
+audio.onRunning = () => {
+  if (cranked) return
+  cranked = true
+  audio.crank()
+  paintSound()
+  toast = 'SOM LIGADO'
+  toastTimer = 2
+}
+
+/** chamado em qualquer toque: cria o contexto, destrava e dá a partida */
+const startAudio = () => {
+  const before = audio.state
+  const st = audio.unlock()
+  if (st === 'rodando' && !cranked) {
+    cranked = true
+    audio.crank()
+  }
+  if (before !== st) paintSound()
+  return st
+}
+
+input.onFirstGesture = () => {
+  startAudio()
+}
 input.onToggleSound = () => {
-  const already = audio.started
-  audio.start() // idempotente
-  audio.forceResume()
-  if (already) audio.toggle()
-  else audio.enabled = true
+  const wasRunning = audio.state === 'rodando'
+  startAudio()
+  if (wasRunning) audio.toggle() // já estava tocando: alterna de verdade
+  else audio.enabled = true // primeiro toque nunca muta
   paintSound()
 }
 paintSound()
 
-// iOS suspende o áudio quando o app vai para segundo plano (ou após um tempo parado):
-// qualquer toque depois disso devolve o som.
-const kickAudio = () => {
-  if (audio.started) audio.resumeIfNeeded()
+// iOS: o áudio só nasce/volta dentro de um gesto — escuta todos os tipos
+for (const ev of ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'] as const) {
+  document.addEventListener(ev, () => startAudio(), { passive: true, capture: true })
 }
-addEventListener('pointerdown', kickAudio, { passive: true })
-addEventListener('touchend', kickAudio, { passive: true })
-addEventListener('keydown', kickAudio)
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) setTimeout(() => audio.forceResume(), 150)
+  if (!document.hidden) setTimeout(() => audio.unlock(), 150)
+  paintSound()
 })
 
 const viewBtn = document.getElementById('btn-view') as HTMLButtonElement
@@ -901,6 +923,7 @@ function tick() {
     mFuel.style.width = `${Math.round(machine.fuel * 100)}%`
     mCond.style.width = `${Math.round(machine.condition * 100)}%`
     mTilt.textContent = `${(machine.root.rotation.x * -57.3).toFixed(0)}°`
+    paintSound()
 
     if (toastTimer > 0) toastTimer -= dt
 
