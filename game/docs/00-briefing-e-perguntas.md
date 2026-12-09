@@ -827,3 +827,31 @@ Vidro passou a opacidade **0,82** (menos "aquário").
 chapas/parafusos/adesivos → acesso e segurança → fiação e mangueiras aparentes; depois sujeira e desgaste (barro nas esteiras, poeira nas chapas, riscos).
 
 Escavadeira agora: **17.116 triângulos**. Build **685,72 kB** (gzip 178,73).
+
+---
+
+## Parte 27 — App para iPhone (PWA instalável)
+
+**Pedido:** jogar deitado sem o Safari atrapalhando.
+
+### O que mudou
+| Arquivo | O que faz |
+|---|---|
+| `public/manifest.webmanifest` | `display: standalone`, `orientation: landscape`, tema escuro, ícones 192/512/1024 |
+| `public/icons/*.png` | ícone do app (renderizado da própria escavadeira, 7 tamanhos) |
+| `public/sw.js` | service worker: navegação rede-primeiro, assets cache-primeiro → abre offline |
+| `index.html` | `apple-mobile-web-app-capable`, `black-translucent`, `apple-touch-icon` 180/167/152, título, banner "Adicionar à Tela de Início" |
+| CSS | `env(safe-area-inset-left/right)` no HUD, sticks, botões e etiquetas (iPhone deitado tem notch nas laterais) |
+| `src/main.ts` | registra o SW só em produção e mostra a dica de instalação 1 vez (iOS + Safari + fora do modo standalone) |
+| `vite.config.ts` | `base: './'` (funciona em subpasta), `target: ['es2020','safari15']` |
+| `capacitor.config.ts` + scripts `ios:*` | casca nativa para App Store (precisa de Mac + Xcode) |
+| `.github/workflows/pages.yml` | build + deploy no GitHub Pages a cada push na `main` |
+
+### Caminhos
+1. **Hoje, no iPhone:** abrir no Safari → Compartilhar → Adicionar à Tela de Início. Abre em tela cheia, sem barras, e funciona offline.
+2. **Endereço fixo:** `Settings → Pages → Source: GitHub Actions` + rodar o workflow. URL: `https://pauloandresouza888-pixel.github.io/V-deo-PDF/`.
+3. **App Store:** Capacitor no Mac (`npm run ios:add` → `ios:sync` → `ios:open`), travar orientação em paisagem e esconder a barra de status no Xcode.
+
+Detalhes passo a passo em `docs/03-app-ios.md`.
+
+Build: **690,56 kB** (gzip 179,72). `dist/` agora sai com `index.html`, `manifest.webmanifest`, `sw.js` e `icons/`.
