@@ -18,6 +18,7 @@ import {
   tube,
   workLight,
   wheelAssembly,
+  fenderArch,
 } from './parts'
 
 /**
@@ -221,15 +222,17 @@ export class Loader {
 
     // para-lamas traseiros + abas de barro
     for (const sx of [-1, 1]) {
-      const fender = chamferBox(0.7, 0.12, 1.78, M.paint, 0.03)
-      fender.position.set(sx * 1.12, 1.56, -1.55)
-      this.rear.add(fender)
-      const fenderSide = plate(0.05, 0.44, 1.78, M.paint)
-      fenderSide.position.set(sx * 1.46, 1.32, -1.55)
-      this.rear.add(fenderSide)
-      const mudFlap = plate(0.56, 0.4, 0.04, M.dark)
-      mudFlap.position.set(sx * 1.12, 1.02, -2.42)
+      // para-lama em arco, colado no pneu
+      const arch = fenderArch(WHEEL_R + 0.1, 0.72, M.paint, M.paintDark)
+      arch.position.set(sx * TRACK_HALF_W, WHEEL_R, -1.55)
+      this.rear.add(arch)
+      // aba de barro na traseira do para-lama
+      const mudFlap = plate(0.7, 0.46, 0.05, M.dark)
+      mudFlap.position.set(sx * TRACK_HALF_W, 0.86, -2.4)
       this.rear.add(mudFlap)
+      const flapBracket = plate(0.72, 0.06, 0.08, M.steel)
+      flapBracket.position.set(sx * TRACK_HALF_W, 1.08, -2.4)
+      this.rear.add(flapBracket)
     }
 
     // tanque de combustível + degraus de acesso (esquerda)
@@ -373,14 +376,15 @@ export class Loader {
     this.front.add(tankPlate)
 
     for (const sx of [-1, 1]) {
-      const fender = chamferBox(0.68, 0.12, 1.76, M.paint, 0.03)
-      fender.position.set(sx * 1.12, 1.58, 0.8)
-      this.front.add(fender)
-      const fenderSide = plate(0.05, 0.42, 1.76, M.paint)
-      fenderSide.position.set(sx * 1.46, 1.34, 0.8)
-      this.front.add(fenderSide)
-      const step = treadPlate(0.34, 0.28, M.walk, M.steelLight)
-      step.position.set(sx * 1.44, 1.66, 0.42)
+      const arch = fenderArch(WHEEL_R + 0.1, 0.72, M.paint, M.paintDark)
+      arch.position.set(sx * TRACK_HALF_W, WHEEL_R, 0.8)
+      this.front.add(arch)
+      // degrau de acesso apoiado no para-lama
+      const stepBracket = plate(0.3, 0.06, 0.3, M.steel)
+      stepBracket.position.set(sx * 1.34, 1.6, 0.35)
+      this.front.add(stepBracket)
+      const step = treadPlate(0.34, 0.3, M.walk, M.steelLight)
+      step.position.set(sx * 1.34, 1.66, 0.35)
       this.front.add(step)
     }
 

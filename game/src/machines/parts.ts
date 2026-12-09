@@ -546,38 +546,70 @@ export function wheelAssembly(
   lugs = 9,
 ): Wheel {
   const g = new THREE.Group()
+  const R = radius
+  const W = width
+  const dark = rubber
 
-  const tireGeo = new THREE.CylinderGeometry(radius, radius, width, 14, 1)
-  tireGeo.rotateZ(Math.PI / 2)
-  const tire = new THREE.Mesh(tireGeo, rubber)
-  tire.castShadow = true
-  g.add(tire)
+  // ---- pneu: carcaça + ombros arredondados (sem ombro o pneu parece um disco)
+  const carcass = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.96, R * 0.96, W, 18, 1, true), rubber)
+  carcass.rotation.z = Math.PI / 2
+  carcass.castShadow = true
+  g.add(carcass)
 
-  // banda de rodagem: blocos ao redor do pneu
-  const lugGeo = new THREE.BoxGeometry(width * 0.92, 0.07, radius * 0.34)
-  const lugMesh = new THREE.InstancedMesh(lugGeo, rubber, lugs)
-  lugMesh.castShadow = true
-  const m = new THREE.Matrix4()
-  const q = new THREE.Quaternion()
-  const p = new THREE.Vector3()
-  const s = new THREE.Vector3(1, 1, 1)
-  for (let i = 0; i < lugs; i++) {
-    const a = (i / lugs) * Math.PI * 2
-    p.set(0, Math.cos(a) * (radius - 0.01), Math.sin(a) * (radius - 0.01))
-    q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -a)
-    m.compose(p, q, s)
-    lugMesh.setMatrixAt(i, m)
+  for (const sx of [-1, 1]) {
+    const shoulder = new THREE.Mesh(
+      new THREE.CylinderGeometry(R * 0.9, R * 0.78, W * 0.16, 16, 1, true),
+      rubber,
+    )
+    shoulder.rotation.z = Math.PI / 2
+    shoulder.position.x = sx * (W * 0.44)
+    shoulder.castShadow = true
+    g.add(shoulder)
   }
-  g.add(lugMesh)
 
-  const rimGeo = new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, width * 1.02, 12)
-  rimGeo.rotateZ(Math.PI / 2)
-  const rim = new THREE.Mesh(rimGeo, rimMat)
-  g.add(rim)
+  // ---- banda de rodagem: duas fileiras defasadas, em ângulo (desenho de obra)
+  const perRow = Math.max(6, Math.round(lugs * 0.75))
+  const lugGeo = new THREE.BoxGeometry(W * 0.4, R * 0.13, R * 0.26)
+  for (const row of [-1, 1]) {
+    const mesh = new THREE.InstancedMesh(lugGeo, dark, perRow)
+    mesh.castShadow = true
+    const m = new THREE.Matrix4()
+    const q = new THREE.Quaternion()
+    const p = new THREE.Vector3()
+    const sc = new THREE.Vector3(1, 1, 1)
+    for (let i = 0; i < perRow; i++) {
+      const a = (i / perRow) * Math.PI * 2 + (row > 0 ? Math.PI / perRow : 0)
+      p.set(row * W * 0.21, Math.cos(a) * (R * 0.92), Math.sin(a) * (R * 0.92))
+      q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -a + 0.18 * row)
+      m.compose(p, q, sc)
+      mesh.setMatrixAt(i, m)
+    }
+    g.add(mesh)
+  }
 
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.2, radius * 0.2, width * 1.22, 8), rimMat)
-  hub.rotation.z = Math.PI / 2
-  g.add(hub)
+  // ---- aro: nas duas Faces do pneu (o aro tem de aparecer, é o que dá leitura)
+  for (const sx of [-1, 1]) {
+    // disco do aro, rente à parede do pneu
+    const plateRim = new THREE.Mesh(
+      new THREE.CylinderGeometry(R * 0.62, R * 0.62, W * 0.06, 18, 1),
+      rimMat,
+    )
+    plateRim.rotation.z = Math.PI / 2
+    plateRim.position.x = sx * (W * 0.47)
+    g.add(plateRim)
+    // bojo (disco côncavo) mais para dentro
+    const dish = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.5, R * 0.34, W * 0.12, 16, 1), rimMat)
+    dish.rotation.z = Math.PI / 2
+    dish.position.x = sx * (W * 0.4)
+    g.add(dish)
+    // cubo + porcas
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.19, R * 0.19, W * 0.1, 10, 1), rimMat)
+    hub.rotation.z = Math.PI / 2
+    hub.position.x = sx * (W * 0.5)
+    g.add(hub)
+    boltRing(g, R * 0.36, 8, R * 0.032, W * 0.52, dark, 'x', [sx * (W * 0.5), 0, 0])
+    boltRing(g, R * 0.19, 6, R * 0.026, W * 0.56, dark, 'x', [sx * (W * 0.5), 0, 0])
+  }
 
   const inner = new THREE.Group()
   inner.add(g)
@@ -590,11 +622,34 @@ export function wheelAssembly(
   }
 }
 
-// ---------------------------------------------------------------- cabine
-/**
- * Cabine de operador: piso, teto com beira, 4 montantes, vidros e interior
- * (banco, dois manches, painel e pedais).
- */
+/** para-lama em arco (chapa curvada sobre o pneu) */
+export function fenderArch(
+  radius: number,
+  width: number,
+  mat: THREE.Material,
+  dark: THREE.Material,
+): THREE.Group {
+  const g = new THREE.Group()
+  const shell = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius, width, 16, 1, true, Math.PI * 0.08, Math.PI * 0.84),
+    mat,
+  )
+  shell.rotation.z = Math.PI / 2
+  shell.castShadow = true
+  g.add(shell)
+  // borda dobrada (dá espessura à chapa)
+  for (const sx of [-1, 1]) {
+    const lip = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius + 0.025, radius + 0.025, width * 0.07, 16, 1, true, Math.PI * 0.08, Math.PI * 0.84),
+      dark,
+    )
+    lip.rotation.z = Math.PI / 2
+    lip.position.x = sx * width * 0.46
+    g.add(lip)
+  }
+  return g
+}
+
 export function operatorCab(
   w: number,
   h: number,
