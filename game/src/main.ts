@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { Terrain } from './world/terrain'
 import { fbm } from './world/noise'
 import { Excavator } from './machines/excavator'
+import { loadExcavatorRig } from './machines/excavatorRig'
 import { Loader } from './machines/loader'
 import { Dozer } from './machines/dozer'
 import { CameraRig } from './camera/cameraRig'
@@ -336,6 +337,12 @@ terrain.markSoil(lakeSpot.x, lakeSpot.z, 24, 0.16)
 // anel externo do mundo (LOD) — continua o miolo e vai até ~1,4 km
 scene.add(buildSkirt(terrain))
 
+// modelo 3D da escavadeira (GLB do Drive). `?modelo=antigo` volta para a
+// máquina construída em código, para comparar.
+const querAntigo = /(?:^|[?&])modelo=antigo/.test(location.search)
+const excRig = querAntigo
+  ? Promise.resolve(null)
+  : loadExcavatorRig(new URL('models/escavadeira.glb', document.baseURI).href)
 const excavator = new Excavator(terrain, spawn)
 
 // a pá fica estacionada perto, em chão plano e seco
@@ -367,6 +374,13 @@ excavator.grains = grains
 loader.grains = grains
 dozer.grains = grains
 grains.bind(excavator.bucketPivot, excavator.pocket)
+// o modelo 3D chega em paralelo: troca o da escavadeira assim que estiver pronto
+excRig.then((rig) => {
+  if (!rig) return
+  excavator.useRig(rig)
+  grains.bind(excavator.bucketPivot, excavator.pocket)
+  excavator.setOutlines(linesOn && machine === excavator)
+})
 
 // sombra de contato
 function radialTexture(inner: number, outer: number) {

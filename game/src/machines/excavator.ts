@@ -3,6 +3,7 @@ import type { Terrain } from '../world/terrain'
 import type { GranularLoad } from '../fx/granular'
 import { SoilPile } from '../fx/soilPile'
 import type { Input } from '../core/input'
+import type { ExcavatorRig } from './excavatorRig'
 import {
   HydraulicCylinder,
   boltRing,
@@ -101,6 +102,19 @@ export class Excavator {
 
 
   private house = new THREE.Group()
+  /** modelo 3D vindo do GLB (quando existe, ele desenha a máquina) */
+  private rig: ExcavatorRig | null = null
+  // dimensões do braço/esteira: mudam quando a máquina vem do GLB
+  private boomLen = BOOM_LEN
+  private stickLen = STICK_LEN
+  private trackLen = TRACK_LEN
+  private trackHalfW = TRACK_HALF_W
+  // offsets de repouso das juntas (0 no modelo de código; o GLB já vem dobrado)
+  private boomOff = 0
+  private stickOff = 0
+  private bucketOff = 0
+  /** pino da caçamba no frame do braço */
+  private stickTip = new THREE.Vector3(0, 0, STICK_LEN)
   /** desgaste acumulado (0 = nova, 1 = usada de obra) */
   wear = 0
   private wearBlobs: WearBlob[] = []
@@ -117,7 +131,7 @@ export class Excavator {
   private readonly lugLocal = new THREE.Vector3(0, 0.47, -0.34)
   private boomPivot = new THREE.Group()
   private stickPivot = new THREE.Group()
-  readonly bucketPivot = new THREE.Group()
+  bucketPivot = new THREE.Group()
 
   /** terra granular (ligada pelo main) */
   grains: GranularLoad | null = null
@@ -200,7 +214,9 @@ export class Excavator {
   constructor(
     private terrain: Terrain,
     spawn = { x: 0, z: 10 },
+    rig: ExcavatorRig | null = null,
   ) {
+    this.rig = rig
     this.x = spawn.x
     this.z = spawn.z
     this.buildModel()
@@ -224,6 +240,13 @@ export class Excavator {
     this.cylinders.push(new HydraulicCylinder(this.root, a, b, r, M.paintDark, M.steelLight))
   }
 
+  /** leva os ângulos do comando para as juntas (mesma convenção nos dois modelos) */
+  private applyPose() {
+    this.boomPivot.rotation.x = this.boomOff - this.boom
+    this.stickPivot.rotation.x = this.stickOff - this.stick
+    this.bucketPivot.rotation.x = this.bucketOff - this.bucket
+  }
+
   /** pose inicial: braço recolhido com a caçamba encostada no chão */
   private calibratePose() {
     /**
@@ -237,9 +260,9 @@ export class Excavator {
       this.boom = boom
       this.stick = stick
       this.bucket = bucket
-      this.boomPivot.rotation.x = -boom
-      this.stickPivot.rotation.x = -stick
-      this.bucketPivot.rotation.x = -bucket
+      this.boomPivot.rotation.x = this.boomOff - boom
+      this.stickPivot.rotation.x = this.stickOff - stick
+      this.bucketPivot.rotation.x = this.bucketOff - bucket
       this.root.updateMatrixWorld(true)
       const p = this.tipObj.getWorldPosition(this.tmpV.clone())
       // orientação da BOCA (é ela que precisa olhar para cima e para trás)
@@ -288,13 +311,94 @@ export class Excavator {
     this.boom = best.boom
     this.stick = best.stick
     this.bucket = best.bucket
-    this.boomPivot.rotation.x = -this.boom
-    this.stickPivot.rotation.x = -this.stick
-    this.bucketPivot.rotation.x = -this.bucket
+    this.applyPose()
     this.root.updateMatrixWorld(true)
   }
 
   private buildModel() {
+    if (this.rig) {
+      this.buildRig(this.rig)
+      return
+    }
+    this.buildProcedural()
+  }
+
+  /**
+   * Máquina desenhada a partir do GLB: as peças já vêm separadas em casa,
+   * lança e braço; aqui só entram a caçamba do jogo (com boca e fundo de
+   * verdade), a ligação de 4 barras, os cilindros e os pontos de referência
+   * (ponta, assento, farol).
+   */
+  private buildRig(rig: ExcavatorRig) {
+    this.boomLen = rig.boomLen
+    this.stickLen = rig.stickLen
+    this.trackLen = rig.trackLen
+    this.trackHalfW = rig.trackHalfW
+    this.boomOff = rig.boomRest
+    this.stickOff = rig.stickRest
+    this.bucketOff = -(rig.boomRest + rig.stickRest)
+    this.stickTip.copy(rig.stickTip)
+
+    this.house = rig.house
+    this.boomPivot = rig.boom
+    this.stickPivot = rig.stick
+    this.root.add(rig.body)
+
+    this.seatObj.position.copy(rig.seat)
+    this.house.add(this.seatObj)
+
+    {
+      const light = new THREE.SpotLight(0xfff1cb, 0, 60, 0.68, 0.5, 1.15)
+      light.position.copy(rig.lamp)
+      light.target.position.set(0, 0.2, 16)
+      this.house.add(light)
+      this.house.add(light.target)
+      this.headlight = light
+    }
+
+    this.buildGear()
+    for (const c of rig.cylinders) {
+      const a = new THREE.Object3D()
+      a.position.copy(c.pa)
+      c.a.add(a)
+      const b = new THREE.Object3D()
+      b.position.copy(c.pb)
+      c.b.add(b)
+      this.addCylinder(a, b, c.r)
+    }
+
+    this.root.updateMatrixWorld(true)
+    this.updateCylinders()
+  }
+
+  /**
+   * Troca o modelo da máquina pelo GLB depois que ele chega (o jogo já está
+   * rodando com o modelo de código enquanto o arquivo baixa). Reaproveita todo
+   * o estado: posição, carga, combustível, horas.
+   */
+  useRig(rig: ExcavatorRig) {
+    this.root.clear()
+    this.house = new THREE.Group()
+    this.boomPivot = new THREE.Group()
+    this.stickPivot = new THREE.Group()
+    this.bucketPivot = new THREE.Group()
+    this.hlink = new THREE.Group()
+    this.sideLinks = []
+    this.lastLink = null
+    this.outlines = []
+    this.cylinders = []
+    this.wearBlobs = []
+    this.rig = rig
+    this.buildModel()
+    this.root.add(this.pile.mesh)
+    this.outlines = addOutlines(this.root, 0.5)
+    this.root.rotation.order = 'YXZ'
+    this.placeOnGround(true)
+    this.calibratePose()
+    this.root.updateMatrixWorld(true)
+  }
+
+  private buildProcedural() {
     const U = M.under
 
     // ============================================ 1. TREM DE RODAGEM
@@ -1260,35 +1364,8 @@ export class Excavator {
       this.stickPivot.add(clamp)
     }
 
-    // ============================================ 7. CAÇAMBA
-    this.bucketPivot.position.set(0, 0, STICK_LEN)
-    this.stickPivot.add(this.bucketPivot)
-    this.bucketPivot.add(bucketShell(1.3, M.bucket, M.steel, 5, M.steel))
-
-
-    // ================================= 7b. LIGAÇÃO DE 4 BARRAS (H-LINK)
-    // É o mecanismo que toda escavadeira tem na ponta do braço: o cilindro da
-    // caçamba empurra a ponta do H-link, o H-link gira no pino do braço e os
-    // dois tirantes (dog bone) levam o movimento ao olhal da caçamba.
-    // Sem isso a caçamba parece pendurada por um cabo.
-    this.buildBucketLinkage()
-    // olhal (duas orelhas) onde os tirantes pegam a caçamba
-    for (const dx of [-0.13, 0.13]) {
-      const lug = plate(0.05, 0.34, 0.3, M.paintDark)
-      lug.position.set(dx, 0.36, -0.3)
-      lug.rotation.x = 0.5
-      this.bucketPivot.add(lug)
-      const boss = cylinder(0.062, 0.062, 0.05, M.steel, 10)
-      boss.rotation.z = Math.PI / 2
-      boss.position.set(dx, 0.47, -0.34)
-      this.bucketPivot.add(boss)
-    }
-    const lugPin = cylinder(0.045, 0.045, 0.3, M.steelLight, 8)
-    lugPin.rotation.z = Math.PI / 2
-    lugPin.position.set(0, 0.47, -0.34)
-    this.bucketPivot.add(lugPin)
-    this.tipObj.position.set(0, -1.04, 0.94)
-    this.bucketPivot.add(this.tipObj)
+    // ============================================ 7. CAÇAMBA (equipamento de trabalho)
+    this.buildGear()
 
     // ============================================ 8. HIDRÁULICA
     for (const side of [-1, 1]) {
@@ -1340,6 +1417,45 @@ export class Excavator {
 
     this.root.updateMatrixWorld(true)
     this.updateCylinders()
+  }
+
+  /**
+   * Equipamento de trabalho: caçamba, olhal, ponta e o 4-barras. É o mesmo no
+   * modelo de código e no GLB — a caçamba é a peça que abre o chão e recebe a
+   * terra granular, então ela não vem de fora.
+   */
+  private buildGear() {
+    // ============================================ 7. CAÇAMBA
+    this.bucketPivot.position.copy(this.stickTip)
+    this.stickPivot.add(this.bucketPivot)
+    this.bucketPivot.add(bucketShell(1.3, M.bucket, M.steel, 5, M.steel))
+
+
+    // ================================= 7b. LIGAÇÃO DE 4 BARRAS (H-LINK)
+    // É o mecanismo que toda escavadeira tem na ponta do braço: o cilindro da
+    // caçamba empurra a ponta do H-link, o H-link gira no pino do braço e os
+    // dois tirantes (dog bone) levam o movimento ao olhal da caçamba.
+    // Sem isso a caçamba parece pendurada por um cabo.
+    this.buildBucketLinkage()
+    // olhal (duas orelhas) onde os tirantes pegam a caçamba
+    for (const dx of [-0.13, 0.13]) {
+      const lug = plate(0.05, 0.34, 0.3, M.paintDark)
+      lug.position.set(dx, 0.36, -0.3)
+      lug.rotation.x = 0.5
+      this.bucketPivot.add(lug)
+      const boss = cylinder(0.062, 0.062, 0.05, M.steel, 10)
+      boss.rotation.z = Math.PI / 2
+      boss.position.set(dx, 0.47, -0.34)
+      this.bucketPivot.add(boss)
+    }
+    const lugPin = cylinder(0.045, 0.045, 0.3, M.steelLight, 8)
+    lugPin.rotation.z = Math.PI / 2
+    lugPin.position.set(0, 0.47, -0.34)
+    this.bucketPivot.add(lugPin)
+    this.tipObj.position.set(0, -1.04, 0.94)
+    this.bucketPivot.add(this.tipObj)
+
+    this.root.updateMatrixWorld(true)
   }
 
   // --------------------------------------------------------------- queries
@@ -1459,9 +1575,7 @@ export class Excavator {
       (Math.abs(this.boom + this.stick + this.bucket - before) / Math.max(dt, 1e-4)) * 1.6 +
       Math.abs(input.swing) * 0.5
 
-    this.boomPivot.rotation.x = -this.boom
-    this.stickPivot.rotation.x = -this.stick
-    this.bucketPivot.rotation.x = -this.bucket
+    this.applyPose()
     this.solveLinkage()
 
     this.placeOnGround(false)
@@ -1530,8 +1644,8 @@ export class Excavator {
     if (this.stuck && track.y < -0.2) this.sink = Math.max(0, this.sink - 0.45 * dt)
 
     // esteiras visuais acompanham o deslocamento
-    this.beltL.advance(this.trackL * dt)
-    this.beltR.advance(this.trackR * dt)
+    if (this.beltL) this.beltL.advance(this.trackL * dt)
+    if (this.beltR) this.beltR.advance(this.trackR * dt)
 
     // sulcos no terreno
     this.rutTimer += dt
@@ -1769,7 +1883,10 @@ export class Excavator {
    * comprimento fixo encaixar no olhal — é o mesmo 4-barras da máquina real.
    */
   private buildBucketLinkage() {
-    this.hPivot.set(0, 0.2, STICK_LEN - 0.46)
+    const u = this.stickTip.clone().normalize()
+    // "para cima" no plano do braço (perpendicular a u)
+    const n = new THREE.Vector3(0, u.z, -u.y)
+    this.hPivot.copy(this.stickTip).addScaledVector(u, -0.46).addScaledVector(n, 0.2)
     this.lastLink = null
     this.hlink.position.copy(this.hPivot)
     this.stickPivot.add(this.hlink)
@@ -1824,12 +1941,12 @@ export class Excavator {
 
   private solveLinkage() {
     if (!this.sideLinks.length) return
-    // olhal da caçamba levado para o frame do braço (rotação x = -bucket)
-    const phi = -this.bucket
+    // olhal da caçamba levado para o frame do braço (usa a rotação real do pino)
+    const phi = this.bucketPivot.rotation.x
     const cos = Math.cos(phi)
     const sin = Math.sin(phi)
-    const lugY = this.lugLocal.y * cos - this.lugLocal.z * sin
-    const lugZ = STICK_LEN + this.lugLocal.y * sin + this.lugLocal.z * cos
+    const lugY = this.stickTip.y + this.lugLocal.y * cos - this.lugLocal.z * sin
+    const lugZ = this.stickTip.z + this.lugLocal.y * sin + this.lugLocal.z * cos
 
     const ay = this.hPivot.y
     const az = this.hPivot.z
@@ -1872,7 +1989,7 @@ export class Excavator {
   }
 
   private placeOnGround(snap: boolean) {
-    const quad = this.terrain.sampleQuad(this.x, this.z, TRACK_HALF_W, TRACK_LEN / 2)
+    const quad = this.terrain.sampleQuad(this.x, this.z, this.trackHalfW, this.trackLen / 2)
     this.quadRoll = quad.roll
     this.quadPitch = quad.pitch
     const targetY = quad.y + 0.02 - this.sink * 0.28

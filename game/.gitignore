@@ -1,3 +1,5 @@
 node_modules
 dist
 .vite
+# arquivos do usuário (GLB baixados do Drive) — o modelo usado vai em game/public/models
+google_drive/

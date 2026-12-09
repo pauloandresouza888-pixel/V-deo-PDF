@@ -1,0 +1,4 @@
+game/node_modules
+game/dist
+# GLB baixados do Drive ficam fora do repo (o modelo usado vai em game/public/models)
+google_drive/
