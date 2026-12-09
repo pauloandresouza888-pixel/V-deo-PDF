@@ -399,6 +399,7 @@ const input = new Input()
 const audio = new MachineAudio()
 
 let toast = ''
+let dustTimer = 0
 let toastTimer = 0
 
 // ---- guincho de resgate
@@ -876,6 +877,27 @@ function tick() {
     camera.position.x += (Math.random() - 0.5) * 0.045
     camera.position.y += (Math.random() - 0.5) * 0.045
     camera.position.z += (Math.random() - 0.5) * 0.045
+  }
+
+  // poeira e torrões levantados pelas esteiras/pneus
+  {
+    const spd = Math.abs(machine.speed)
+    dustTimer += dt
+    if (spd > 0.55 && dustTimer > 0.11) {
+      dustTimer = 0
+      const back = 1.7
+      const bx = machine.x - Math.sin(machine.yaw) * back
+      const bz = machine.z - Math.cos(machine.yaw) * back
+      const gy = terrain.heightAt(bx, bz)
+      const power = Math.min(1.6, spd / 2)
+      dust.spawn(bx, gy + 0.25, bz, Math.abs(machine.speed) > 1.6 ? 2 : 1, power)
+      if (terrain.wetness > 0.35) {
+        // lama: torrões em vez de poeira
+        const bx2 = bx - Math.cos(machine.yaw) * 0.9
+        const bz2 = bz + Math.sin(machine.yaw) * 0.9
+        dust.spawn(bx2, terrain.heightAt(bx2, bz2) + 0.2, bz2, 1, power * 0.8)
+      }
+    }
   }
 
   audio.update({

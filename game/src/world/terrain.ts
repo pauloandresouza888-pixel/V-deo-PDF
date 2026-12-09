@@ -550,7 +550,7 @@ export class Terrain {
    * Sulco de esteira: afunda um pouco o solo, com limite total,
    * e devolve a profundidade aplicada (m).
    */
-  rut(wx: number, wz: number, radius: number, depth: number): number {
+  rut(wx: number, wz: number, radius: number, depth: number, berm = 0): number {
     const n = this.segments + 1
     const cs = this.cellSize
     const r2 = radius * radius
@@ -571,9 +571,18 @@ export class Terrain {
         const dug = this.original[idx] - this.heights[idx]
         if (dug > 0.32) continue // já afundou o bastante
         const d = depth * t * (1 - dug / 0.32)
-        if (d <= 0) continue
-        this.heights[idx] -= d
-        applied += d * cs * cs
+        if (d > 0) {
+          this.heights[idx] -= d
+          applied += d * cs * cs
+        }
+        // borda levantada: a esteira empurra terra para os lados
+        if (berm > 0 && t < 0.42) {
+          const rim = berm * Math.sin((1 - t / 0.42) * Math.PI * 0.5) * ((t < 0.2) ? 0 : 1)
+          if (rim > 0 && dug < 0.4) {
+            this.heights[idx] += rim * 0.012
+            applied += rim * 0.001
+          }
+        }
       }
     }
     if (applied > 0) this.markDirty(j0, j1)

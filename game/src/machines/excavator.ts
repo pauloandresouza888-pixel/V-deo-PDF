@@ -1109,14 +1109,18 @@ export class Excavator {
       this.rutTimer = 0
       const rightX = -Math.cos(this.yaw)
       const rightZ = Math.sin(this.yaw)
-      const depth = 0.03 + 0.05 * this.sink * (1 + 0.8 * this.terrain.wetness)
+      const depth = 0.055 + 0.06 * this.sink * (1 + 0.9 * this.terrain.wetness)
       for (const side of [-1, 1]) {
-        this.terrain.rut(
-          this.x + rightX * side * TRACK_HALF_W,
-          this.z + rightZ * side * TRACK_HALF_W,
-          0.62,
-          depth,
-        )
+        // seção dianteira e traseira de cada esteira (a sapata pega em cheio)
+        for (const along of [-1.35, 0, 1.35]) {
+          this.terrain.rut(
+            this.x + rightX * side * TRACK_HALF_W + Math.sin(this.yaw) * along,
+            this.z + rightZ * side * TRACK_HALF_W + Math.cos(this.yaw) * along,
+            0.58,
+            depth,
+            1,
+          )
+        }
       }
     }
   }
