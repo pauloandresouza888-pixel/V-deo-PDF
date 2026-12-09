@@ -194,12 +194,13 @@ function render(
 
 // ================= CAÇAMBA CHEIA / DESPEJANDO (terra granular) =================
 import { GranularLoad } from '../src/fx/granular'
+import { Loader } from '../src/machines/loader'
 
 const scene2 = new THREE.Scene()
 const terrain = new Terrain({ size: 120, segments: 60, waterLevel: -50 })
 const machine = new Excavator(terrain, { x: 0, z: 0 })
 const idle = { track: { x: 0, y: 0 }, arm: { x: 0, y: 0 }, swing: 0, bucketCmd: 0 }
-const grains = new GranularLoad(scene2, terrain, { cap: 340, perBucket: 150 })
+const grains = new GranularLoad(scene2, terrain, { cap: 900, perBucket: 240 })
 scene2.add(machine.root)
 machine.grains = grains
 grains.bind(machine.bucketPivot, machine.pocket)
@@ -237,6 +238,14 @@ const t3 = machine.tipWorld
 render(collect(scene2), { file: '/tmp/b-side.png', yaw: -1.55, pitch: 0.12, w: 760, h: 520, focus: box(t3.x - 0.1, t3.y, t3.z - 0.1, 0.95, 0.75, 0.95) })
 render(collect(scene2), { file: '/tmp/b-front.png', yaw: -0.35, pitch: 0.55, w: 760, h: 520, focus: box(t3.x, t3.y + 0.1, t3.z, 0.95, 0.7, 0.95) })
 
+// pose REAL de repouso, caçamba cheia, de lado e de frente
+for (let i = 0; i < 3; i++) machine.update(1 / 60, idle as any)
+machine.load = 1
+for (let i = 0; i < 90; i++) { machine.update(1 / 60, idle as any); grains.update(1 / 60) }
+machine.root.updateMatrixWorld(true)
+const t4 = machine.tipWorld
+render(collect(scene2), { file: '/tmp/r-side.png', yaw: -1.62, pitch: 0.1, w: 780, h: 520, focus: box(t4.x, t4.y + 0.25, t4.z, 1.0, 0.85, 1.0) })
+render(collect(scene2), { file: '/tmp/r-top.png', yaw: -0.9, pitch: 0.95, w: 780, h: 520, focus: box(t4.x, t4.y + 0.2, t4.z, 0.95, 0.7, 0.95) })
 let held = 0, free = 0, settled = 0
 for (const c of (grains as any).clods) {
   if (!c.on) continue
@@ -245,3 +254,23 @@ for (const c of (grains as any).clods) {
   else free++
 }
 console.log('torrões: presos', held, '| caindo', free, '| no chão', settled, '| triângulos', tris2.length)
+
+
+// ================= PÁ CARREGADEIRA COM CAÇAMBA CHEIA =================
+const scene3 = new THREE.Scene()
+const terrain3 = new Terrain({ size: 120, segments: 60, waterLevel: -50 })
+terrain3.flattenArea(0, 6, 30, 0)
+const ld = new Loader(terrain3, { x: 0, z: 0 })
+const g3 = new GranularLoad(scene3, terrain3, { cap: 900, perBucket: 460 })
+scene3.add(ld.root)
+ld.grains = g3
+g3.bind(ld.bucketPivot, ld.pocket)
+for (let i = 0; i < 6; i++) ld.update(1 / 60, idle as any)
+ld.load = 1
+for (let i = 0; i < 110; i++) { ld.update(1 / 60, idle as any); g3.update(1 / 60) }
+ld.root.updateMatrixWorld(true)
+const tp = ld.tipWorld
+const bb2 = (x: number, y: number, z: number) => new THREE.Box3(new THREE.Vector3(x - 1.5, y - 1.0, z - 1.5), new THREE.Vector3(x + 1.5, y + 1.1, z + 1.5))
+render(collect(scene3), { file: '/tmp/l-full.png', yaw: -0.75, pitch: 0.55, w: 820, h: 560, focus: bb2(tp.x, tp.y + 0.4, tp.z) })
+render(collect(scene3), { file: '/tmp/l-side.png', yaw: -1.6, pitch: 0.18, w: 820, h: 560, focus: bb2(tp.x, tp.y + 0.4, tp.z) })
+console.log('pá: presos', (g3 as any).clods.filter((c: any) => c.on && c.held).length)

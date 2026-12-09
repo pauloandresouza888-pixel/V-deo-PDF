@@ -100,9 +100,10 @@ export class Loader {
   private front = new THREE.Group()
   private boomPivot = new THREE.Group()
   readonly bucketPivot = new THREE.Group()
+  /** volume útil no frame do pino (piso real medido em y ≈ −0,92) */
   readonly pocket = {
-    c: new THREE.Vector3(0, -0.46, 0.6),
-    r: new THREE.Vector3(1.1, 0.4, 0.55),
+    c: new THREE.Vector3(0, -0.6, 0.6),
+    r: new THREE.Vector3(1.1, 0.3, 0.55),
   }
   private tipObj = new THREE.Object3D()
   private cabObj = new THREE.Object3D()
@@ -769,14 +770,32 @@ export class Loader {
         [-1, 1.35],
         [1, 1.35],
       ] as Array<[number, number]>) {
-        this.terrain.rut(
-          this.x + rx * side * TRACK_HALF_W + Math.sin(this.yaw) * along,
-          this.z + rz * side * TRACK_HALF_W + Math.cos(this.yaw) * along,
-          0.42,
-          depth,
-          1,
-        )
+        const wx2 = this.x + rx * side * TRACK_HALF_W + Math.sin(this.yaw) * along
+        const wz2 = this.z + rz * side * TRACK_HALF_W + Math.cos(this.yaw) * along
+        this.terrain.rut(wx2, wz2, 0.42, depth, 1)
+        this.grains?.compactAt(wx2, wz2, 0.7)
       }
+    }
+    this.smoothBlade(dt)
+  }
+
+  /**
+   * A pá varrendo o chão alisa a terra solta (o "pás alisam a terra" do pedido):
+   * só vale quando a caçamba está rasando o solo e a máquina anda.
+   */
+  private smoothTimer = 0
+  private smoothBlade(dt: number) {
+    this.smoothTimer += dt
+    if (this.smoothTimer < 0.12) return
+    this.smoothTimer = 0
+    if (Math.abs(this.speed) < 0.15 || !this.grains) return
+    if (this.tipWorld.y - this.terrain.heightAt(this.tipWorld.x, this.tipWorld.z) > 0.35) return
+    const fx = Math.sin(this.yaw + this.art)
+    const fz = Math.cos(this.yaw + this.art)
+    const rx = Math.cos(this.yaw + this.art)
+    const rz = -Math.sin(this.yaw + this.art)
+    for (const o of [-0.9, -0.3, 0.3, 0.9]) {
+      this.grains.compactAt(this.tipWorld.x + rx * o, this.tipWorld.z + rz * o, 0.55)
     }
   }
 

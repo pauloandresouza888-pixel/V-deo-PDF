@@ -59,7 +59,7 @@ export class GranularLoad {
     private terrain: Terrain,
     opts: { cap?: number; perBucket?: number; mobile?: boolean } = {},
   ) {
-    this.cap = opts.cap ?? (opts.mobile ? 340 : 620)
+    this.cap = opts.cap ?? (opts.mobile ? 520 : 980)
     this.perBucket = opts.perBucket ?? (opts.mobile ? 66 : 108)
 
     const geo = lumpy(new THREE.IcosahedronGeometry(1, 1), 0.46)
@@ -116,7 +116,7 @@ export class GranularLoad {
     this.slotUsed.length = 0
     // o número de torrões sai do volume real da caçamba (~8 dm³ por torrão)
     const vol = 8 * this.pocket.r.x * this.pocket.r.y * this.pocket.r.z
-    this.perBucket = THREE.MathUtils.clamp(Math.round(vol / 0.0078), 40, 260)
+    this.perBucket = THREE.MathUtils.clamp(Math.round(vol / 0.0036), 60, 460)
     const layers = 8
     const per = Math.max(5, Math.round(this.perBucket / layers))
     for (let l = 0; l < layers; l++) {
@@ -172,8 +172,8 @@ export class GranularLoad {
     c.settled = false
     c.rest = 0
     c.life = 0
-    c.vol = 0.006 + Math.random() * 0.007
-    c.r = 0.085 + Math.random() * 0.055
+    c.vol = 0.0024 + Math.random() * 0.0026
+    c.r = 0.058 + Math.random() * 0.042
     c.s.set(c.r * (0.9 + Math.random() * 0.4), c.r * (0.68 + Math.random() * 0.34), c.r * (0.9 + Math.random() * 0.4))
     c.q.setFromEuler(new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3))
     c.axis.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize()
@@ -231,12 +231,18 @@ export class GranularLoad {
   /** despejo / derramamento: solta torrões na boca da caçamba */
   release(volume: number, at: THREE.Vector3, push: THREE.Vector3, owner: THREE.Object3D) {
     if (this.bucket !== owner) return
-    const n = THREE.MathUtils.clamp(Math.round((volume / 0.024) * 1.1), 1, 12)
+    // cada torrão representa ~3 dm³ de terra: o despejo sai em fio contínuo
+    const n = THREE.MathUtils.clamp(Math.round(volume / 0.003), 1, 26)
+    // volume do lote dividido por igual: o despejo fecha a conta exata
+    const per = volume / n
+    const rr = Math.cbrt((3 * per) / (4 * Math.PI))
     for (let i = 0; i < n; i++) {
       if (this.held <= 0) break
       this.dropTop(0)
       const c = this.lastDetached
       if (!c) continue
+      c.vol = per * 0.85
+      c.r = Math.max(0.045, Math.min(0.13, rr))
       c.p.copy(at).add(
         _v.set((Math.random() - 0.5) * 0.5, (Math.random() - 0.3) * 0.3, (Math.random() - 0.5) * 0.5),
       )
@@ -259,8 +265,8 @@ export class GranularLoad {
       c.settled = false
       c.rest = 0
       c.life = 0
-      c.vol = 0.004 + Math.random() * 0.005
-      c.r = 0.07 + Math.random() * 0.06
+      c.vol = 0.0018 + Math.random() * 0.002
+      c.r = 0.05 + Math.random() * 0.04
       c.s.set(c.r, c.r * 0.8, c.r)
       c.q.setFromEuler(new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3))
       c.p.copy(at)
@@ -306,17 +312,19 @@ export class GranularLoad {
       for (const [k, h] of this.field) {
         const i = Math.floor(k / 8192) - 4096
         const j = (k % 8192) - 4096
-        let maxN = -1e9
+        // escoa para o vizinho MAIS BAIXO: escolher o mais alto fazia dois
+        // picos trocarem terra entre si e o monte nunca abria (ficava um espeto)
+        let minN = 1e9
         let nk = 0
         for (const [di, dj] of NEIGH) {
           const cand = this.fKey(i + di, j + dj)
           const nh = this.field.get(cand) ?? 0
-          if (nh > maxN) {
-            maxN = nh
+          if (nh < minN) {
+            minN = nh
             nk = cand
           }
         }
-        const drop = h - maxN - slope
+        const drop = h - minN - slope
         if (drop > 0.0005 && nk) moves.push([k, drop * 0.45, nk])
       }
       for (const [k, dv, nk] of moves) {
@@ -379,6 +387,35 @@ export class GranularLoad {
     return null
   }
 
+  /**
+   * Esteira/pneu passou por cima: a terra solta **junta** (compacta).
+   * Torrões assentados dentro do raio somem na hora e o volume vai para o
+   * terreno — é o "só se junta depois que a máquina passa".
+   */
+  compactAt(x: number, z: number, r: number) {
+    const r2 = r * r
+    let vol = 0
+    for (const c of this.clods) {
+      if (!c.on || c.held || !c.settled) continue
+      const dx = c.p.x - x
+      const dz = c.p.z - z
+      if (dx * dx + dz * dz > r2) continue
+      vol += c.vol
+      c.on = false
+      this.settledCount = Math.max(0, this.settledCount - 1)
+    }
+    if (vol > 0) {
+      this.terrain.addMaterial(x, z, Math.max(1.1, r * 1.3), vol * 0.85)
+      // baixa o campo da leira nesse ponto (a terra virou chão)
+      const [i, j] = this.fCellOf(x, z)
+      const k = this.fKey(i, j)
+      const cur = this.field.get(k) ?? 0
+      if (cur > 0) this.field.set(k, Math.max(0, cur - vol / (this.fCell * this.fCell)))
+    }
+  }
+
+  private settledCount = 0
+
   reset() {
     for (const c of this.clods) {
       c.on = false
@@ -437,14 +474,14 @@ export class GranularLoad {
             if (c.rest > 0.16) {
               c.settled = true
               c.life = 0
+              this.settledCount++
               c.q.setFromEuler(
                 new THREE.Euler((Math.random() - 0.5) * 0.5, Math.random() * 3, (Math.random() - 0.5) * 0.5),
               )
               c.p.y -= c.r * 0.22
+              // a leira é o próprio campo: NÃO joga o volume em addMaterial agora
+              // (raio menor que a célula do terreno criava um espeto de 3 m)
               this.raiseField(c.p.x, c.p.z, c.vol * 1.25)
-              if (this.addBudget-- > 0) {
-                this.terrain.addMaterial(c.p.x, c.p.z, Math.max(0.3, c.r * 2.4), c.vol * 0.7)
-              }
             }
           }
         }
