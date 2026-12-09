@@ -425,7 +425,7 @@ export function extrudedProfile(
 }
 
 // ---------------------------------------------------------------- esteiras
-const TRACK_SHOES = 34
+const TRACK_SHOES = 42
 
 export type TrackBelt = {
   group: THREE.Group
@@ -450,10 +450,11 @@ export function trackBelt(
   const perim = straight * 2 + Math.PI * 2 * radius
 
   const shoeLen = perim / TRACK_SHOES
-  const plateGeo = new THREE.BoxGeometry(width, 0.075, shoeLen)
-  const barGeo = new THREE.BoxGeometry(width * 0.14, 0.09, shoeLen * 0.52)
-  barGeo.translate(0, 0.075, 0)
-  const geo = mergeGeometries([plateGeo, barGeo]) ?? plateGeo
+  // sapata = chapa + talão de unha largo (é o que dá a leitura de esteira)
+  const plateGeo = new THREE.BoxGeometry(width, 0.07, shoeLen)
+  const barGeo = new THREE.BoxGeometry(width * 0.9, 0.045, shoeLen * 0.42)
+  barGeo.translate(0, 0.05, 0)
+  const geo = mergeGeometries([plateGeo]) ?? plateGeo
   const shoes = new THREE.InstancedMesh(geo, mat, TRACK_SHOES)
   shoes.castShadow = true
   shoes.frustumCulled = false
