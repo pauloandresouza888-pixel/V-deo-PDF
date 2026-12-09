@@ -102,3 +102,25 @@ O sandbox não tem Mac nem iPhone: não consigo ver o jogo rodando no aparelho. 
 está garantido é que o build passa (`tsc` limpo + `vite build`), que o manifest, os
 ícones e o service worker são servidos corretamente e que o HTML tem as metas da
 Apple. Testes de "ficou bom no seu iPhone" precisam ser feitos por você.
+
+---
+
+## Endereço publicado (GitHub Pages)
+
+O site do repositório já serve outro app na raiz (`index.html` = PDF Video Aula).
+Para não derrubar esse app, o jogo é publicado em **subpasta**:
+
+- **https://pauloandresouza888-pixel.github.io/V-deo-PDF/jogo/**
+
+O Pages está no modo "Deploy from a branch" (`main` / raiz), então o que está na
+pasta `jogo/` do repositório é exatamente o que vai pro ar. Para atualizar:
+
+```bash
+cd game
+npm run publish:pages     # builda em ../jogo
+git add ../jogo && git commit -m "jogo: novo build" && git push
+```
+
+Se um dia você mudar o Pages para **GitHub Actions** (Settings → Pages → Source),
+o workflow `.github/workflows/pages.yml` monta o site com o app da raiz **e** o jogo
+em `/jogo/`, do mesmo jeito. As duas rotas dão no mesmo lugar.
