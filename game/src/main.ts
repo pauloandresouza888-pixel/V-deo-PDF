@@ -883,6 +883,8 @@ function tick() {
     hydraulic: machine.hydraulicIntensity,
     digging: machine.digging ? Math.min(1, 0.5 + machine.load * 0.5) : 0,
     load: machine.load,
+    speed: machine.speed,
+    wheeled: machine === loader,
   })
 
 
