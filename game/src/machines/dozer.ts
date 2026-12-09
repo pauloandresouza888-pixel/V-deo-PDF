@@ -201,9 +201,9 @@ export class Dozer {
 
       // roletes inferiores
       for (const zz of [-1.15, -0.38, 0.38, 1.15]) {
-        const roller = cylinder(0.11, 0.11, 0.3, M.steel, 10)
+        const roller = cylinder(0.085, 0.085, 0.3, M.steel, 10)
         roller.rotation.z = Math.PI / 2
-        roller.position.set(x, 0.14, zz)
+        roller.position.set(x, 0.19, zz)
         this.root.add(roller)
       }
       // roletes superiores (2)
