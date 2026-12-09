@@ -109,8 +109,8 @@ export class Excavator {
    * então o leito de terra tem que encostar embaixo (senão parece flutuar).
    */
   readonly pocket = {
-    c: new THREE.Vector3(0, -0.6, 0.6),
-    r: new THREE.Vector3(0.58, 0.3, 0.52),
+    c: new THREE.Vector3(0, -0.56, 0.58),
+    r: new THREE.Vector3(0.62, 0.32, 0.5),
   }
   private pushVec = new THREE.Vector3()
   private burstAcc = 0
