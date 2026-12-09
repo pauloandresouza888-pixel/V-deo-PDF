@@ -3,6 +3,7 @@ import { Terrain } from './world/terrain'
 import { fbm } from './world/noise'
 import { Excavator } from './machines/excavator'
 import { loadExcavatorRig } from './machines/excavatorRig'
+import { loadTripoRig } from './machines/tripoRig'
 import { Loader } from './machines/loader'
 import { Dozer } from './machines/dozer'
 import { CameraRig } from './camera/cameraRig'
@@ -337,12 +338,19 @@ terrain.markSoil(lakeSpot.x, lakeSpot.z, 24, 0.16)
 // anel externo do mundo (LOD) — continua o miolo e vai até ~1,4 km
 scene.add(buildSkirt(terrain))
 
-// modelo 3D da escavadeira (GLB do Drive). `?modelo=antigo` volta para a
-// máquina construída em código, para comparar.
+// modelo 3D da escavadeira. O padrão é o do Tripo (`escavador-tripo.glb`,
+// malha realista com skinning); `?modelo=leve` usa o GLB de 138 peças e
+// `?modelo=antigo` volta para a máquina construída em código.
 const querAntigo = /(?:^|[?&])modelo=antigo/.test(location.search)
+const querLeve = /(?:^|[?&])modelo=leve/.test(location.search)
+const leveUrl = new URL('models/escavadeira.glb', document.baseURI).href
 const excRig = querAntigo
   ? Promise.resolve(null)
-  : loadExcavatorRig(new URL('models/escavadeira.glb', document.baseURI).href)
+  : querLeve
+    ? loadExcavatorRig(leveUrl)
+    : loadTripoRig(new URL('models/escavador-tripo.glb', document.baseURI).href).then(
+        (rig) => rig ?? loadExcavatorRig(leveUrl),
+      )
 const excavator = new Excavator(terrain, spawn)
 
 // a pá fica estacionada perto, em chão plano e seco
