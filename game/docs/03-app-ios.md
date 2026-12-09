@@ -124,3 +124,24 @@ git add ../jogo && git commit -m "jogo: novo build" && git push
 Se um dia você mudar o Pages para **GitHub Actions** (Settings → Pages → Source),
 o workflow `.github/workflows/pages.yml` monta o site com o app da raiz **e** o jogo
 em `/jogo/`, do mesmo jeito. As duas rotas dão no mesmo lugar.
+
+---
+
+## Verificação (feita em 09/12)
+
+Página publicada carregando **61 fps** com o laço de jogo rodando, manifest servido
+com `display: standalone` e `orientation: landscape`, ícones e service worker no ar.
+
+Dois tropeços no caminho, para registro:
+
+1. **Raiz do Pages é de outro app.** O `index.html` do repositório é o *PDF Video Aula*.
+   Publicar o jogo na raiz derrubaria esse app. Solução: build em `jogo/` (subpasta)
+   e workflow que monta o site com os dois.
+2. **`headlight` ficou sem ser criado** na reforma da cabine, mas `setLights()`
+   continuava escrevendo `headlight.intensity` → *Uncaught TypeError* no primeiro
+   frame e o jogo não rodava. Corrigido (SpotLight recriado no teto) e agora o smoke
+   test roda `setLights()` nas duas máquinas.
+
+> Se o iPhone mostrar a versão antiga depois de atualizar: feche o app da tela de
+> início, abra de novo; ou no Safari recarregue com o endereço `?v=2` (o service
+> worker entrega o HTML da rede primeiro).

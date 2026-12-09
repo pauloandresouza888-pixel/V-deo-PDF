@@ -5,7 +5,7 @@
  *  - assets (js/css/png): cache primeiro, atualizando em segundo plano.
  */
 
-const CACHE = 'garimpo-v1'
+const CACHE = 'garimpo-v2'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-180.png']
 
 self.addEventListener('install', (event) => {

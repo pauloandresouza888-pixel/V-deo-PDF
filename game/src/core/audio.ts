@@ -20,6 +20,8 @@ export class MachineAudio {
   private engineFilter: BiquadFilterNode | null = null
   private oscMain: OscillatorNode | null = null
   private oscSub: OscillatorNode | null = null
+  private oscHigh: OscillatorNode | null = null
+  private clatterGain: GainNode | null = null
   private lfo: OscillatorNode | null = null
   private rumbleGain: GainNode | null = null
   private hydGain: GainNode | null = null
@@ -31,16 +33,48 @@ export class MachineAudio {
   started = false
   enabled = true
 
+  /** o contexto está rodando de verdade? (no iOS ele nasce suspenso) */
+  get running() {
+    return this.ctx?.state === 'running'
+  }
+
   start() {
     if (this.started) return
     const Ctor = window.AudioContext || (window as any).webkitAudioContext
     if (!Ctor) return
-    const ctx: AudioContext = new Ctor()
+
+    // iOS 17.5+: coloca a sessão em "playback" — o som deixa de ser cortado
+    // pela chavinha de silencioso do iPhone.
+    const session = (navigator as unknown as { audioSession?: { type?: string } }).audioSession
+    if (session) {
+      try {
+        session.type = 'playback'
+      } catch {
+        /* versão antiga do Safari: segue o padrão */
+      }
+    }
+
+    let ctx: AudioContext
+    try {
+      ctx = new Ctor({ latencyHint: 'interactive' })
+    } catch {
+      ctx = new Ctor()
+    }
     this.ctx = ctx
     this.started = true
 
+    // desbloqueio clássico do iOS: tocar um buffer mudo dentro do gesto
+    try {
+      const silent = ctx.createBufferSource()
+      silent.buffer = ctx.createBuffer(1, 1, 22050)
+      silent.connect(ctx.destination)
+      silent.start(0)
+    } catch {
+      /* nada */
+    }
+
     const master = ctx.createGain()
-    master.gain.value = this.enabled ? 0.9 : 0
+    master.gain.value = this.enabled ? 1 : 0
     master.connect(ctx.destination)
     this.master = master
 
@@ -62,6 +96,14 @@ export class MachineAudio {
     const subGain = ctx.createGain()
     subGain.gain.value = 0.45
 
+    // harmônico médio: sem ele o motor some no alto-falante do celular
+    const oscHigh = ctx.createOscillator()
+    oscHigh.type = 'triangle'
+    oscHigh.frequency.value = 160
+    const highGain = ctx.createGain()
+    highGain.gain.value = 0.32
+    oscHigh.connect(highGain).connect(engineFilter)
+
     oscMain.connect(engineFilter)
     oscSub.connect(subGain).connect(engineFilter)
     engineFilter.connect(engineGain).connect(master)
@@ -76,6 +118,7 @@ export class MachineAudio {
 
     oscMain.start()
     oscSub.start()
+    oscHigh.start()
     lfo.start()
 
     // ---------------- ronco (ruído filtrado)
@@ -91,6 +134,21 @@ export class MachineAudio {
     rumbleGain.gain.value = 0.05
     rumble.connect(rumbleFilter).connect(rumbleGain).connect(master)
     rumble.start()
+
+    // batida do diesel (ruído curto em 500 Hz): é o que se ouve de longe
+    const clatter = ctx.createBufferSource()
+    clatter.buffer = noiseBuf
+    clatter.loop = true
+    const clatterFilter = ctx.createBiquadFilter()
+    clatterFilter.type = 'bandpass'
+    clatterFilter.frequency.value = 520
+    clatterFilter.Q.value = 1.2
+    const clatterGain = ctx.createGain()
+    clatterGain.gain.value = 0.025
+    clatter.connect(clatterFilter).connect(clatterGain).connect(master)
+    clatter.start()
+    this.clatterGain = clatterGain
+    this.oscHigh = oscHigh
 
     // ---------------- hidráulica
     const hydOsc = ctx.createOscillator()
@@ -142,7 +200,28 @@ export class MachineAudio {
     this.dirtGain = dirtGain
     this.noise = noiseBuf
 
-    ctx.resume().catch(() => {})
+    this.resumeIfNeeded()
+  }
+
+  /** iOS suspende o áudio ao trocar de app: pede o retorno no próximo toque */
+  resumeIfNeeded() {
+    const ctx = this.ctx
+    if (!ctx) return
+    if (ctx.state !== 'running') {
+      ctx.resume().catch(() => undefined)
+    }
+  }
+
+  /** caminho alternativo quando o navegador bloqueia: retoma no gesto */
+  forceResume() {
+    const ctx = this.ctx
+    if (!ctx) return
+    const kick = () => {
+      if (ctx.state === 'suspended' || ctx.state === 'interrupted') ctx.resume().catch(() => undefined)
+    }
+    kick()
+    setTimeout(kick, 120)
+    setTimeout(kick, 400)
   }
 
   private noiseBuffer(ctx: AudioContext) {
@@ -222,7 +301,7 @@ export class MachineAudio {
   toggle() {
     this.enabled = !this.enabled
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.enabled ? 0.9 : 0, this.ctx.currentTime, 0.08)
+      this.master.gain.setTargetAtTime(this.enabled ? 1 : 0, this.ctx.currentTime, 0.08)
     }
     return this.enabled
   }
@@ -240,17 +319,21 @@ export class MachineAudio {
       if (param) param.setTargetAtTime(v, t, tc)
     }
 
-    const rpm = Math.max(0, Math.min(1, p.rpm))
+    const rpm = Number.isFinite(p.rpm) ? Math.max(0, Math.min(1, p.rpm)) : 0
     const f = 40 + rpm * 62
     set(this.oscMain?.frequency, f)
     set(this.oscSub?.frequency, f * 0.5)
+    set(this.oscHigh?.frequency, f * 3.4)
+    set(this.clatterGain?.gain, 0.012 + rpm * 0.05)
     set(this.lfo?.frequency, 6 + rpm * 14)
-    set(this.engineFilter?.frequency, 260 + rpm * 820)
-    set(this.engineGain?.gain, 0.045 + rpm * 0.13)
+    set(this.engineFilter?.frequency, 420 + rpm * 1100)
+    set(this.engineGain?.gain, 0.06 + rpm * 0.15)
     set(this.rumbleGain?.gain, 0.03 + rpm * 0.06)
 
-    set(this.hydGain?.gain, p.hydraulic * 0.045)
-    set(this.hydOsc?.frequency, 720 + p.hydraulic * 480)
-    set(this.dirtGain?.gain, p.digging * 0.13)
+    const hyd = Number.isFinite(p.hydraulic) ? Math.max(0, Math.min(1, p.hydraulic)) : 0
+    const dug = Number.isFinite(p.digging) ? Math.max(0, Math.min(1, p.digging)) : 0
+    set(this.hydGain?.gain, hyd * 0.05)
+    set(this.hydOsc?.frequency, 720 + hyd * 480)
+    set(this.dirtGain?.gain, dug * 0.14)
   }
 }

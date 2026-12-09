@@ -462,8 +462,38 @@ function switchMachine() {
 input.onSwitchMachine = () => switchMachine()
 
 input.onToggleCamera = () => rig.toggle()
-input.onFirstGesture = () => audio.start()
-input.onToggleSound = () => audio.toggle()
+input.onFirstGesture = () => {
+  audio.start()
+  audio.forceResume()
+}
+
+const soundBtn = document.getElementById('btn-sound') as HTMLElement | null
+const paintSound = () => {
+  if (!soundBtn) return
+  soundBtn.textContent = audio.enabled ? 'Som' : 'Mudo'
+  soundBtn.classList.toggle('muted', !audio.enabled)
+}
+input.onToggleSound = () => {
+  const already = audio.started
+  audio.start() // idempotente
+  audio.forceResume()
+  if (already) audio.toggle()
+  else audio.enabled = true
+  paintSound()
+}
+paintSound()
+
+// iOS suspende o áudio quando o app vai para segundo plano (ou após um tempo parado):
+// qualquer toque depois disso devolve o som.
+const kickAudio = () => {
+  if (audio.started) audio.resumeIfNeeded()
+}
+addEventListener('pointerdown', kickAudio, { passive: true })
+addEventListener('touchend', kickAudio, { passive: true })
+addEventListener('keydown', kickAudio)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) setTimeout(() => audio.forceResume(), 150)
+})
 
 const viewBtn = document.getElementById('btn-view') as HTMLButtonElement
 viewBtn.textContent = 'Vista · médio'
@@ -882,6 +912,7 @@ function tick() {
     else if (refuelTimer > 0) warn = 'ABASTECENDO…'
     else if (machine.stalled) warn = 'EMPAQUADO'
     else if (machine.stability < 0.32) warn = 'RISCO DE TOMBAMENTO · BAIXE A CARGA'
+    else if (audio.enabled && audio.started && !audio.running) warn = 'TOQUE NA TELA PARA O SOM'
     else if (nearDiesel) warn = 'POSTO DE DIESEL · R ABASTECE'
     else if (machine.fuel < 0.15) warn = 'DIESEL BAIXO'
     else if (Math.abs(machine.root.rotation.x) > 0.35) warn = 'INCLINAÇÃO ALTA'
