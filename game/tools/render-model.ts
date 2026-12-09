@@ -269,6 +269,10 @@ for (const l of excavator.outlines) {
 }
 console.log('segmentos de contorno:', linhas.length)
 render(exTris, { file: '/tmp/excavator.png', yaw: -1.05, pitch: 0.24, lines: linhas })
+render(exTris, { file: '/tmp/q-front.png', w: 620, h: 440, yaw: -2.5, pitch: 0.18, lines: linhas })
+render(exTris, { file: '/tmp/q-rear.png', w: 620, h: 440, yaw: 0.75, pitch: 0.22, lines: linhas })
+render(exTris, { file: '/tmp/q-top.png', w: 620, h: 440, yaw: -0.9, pitch: 1.0, lines: linhas })
+render(exTris, { file: '/tmp/q-cab.png', w: 620, h: 440, yaw: -1.9, pitch: 0.3, focus: box(new THREE.Vector3(0, 2.2, 0.4), 1.6, 1.4, 1.6), lines: linhas })
 render(exTris, { file: '/tmp/excavator-side.png', yaw: -Math.PI / 2, pitch: 0.05 })
 render(exTris, { file: '/tmp/ex-bucket.png', yaw: -1.25, pitch: 0.34, focus: box(tipE, 1.3, 1.3, 1.3) })
 render(exTris, { file: '/tmp/ex-bucket-front.png', yaw: -2.35, pitch: 0.2, focus: box(tipE, 1.4, 1.4, 1.4) })

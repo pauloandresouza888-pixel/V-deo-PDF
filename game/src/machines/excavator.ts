@@ -304,7 +304,7 @@ export class Excavator {
       motor.rotation.z = Math.PI / 2
       motor.position.set(x - side * 0.22, 0.46, -1.99)
       this.root.add(motor)
-      boltRing(this.root, 0.19, 8, 0.02, 0.34, M.steelLight, 'x', [x + side * 0.3, 0.46, -1.99])
+      boltRing(this.root, 0.19, 8, 0.02, 0.34, M.dark, 'x', [x + side * 0.3, 0.46, -1.99])
       // tubo de graxa do tensor
       this.root.add(
         tube(
@@ -581,13 +581,15 @@ export class Excavator {
           M.dark,
         ),
       )
-      // travessão traseiro
+      // travessão traseiro contornando o contrapeso (sem cortar o capô)
       this.house.add(
         tube(
           [
             [1.2, railY, -1.9],
-            [0.4, railY, -1.98],
-            [-0.5, railY, -1.98],
+            [1.0, railY, -2.02],
+            [0.2, railY, -2.04],
+            [-0.62, railY, -2.0],
+            [-1.0, railY, -1.7],
             [-1.18, railY, -1.05],
           ],
           0.032,
@@ -738,14 +740,40 @@ export class Excavator {
     const decal = plate(0.68, 0.2, 0.28, M.accent)
     decal.position.set(0, 0.5, 1.55)
     this.boomPivot.add(decal)
-    const roundel = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.04, 12), M.cream)
-    roundel.rotation.z = Math.PI / 2
-    roundel.position.set(0.36, 0.12, 2.5)
-    this.boomPivot.add(roundel)
-    const chevron = plate(0.72, 0.12, 0.18, M.paintDark)
-    chevron.position.set(0, 0.1, 3.9)
-    chevron.rotation.x = -0.18
+    // faixa pintada rente ao costado (antes era um disco solto voando fora da lança)
+    for (const sx of [-1, 1]) {
+      const stripe = plate(0.012, 0.12, 2.2, M.paintDark)
+      stripe.position.set(sx * 0.332, -0.06, 2.3)
+      this.boomPivot.add(stripe)
+    }
+    const chevron = plate(0.6, 0.1, 0.16, M.paintDark)
+    chevron.position.set(0, 0.4, 3.7)
+    chevron.rotation.x = -0.3
     this.boomPivot.add(chevron)
+
+    // engates hidráulicos no pé e na ponta da lança (conectores com porca)
+    for (let i = 0; i < 3; i++) {
+      const dx = 0.26 + i * 0.075
+      const fit = cylinder(0.045, 0.045, 0.09, M.steelLight, 8)
+      fit.rotation.z = Math.PI / 2
+      fit.position.set(dx - 0.03, 0.3, 0.5)
+      this.boomPivot.add(fit)
+      const nut = cylinder(0.055, 0.055, 0.03, M.steel, 6)
+      nut.rotation.z = Math.PI / 2
+      nut.position.set(dx - 0.03, 0.3, 0.56)
+      this.boomPivot.add(nut)
+    }
+    // bloco de graxa com 4 saídas no pé da lança
+    {
+      const manifold = chamferBox(0.16, 0.12, 0.1, M.steel, 0.01)
+      manifold.position.set(-0.26, 0.26, 0.62)
+      this.boomPivot.add(manifold)
+      for (let i = 0; i < 4; i++) {
+        const out = cylinder(0.014, 0.014, 0.06, M.steelLight, 5)
+        out.position.set(-0.3 + i * 0.028, 0.33, 0.62)
+        this.boomPivot.add(out)
+      }
+    }
 
     // grampos das mangueiras ao longo da lança (o que dá a leitura de "máquina")
     for (const zz of [1.05, 2.05, 3.15, 4.25, 5.2]) {
@@ -783,10 +811,10 @@ export class Excavator {
       this.house.add(
         tube(
           [
-            [0.5 + i * 0.05, 0.62, 1.02],
-            [0.52 + i * 0.05, 0.28, 1.12],
-            [0.46 + i * 0.05, 0.16, 1.34],
-            [dx + 0.14, 0.3, 1.62],
+            [0.44 + i * 0.05, 0.5, 1.02],
+            [0.46 + i * 0.05, 0.42, 1.1],
+            [0.44 + i * 0.05, 0.3, 1.22],
+            [dx + 0.05, 0.24, 1.26],
           ],
           0.028,
           M.accent,
@@ -845,6 +873,14 @@ export class Excavator {
     const joint = cylinder(0.17, 0.17, 0.6, M.steel, 12)
     joint.rotation.z = Math.PI / 2
     this.stickPivot.add(joint)
+    // flange do pino com parafusos aparentes
+    for (const sx of [-1, 1]) {
+      const flange = cylinder(0.21, 0.21, 0.035, M.steel, 14)
+      flange.rotation.z = Math.PI / 2
+      flange.position.x = sx * 0.3
+      this.stickPivot.add(flange)
+      boltRing(this.stickPivot, 0.16, 6, 0.016, 0.34, M.dark, 'x', [sx * 0.3, 0, 0])
+    }
     boltRing(this.stickPivot, 0.12, 8, 0.022, 0.63, M.dark, 'x', [0, 0, 0])
 
     this.stickPivot.add(
