@@ -730,7 +730,7 @@ export class Loader {
       this.rutTimer = 0
       const rx = -Math.cos(this.yaw)
       const rz = Math.sin(this.yaw)
-      const depth = 0.025 + 0.045 * this.sink * (1 + 0.8 * this.terrain.wetness)
+      const depth = 0.045 + 0.05 * this.sink * (1 + 0.9 * this.terrain.wetness)
       for (const [side, along] of [
         [-1, -1.5],
         [1, -1.5],
@@ -742,6 +742,7 @@ export class Loader {
           this.z + rz * side * TRACK_HALF_W + Math.cos(this.yaw) * along,
           0.42,
           depth,
+          1,
         )
       }
     }

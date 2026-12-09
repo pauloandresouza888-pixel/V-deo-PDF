@@ -171,164 +171,130 @@ export function bucketShell(
   teeth = 5,
   toothMat: THREE.Material = steel,
 ): THREE.Group {
+  // Caçamba montada como um CAIXOTE: chapa de fundo, chapa de trás, duas
+  // laterais, lábio, dentes e guarda de transbordo. Nada de superfície curva
+  // sobreposta — foi isso que deixava a peça com cara de "folha".
   const g = new THREE.Group()
   const hw = width / 2
-  const wall = 0.07
+  const t = 0.06 // espessura de chapa
 
-  // perfil EXTERNO do fundo, do fio de corte (frente, baixo) até o topo das costas
-  const outer: Array<[number, number]> = [
-    [1.18, -0.5],
-    [0.95, -0.6],
-    [0.55, -0.62],
-    [0.2, -0.6],
-    [0.0, -0.52],
-    [-0.15, -0.36],
-    [-0.26, -0.1],
-    [-0.3, 0.24],
-    [-0.28, 0.48],
-  ]
+  const Y_BOT = -0.52 // fundo
+  const Z_FRONT = 1.02 // fio de corte
+  const Z_BACK = -0.16 // chapa de trás
+  const Y_TOP = 0.42 // topo das laterais
 
-  // ---- 1. concha (chapa do fundo), com espessura aproximada por offset interno
-  const strip = (offset: number, matUse: THREE.Material) => {
-    const verts: number[] = []
-    for (let i = 0; i < outer.length - 1; i++) {
-      const [z0, y0] = outer[i]
-      const [z1, y1] = outer[i + 1]
-      // normal aproximada do segmento (para dentro)
-      const dz = z1 - z0
-      const dy = y1 - y0
-      const len = Math.hypot(dz, dy) || 1
-      const nz = (dy / len) * offset
-      const ny = (-dz / len) * offset
-      verts.push(-hw + wall, y0 + ny, z0 + nz, hw - wall, y0 + ny, z0 + nz, hw - wall, y1 + ny, z1 + nz)
-      verts.push(-hw + wall, y0 + ny, z0 + nz, hw - wall, y1 + ny, z1 + nz, -hw + wall, y1 + ny, z1 + nz)
-    }
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
-    geo.computeVertexNormals()
-    const m = new THREE.Mesh(
-      geo,
-      new THREE.MeshLambertMaterial({
-        color: (matUse as THREE.MeshLambertMaterial).color,
-        flatShading: true,
-        side: THREE.DoubleSide,
-      }),
-    )
-    m.castShadow = true
-    return m
+  // ---- 1. chapa de fundo (inclinada: frente mais baixa, é o assento da terra)
+  const bottom = chamferBox(width, t, Z_FRONT - Z_BACK + 0.06, mat, 0.02)
+  bottom.position.set(0, Y_BOT + 0.05, (Z_FRONT + Z_BACK) / 2)
+  bottom.rotation.x = 0.06
+  g.add(bottom)
+  // chapa interna do fundo (aço gasto)
+  const bottomIn = plate(width - 0.02, 0.02, Z_FRONT - Z_BACK, steel)
+  bottomIn.position.set(0, Y_BOT + 0.1, (Z_FRONT + Z_BACK) / 2)
+  bottomIn.rotation.x = 0.06
+  g.add(bottomIn)
+
+  // ---- 2. chapa de trás (vertical), com duas nervuras e o calcanhar
+  const back = chamferBox(width, Y_TOP - Y_BOT + 0.1, t, mat, 0.02)
+  back.position.set(0, (Y_TOP + Y_BOT) / 2, Z_BACK)
+  g.add(back)
+  for (const dx of [-0.4, 0, 0.4]) {
+    const rib = chamferBox(0.08, 0.8, 0.05, mat, 0.01)
+    rib.position.set(dx, (Y_TOP + Y_BOT) / 2, Z_BACK - 0.05)
+    g.add(rib)
   }
-  g.add(strip(0, mat)) // face de fora
-  g.add(strip(wall, steel)) // face de dentro (aço gasto, mais claro)
+  const heelPad = chamferBox(width - 0.1, 0.1, 0.14, steel, 0.02)
+  heelPad.position.set(0, Y_BOT - 0.02, Z_BACK - 0.06)
+  g.add(heelPad)
 
-  // ---- 2. bochechas: silhueta de caçamba (J) fechando a concha
-  const cheekPts: Array<[number, number]> = [
-    ...outer,
-    [-0.05, 0.56], // topo das costas (onde soldam as orelhas)
-    [0.34, 0.53],
-    [0.62, 0.42], // lábio / guarda de transbordo
-    [0.86, 0.2],
-    [1.02, -0.1],
-  ]
-  const cheek = new THREE.Shape()
-  cheek.moveTo(cheekPts[0][0], cheekPts[0][1])
-  for (let i = 1; i < cheekPts.length; i++) cheek.lineTo(cheekPts[i][0], cheekPts[i][1])
-  cheek.closePath()
-  const cheekGeo = new THREE.ExtrudeGeometry(cheek, {
-    depth: 0.06,
+  // ---- 3. laterais (chapa grossa, formato de caçamba: base, ombro e lábio)
+  const side = new THREE.Shape()
+  side.moveTo(Z_BACK, Y_BOT)
+  side.lineTo(Z_FRONT, Y_BOT)
+  side.lineTo(Z_FRONT + 0.06, Y_BOT + 0.22)
+  side.lineTo(Z_FRONT - 0.18, Y_TOP - 0.02)
+  side.lineTo(Z_BACK + 0.5, Y_TOP)
+  side.lineTo(Z_BACK, Y_TOP)
+  side.closePath()
+  const sideGeo = new THREE.ExtrudeGeometry(side, {
+    depth: t,
     bevelEnabled: false,
-    curveSegments: 2,
+    curveSegments: 1,
   })
-  cheekGeo.rotateY(-Math.PI / 2)
-  cheekGeo.computeVertexNormals()
+  sideGeo.rotateY(-Math.PI / 2)
+  sideGeo.computeVertexNormals()
   for (const sx of [-1, 1]) {
-    const m = new THREE.Mesh(cheekGeo, mat)
-    m.position.set(sx * hw - (sx > 0 ? 0 : 0.06), 0, 0)
+    const m = new THREE.Mesh(sideGeo, mat)
+    m.position.set(sx * hw - (sx > 0 ? 0 : t), 0, 0)
     m.castShadow = true
     g.add(m)
-  }
-
-  // ---- 3. chapa de corte (lip) com bisel + reforço por trás
-  const lip = taperedBox(width - 0.02, 0.1, width - 0.06, 0.05, 0.22, steel)
-  lip.rotation.x = -Math.PI / 2 + 0.28
-  lip.position.set(0, -0.5, 1.06)
-  g.add(lip)
-  const lipBack = plate(width - 0.12, 0.09, 0.12, steel)
-  lipBack.position.set(0, -0.42, 0.92)
-  lipBack.rotation.x = 0.3
-  g.add(lipBack)
-
-  // ---- 4. dentes: shank soldado + dente + pino
-  for (let i = 0; i < teeth; i++) {
-    const t = teeth === 1 ? 0.5 : i / (teeth - 1)
-    const x = (t - 0.5) * (width - 0.3)
-    const shank = taperedBox(0.17, 0.17, 0.13, 0.14, 0.2, steel)
-    shank.rotation.x = 0.12
-    shank.position.set(x, -0.45, 1.1)
-    g.add(shank)
-    const tooth = taperedBox(0.13, 0.15, 0.025, 0.03, 0.36, toothMat)
-    tooth.rotation.x = 0.16
-    tooth.position.set(x, -0.455, 1.28)
-    tooth.castShadow = true
-    g.add(tooth)
-    const pin = cylinder(0.02, 0.02, 0.2, steel, 6)
-    pin.rotation.z = Math.PI / 2
-    pin.position.set(x, -0.4, 1.2)
-    g.add(pin)
-  }
-
-  // ---- 5. cortadores de canto (nas duas bordas, inclinados para fora)
-  for (const sx of [-1, 1]) {
-    const cutter = taperedBox(0.09, 0.3, 0.03, 0.12, 0.42, steel)
-    cutter.position.set(sx * (hw - 0.05), -0.34, 0.98)
-    cutter.rotation.x = 0.42
-    cutter.rotation.z = sx * 0.1
+    // fita de desgaste na face externa
+    const wear = plate(0.02, 0.16, 0.7, steel)
+    wear.position.set(sx * (hw + 0.011), Y_BOT + 0.16, 0.55)
+    wear.rotation.x = 0.16
+    g.add(wear)
+    // cortador de canto na borda de ataque
+    const cutter = taperedBox(0.07, 0.26, 0.02, 0.1, 0.3, steel)
+    cutter.position.set(sx * (hw - 0.02), Y_BOT + 0.06, Z_FRONT - 0.06)
+    cutter.rotation.x = 0.5
     g.add(cutter)
   }
 
-  // ---- 6. fitas de desgaste no fundo (3 barras soldadas por fora)
-  for (const zz of [0.35, 0.68, 0.95]) {
-    const bar = chamferBox(width - 0.34, 0.05, 0.09, steel, 0.015)
-    const yy = -0.6 + (zz - 0.35) * 0.36
-    bar.position.set(0, yy, zz)
-    bar.rotation.x = -0.35
-    g.add(bar)
+  // ---- 4. lábio (borda de corte) com bisel
+  const lip = taperedBox(width + 0.02, 0.12, width + 0.02, 0.04, 0.26, steel)
+  lip.rotation.x = -0.42
+  lip.position.set(0, Y_BOT + 0.06, Z_FRONT - 0.04)
+  g.add(lip)
+  // reforço por baixo do lábio
+  const lipRib = chamferBox(width - 0.2, 0.07, 0.12, steel, 0.02)
+  lipRib.position.set(0, Y_BOT - 0.02, Z_FRONT - 0.2)
+  g.add(lipRib)
+
+  // ---- 5. dentes (shank + dente + pino), apontando para frente e para baixo
+  for (let i = 0; i < teeth; i++) {
+    const k = teeth === 1 ? 0.5 : i / (teeth - 1)
+    const x = (k - 0.5) * (width - 0.26)
+    const shank = taperedBox(0.16, 0.18, 0.13, 0.15, 0.22, steel)
+    shank.rotation.x = 0.3
+    shank.position.set(x, Y_BOT + 0.02, Z_FRONT + 0.02)
+    g.add(shank)
+    const tooth = taperedBox(0.13, 0.16, 0.02, 0.03, 0.34, toothMat)
+    tooth.rotation.x = 0.34
+    tooth.position.set(x, Y_BOT - 0.03, Z_FRONT + 0.2)
+    tooth.castShadow = true
+    g.add(tooth)
+    const pin = cylinder(0.018, 0.018, 0.19, steel, 6)
+    pin.rotation.z = Math.PI / 2
+    pin.position.set(x, Y_BOT + 0.06, Z_FRONT + 0.12)
+    g.add(pin)
   }
 
-  // ---- 7. guarda de transbordo (chapa do lábio superior, entre as orelhas)
-  const spill = plate(width - 0.12, 0.05, 0.42, mat)
-  spill.position.set(0, 0.52, 0.28)
-  spill.rotation.x = -0.22
+  // ---- 6. guarda de transbordo (chapa do lábio superior, entre as laterais)
+  const spill = plate(width - 0.14, 0.05, 0.5, mat)
+  spill.position.set(0, Y_TOP - 0.02, 0.42)
+  spill.rotation.x = -0.3
   g.add(spill)
+  const spillRib = chamferBox(width - 0.2, 0.06, 0.07, steel, 0.01)
+  spillRib.position.set(0, Y_TOP + 0.01, 0.18)
+  g.add(spillRib)
 
-  // ---- 8. barra de torção no topo traseiro + orelhas do pino da caçamba
-  const beam = chamferBox(width - 0.06, 0.14, 0.24, steel, 0.03)
-  beam.position.set(0, 0.52, -0.12)
-  g.add(beam)
-  for (const dx of [-0.3, 0.3]) {
-    const lug = plate(0.12, 0.34, 0.28, steel)
-    lug.position.set(dx, 0.66, -0.1)
+  // ---- 7. orelhas do pino da caçamba (nas laterais) + orelha do tirante
+  for (const dx of [-1, 1]) {
+    const lug = plate(0.1, 0.3, 0.3, steel)
+    lug.position.set(dx * (hw - 0.09), Y_TOP + 0.1, Z_BACK + 0.05)
     g.add(lug)
-    const boss = cylinder(0.075, 0.075, 0.14, steel, 10)
+    const boss = cylinder(0.07, 0.07, 0.14, steel, 10)
     boss.rotation.z = Math.PI / 2
-    boss.position.set(dx, 0.72, -0.1)
+    boss.position.set(dx * (hw - 0.09), Y_TOP + 0.14, Z_BACK + 0.05)
     g.add(boss)
   }
-  // orelha do tirante (H-link)
-  const linkLug = chamferBox(0.2, 0.2, 0.22, steel, 0.02)
-  linkLug.position.set(0, 0.82, -0.06)
+  const linkLug = chamferBox(0.22, 0.18, 0.2, steel, 0.02)
+  linkLug.position.set(0, Y_TOP + 0.22, Z_BACK + 0.14)
   g.add(linkLug)
-  const linkPin = cylinder(0.055, 0.055, 0.26, steel, 8)
+  const linkPin = cylinder(0.05, 0.05, 0.28, steel, 8)
   linkPin.rotation.z = Math.PI / 2
-  linkPin.position.set(0, 0.86, -0.06)
+  linkPin.position.set(0, Y_TOP + 0.26, Z_BACK + 0.14)
   g.add(linkPin)
-
-  // ---- 9. calcanhar: pastilhas de desgaste nas costas
-  for (const dx of [-0.3, 0, 0.3]) {
-    const heel = plate(0.22, 0.1, 0.16, steel)
-    heel.position.set(dx, -0.34, -0.3)
-    heel.rotation.x = 0.5
-    g.add(heel)
-  }
 
   return g
 }
