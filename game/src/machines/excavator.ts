@@ -104,8 +104,8 @@ export class Excavator {
   /** terra granular (ligada pelo main) */
   grains: GranularLoad | null = null
   readonly pocket = {
-    c: new THREE.Vector3(0, 0.04, 0.46),
-    r: new THREE.Vector3(0.64, 0.34, 0.4),
+    c: new THREE.Vector3(0, -0.46, 0.6),
+    r: new THREE.Vector3(0.58, 0.36, 0.52),
   }
   private pushVec = new THREE.Vector3()
   private burstAcc = 0
