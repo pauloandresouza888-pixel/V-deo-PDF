@@ -259,6 +259,9 @@ export class Excavator {
         bracket.position.set(x, 0.85, zz)
         this.root.add(bracket)
       }
+      const mudTrack = chamferBox(0.4, 0.07, 1.5, M.dirt, 0.03)
+      mudTrack.position.set(x + side * 0.04, 0.66, -0.15)
+      this.root.add(mudTrack)
       const cleaner = plate(0.34, 0.1, 0.4, U)
       cleaner.position.set(x, 0.3, 1.94)
       this.root.add(cleaner)
@@ -297,30 +300,37 @@ export class Excavator {
     this.house.add(deckTop)
 
     // contrapeso: corpo + saia inferior + nervuras
-    const cw = chamferBox(2.6, 1.14, 0.92, M.paint, 0.28)
-    cw.position.set(0, 0.44, -1.78)
+    // contrapeso de 20 t: topo bem abaixo do teto da cabine (é o erro mais
+    // comum nos modelos) e traseira em meia-cana, como nas máquinas reais
+    const cw = chamferBox(2.6, 0.9, 0.86, M.paint, 0.24)
+    cw.position.set(0, 0.3, -1.76)
     this.house.add(cw)
-    const cwSkirt = chamferBox(2.38, 0.32, 0.6, M.paintDark, 0.14)
-    cwSkirt.position.set(0, 0.02, -1.72)
+    const cwRound = cylinder(0.45, 0.45, 2.56, M.paint, 20)
+    cwRound.rotation.z = Math.PI / 2
+    cwRound.position.set(0, 0.3, -1.96)
+    this.house.add(cwRound)
+    const cwSkirt = chamferBox(2.42, 0.3, 0.62, M.paintDark, 0.12)
+    cwSkirt.position.set(0, -0.06, -1.74)
     this.house.add(cwSkirt)
-    for (const y of [0.16, 0.46, 0.76]) {
-      const rib = plate(2.58, 0.06, 0.06, M.paintDark)
-      rib.position.set(0, y, -2.2)
+    // nervuras de reforço só na parte reta, não na curva
+    for (const y of [0.02, 0.26, 0.5]) {
+      const rib = plate(2.5, 0.05, 0.05, M.paintDark)
+      rib.position.set(0, y, -2.16)
       this.house.add(rib)
     }
-    const cwPlate = plate(0.58, 0.3, 0.03, M.accent)
-    cwPlate.position.set(0, 0.52, -2.22)
+    const cwPlate = plate(0.56, 0.26, 0.03, M.accent)
+    cwPlate.position.set(0, 0.34, -2.18)
     this.house.add(cwPlate)
     // faixa de perigo (amarelo/preto) na base do contrapeso
     for (let k = 0; k < 7; k++) {
       const stripe = plate(0.34, 0.16, 0.04, k % 2 ? M.accent : M.paint)
-      stripe.position.set(-1.05 + k * 0.35, 0.98, -2.24)
+      stripe.position.set(-1.05 + k * 0.35, 0.64, -2.18)
       stripe.rotation.z = 0.5
       this.house.add(stripe)
     }
     const tow = cylinder(0.08, 0.08, 0.3, M.steel, 8)
     tow.rotation.x = Math.PI / 2
-    tow.position.set(0, 0.14, -2.2)
+    tow.position.set(0, 0.0, -2.3)
     this.house.add(tow)
 
     // capô do motor
@@ -409,6 +419,19 @@ export class Excavator {
     fuelCap.position.set(-1.02, 0.9, -0.72)
     this.house.add(fuelCap)
 
+    // sujeira de obra: barro acumulado no rodapé da casa e no contrapeso
+    for (const sx of [-1, 1]) {
+      const mud = plate(0.03, 0.16, 2.4, M.dirt)
+      mud.position.set(sx * 1.285, 0.12, -0.55)
+      this.house.add(mud)
+      const mud2 = plate(0.03, 0.1, 0.9, M.dirt)
+      mud2.position.set(sx * 1.29, 0.26, 0.5)
+      this.house.add(mud2)
+    }
+    const mudRear = plate(2.2, 0.2, 0.04, M.dirt)
+    mudRear.position.set(0, 0.02, -2.19)
+    this.house.add(mudRear)
+
     // painel de acesso (direita) com fecho e dobradiças
     const panel = plate(0.03, 0.9, 1.1, M.paint)
     panel.position.set(1.27, 0.56, 0.15)
@@ -451,6 +474,62 @@ export class Excavator {
       const eye = chamferBox(0.14, 0.16, 0.1, M.dark, 0.02)
       eye.position.set(0.15 + dx, 0.2, 1.44)
       this.house.add(eye)
+    }
+
+    // corrimão da plataforma: montantes + travessão em volta do capô
+    {
+      const railY = 0.44 + 0.62
+      const posts: Array<[number, number]> = [
+        [1.2, -1.9],
+        [1.2, -0.95],
+        [1.2, 0.05],
+        [-1.18, -1.05],
+      ]
+      for (const [px, pz] of posts) {
+        const post = cylinder(0.032, 0.032, 0.66, M.dark, 8)
+        post.position.set(px, 0.44 + 0.33, pz)
+        this.house.add(post)
+        const foot = cylinder(0.05, 0.05, 0.03, M.dark, 8)
+        foot.position.set(px, 0.45, pz)
+        this.house.add(foot)
+      }
+      // travessão direito (do contrapeso até a frente)
+      this.house.add(
+        tube(
+          [
+            [1.2, railY, -1.9],
+            [1.2, railY, -0.95],
+            [1.2, railY, 0.05],
+          ],
+          0.032,
+          M.dark,
+        ),
+      )
+      // travessão traseiro
+      this.house.add(
+        tube(
+          [
+            [1.2, railY, -1.9],
+            [0.4, railY, -1.98],
+            [-0.5, railY, -1.98],
+            [-1.18, railY, -1.05],
+          ],
+          0.032,
+          M.dark,
+        ),
+      )
+      // escadinha de 2 degraus na traseira (acesso à plataforma)
+      for (let k = 0; k < 2; k++) {
+        const step = plate(0.34, 0.035, 0.13, M.walk)
+        step.position.set(0.62, 0.16 + k * 0.28, -2.06)
+        this.house.add(step)
+      }
+      const ladderSide = plate(0.035, 0.62, 0.035, M.dark)
+      ladderSide.position.set(0.44, 0.36, -2.1)
+      this.house.add(ladderSide)
+      const ladderSide2 = ladderSide.clone()
+      ladderSide2.position.x = 0.8
+      this.house.add(ladderSide2)
     }
 
     // passarela + degraus no canto frontal direito
@@ -496,9 +575,12 @@ export class Excavator {
     const cabSkirt = chamferBox(1.14, 0.16, 1.7, M.paintDark, 0.03)
     cabSkirt.position.set(cabX, 0.68, cabZ)
     this.house.add(cabSkirt)
-    const cabRoofPlate = plate(1.04, 0.05, 1.58, M.cream)
-    cabRoofPlate.position.set(cabX, 0.72 + 1.4 + 0.09, cabZ)
+    const cabRoofPlate = plate(1.1, 0.06, 1.66, M.paint)
+    cabRoofPlate.position.set(cabX, 0.72 + 1.4 + 0.1, cabZ)
     this.house.add(cabRoofPlate)
+    const cabGutter = plate(1.14, 0.035, 1.7, M.accent)
+    cabGutter.position.set(cabX, 0.72 + 1.4 + 0.065, cabZ)
+    this.house.add(cabGutter)
     this.seatObj.position.set(cabX, 0.72 + 0.95, cabZ)
     this.house.add(this.seatObj)
 
@@ -549,34 +631,35 @@ export class Excavator {
     this.boomPivot.add(footTube)
 
     this.boomPivot.add(
+      // lança: caixa funda no pé, afinando até a ponta, com o dorso em arco
       extrudedProfile(
         [
-          [0.0, -0.4],
-          [0.75, -0.6],
-          [1.9, -0.72],
-          [3.1, -0.66],
-          [4.3, -0.46],
+          [0.0, -0.5],
+          [0.8, -0.63],
+          [1.9, -0.67],
+          [3.0, -0.58],
+          [4.2, -0.42],
           [BOOM_LEN, -0.2],
-          [BOOM_LEN, 0.16],
-          [4.85, 0.34],
-          [3.8, 0.5],
-          [2.5, 0.56],
-          [1.15, 0.5],
-          [0.34, 0.4],
-          [0.0, 0.32],
+          [BOOM_LEN, 0.2],
+          [5.0, 0.33],
+          [3.9, 0.46],
+          [2.6, 0.53],
+          [1.2, 0.53],
+          [0.36, 0.45],
+          [0.0, 0.37],
         ],
-        0.8,
+        0.66,
         M.paint,
       ),
     )
     // chapa de reforço rente ao perfil (leitura de lança de máquina real)
     for (const sx of [-1, 1]) {
-      const gusset = taperedBox(0.03, 0.9, 0.03, 0.3, 1.45, M.paintDark)
-      gusset.position.set(sx * 0.345, -0.16, 0.7)
+      const gusset = taperedBox(0.03, 0.86, 0.03, 0.28, 1.5, M.paintDark)
+      gusset.position.set(sx * 0.285, -0.14, 0.75)
       this.boomPivot.add(gusset)
     }
     // adesivo + faixa de segurança
-    const decal = plate(0.82, 0.22, 0.3, M.accent)
+    const decal = plate(0.68, 0.2, 0.28, M.accent)
     decal.position.set(0, 0.5, 1.55)
     this.boomPivot.add(decal)
     const roundel = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.04, 12), M.cream)
@@ -587,6 +670,19 @@ export class Excavator {
     chevron.position.set(0, 0.1, 3.9)
     chevron.rotation.x = -0.18
     this.boomPivot.add(chevron)
+
+    // grampos das mangueiras ao longo da lança (o que dá a leitura de "máquina")
+    for (const zz of [1.05, 2.05, 3.15, 4.25, 5.2]) {
+      const t = zz / BOOM_LEN
+      const top = 0.5 - t * 0.28
+      const clamp = chamferBox(0.42, 0.06, 0.09, M.steel, 0.015)
+      clamp.position.set(0.3, top + 0.02, zz)
+      this.boomPivot.add(clamp)
+      const bolt = cylinder(0.018, 0.018, 0.1, M.steelLight, 6)
+      bolt.rotation.z = Math.PI / 2
+      bolt.position.set(0.3, top + 0.06, zz)
+      this.boomPivot.add(bolt)
+    }
 
     // mangueiras hidráulicas: 3 linhas ao longo da lança
     for (let i = 0; i < 3; i++) {
