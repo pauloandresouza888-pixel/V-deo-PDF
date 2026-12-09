@@ -103,9 +103,14 @@ export class Excavator {
 
   /** terra granular (ligada pelo main) */
   grains: GranularLoad | null = null
+  /**
+   * Volume útil da caçamba, no frame do pino. Calibrado por raycast contra a
+   * geometria real: o piso interno fica em y ≈ −0,93 e o teto em y ≈ +0,09,
+   * então o leito de terra tem que encostar embaixo (senão parece flutuar).
+   */
   readonly pocket = {
-    c: new THREE.Vector3(0, -0.46, 0.6),
-    r: new THREE.Vector3(0.58, 0.36, 0.52),
+    c: new THREE.Vector3(0, -0.6, 0.6),
+    r: new THREE.Vector3(0.58, 0.3, 0.52),
   }
   private pushVec = new THREE.Vector3()
   private burstAcc = 0
@@ -200,34 +205,61 @@ export class Excavator {
 
   /** pose inicial: braço recolhido com a caçamba encostada no chão */
   private calibratePose() {
-    this.bucket = 0.55
-    this.bucketPivot.rotation.x = -this.bucket
-
-    const probe = (boom: number, stick: number) => {
+    /**
+     * Pose de repouso: caçamba encostada no chão com a BOCA PARA CIMA.
+     * A orientação da caçamba depende de stick + bucket juntos, então a busca
+     * é em duas etapas: varre (lança, braço) e depois refina o ângulo da
+     * caçamba nos melhores candidatos. Sem isso a pá fica "de cabeça para
+     * baixo" — que era a reclamação.
+     */
+    const probe = (boom: number, stick: number, bucket: number) => {
       this.boom = boom
       this.stick = stick
+      this.bucket = bucket
       this.boomPivot.rotation.x = -boom
       this.stickPivot.rotation.x = -stick
+      this.bucketPivot.rotation.x = -bucket
       this.root.updateMatrixWorld(true)
       const p = this.tipObj.getWorldPosition(this.tmpV.clone())
+      const up = this.v1.set(0, 1, 0).applyMatrix4(this.bucketPivot.matrixWorld)
+      const o = this.v2.set(0, 0, 0).applyMatrix4(this.bucketPivot.matrixWorld)
+      up.sub(o).normalize()
       return {
         above: p.y - this.terrain.heightAt(p.x, p.z),
         dist: Math.hypot(p.x - this.x, p.z - this.z),
+        upright: 1 - up.y, // 0 = boca exatamente para cima
+        upY: up.y,
       }
     }
 
-    let best = { boom: 0.5, stick: -1.2, cost: Infinity }
-    for (let b = -0.45; b <= 1.0; b += 0.05) {
-      for (let st = -2.5; st <= -0.55; st += 0.05) {
-        const r = probe(b, st)
-        if (!Number.isFinite(r.above) || r.dist < 2.5) continue
-        const cost = Math.abs(r.above - 0.1) * 6 + Math.abs(r.dist - 4.6) * 0.8
-        if (cost < best.cost) best = { boom: b, stick: st, cost }
+    const cost = (r: { above: number; dist: number; upright: number }) =>
+      Math.abs(r.above - 0.08) * 5 + Math.abs(r.dist - 4.5) * 0.75 + r.upright * 3.4
+
+    // 1) varredura grossa de lança × braço com caçamba meia-aberta
+    const cands: Array<{ boom: number; stick: number; c: number }> = []
+    for (let b = -0.4; b <= 1.0; b += 0.07) {
+      for (let st = -2.4; st <= -0.6; st += 0.07) {
+        const r = probe(b, st, 0.5)
+        if (!Number.isFinite(r.above) || r.dist < 3) continue
+        cands.push({ boom: b, stick: st, c: cost(r) })
+      }
+    }
+    cands.sort((a, b) => a.c - b.c)
+
+    // 2) refina o ângulo da caçamba nos 8 melhores
+    let best = { boom: 0.5, stick: -1.3, bucket: 0.5, c: Infinity }
+    for (const cand of cands.slice(0, 8)) {
+      for (let bk = -0.5; bk <= 1.35; bk += 0.09) {
+        const r = probe(cand.boom, cand.stick, bk)
+        // exige boca para cima de verdade
+        const c = cost(r) + (r.upY < 0.45 ? (0.45 - r.upY) * 8 : 0)
+        if (c < best.c) best = { boom: cand.boom, stick: cand.stick, bucket: bk, c }
       }
     }
 
     this.boom = best.boom
     this.stick = best.stick
+    this.bucket = best.bucket
     this.boomPivot.rotation.x = -this.boom
     this.stickPivot.rotation.x = -this.stick
     this.bucketPivot.rotation.x = -this.bucket
@@ -1399,13 +1431,11 @@ export class Excavator {
       for (const side of [-1, 1]) {
         // seção dianteira e traseira de cada esteira (a sapata pega em cheio)
         for (const along of [-1.35, 0, 1.35]) {
-          this.terrain.rut(
-            this.x + rightX * side * TRACK_HALF_W + Math.sin(this.yaw) * along,
-            this.z + rightZ * side * TRACK_HALF_W + Math.cos(this.yaw) * along,
-            0.58,
-            depth,
-            1,
-          )
+          const rx = this.x + rightX * side * TRACK_HALF_W + Math.sin(this.yaw) * along
+          const rz = this.z + rightZ * side * TRACK_HALF_W + Math.cos(this.yaw) * along
+          this.terrain.rut(rx, rz, 0.58, depth, 1)
+          // a esteira passou por cima: a terra solta compacta aqui
+          this.grains?.compactAt(rx, rz, 0.85)
         }
       }
     }

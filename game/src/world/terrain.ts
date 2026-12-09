@@ -585,7 +585,23 @@ export class Terrain {
         }
       }
     }
-    if (applied > 0) this.markDirty(j0, j1)
+    // compactação: onde a esteira passa, a terra solta alisa (vira chão firme)
+    if (applied > 0) {
+      for (let j = Math.max(1, j0); j <= Math.min(this.segments - 1, j1); j++) {
+        for (let i = Math.max(1, i0); i <= Math.min(this.segments - 1, i1); i++) {
+          const cx = (i / this.segments - 0.5) * this.size
+          const cz = (j / this.segments - 0.5) * this.size
+          const d2 = (cx - wx) * (cx - wx) + (cz - wz) * (cz - wz)
+          if (d2 > r2) continue
+          const t = 1 - Math.sqrt(d2) / radius
+          const k = j * n + i
+          const avg =
+            (this.heights[k - 1] + this.heights[k + 1] + this.heights[k - n] + this.heights[k + n]) * 0.25
+          this.heights[k] += (avg - this.heights[k]) * 0.3 * t
+        }
+      }
+      this.markDirty(j0, j1)
+    }
     return applied
   }
 
