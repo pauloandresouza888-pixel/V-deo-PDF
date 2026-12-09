@@ -11,6 +11,7 @@ import {
   workLight,
   TrackBelt,
   bucketShell,
+  addOutlines,
   chamferBox,
   cylinder,
   operatorCab,
@@ -78,6 +79,12 @@ const UP = new THREE.Vector3(0, 1, 0)
 
 export class Excavator {
   root = new THREE.Group()
+  /** linhas de contorno (podem ser desligadas no HUD) */
+  outlines: THREE.LineSegments[] = []
+  setOutlines(on: boolean) {
+    for (const l of this.outlines) l.visible = on
+  }
+
 
   private house = new THREE.Group()
   private boomPivot = new THREE.Group()
@@ -154,6 +161,8 @@ export class Excavator {
     this.x = spawn.x
     this.z = spawn.z
     this.buildModel()
+    // contorno de tinta nas peças grandes (estilo desenho técnico)
+    this.outlines = addOutlines(this.root, 0.5)
     this.root.rotation.order = 'YXZ'
     this.placeOnGround(true)
     this.calibratePose()

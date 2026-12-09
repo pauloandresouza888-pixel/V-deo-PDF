@@ -622,6 +622,56 @@ export function wheelAssembly(
   }
 }
 
+/**
+ * Contorno de tinta nas peças grandes (estilo desenho técnico da referência).
+ * Só entra em malhas com raio acima de `minRadius` e nunca em InstancedMesh —
+ * senão vira uma nuvem de linhas e mata o desempenho no celular.
+ */
+export function addOutlines(
+  root: THREE.Object3D,
+  minRadius = 0.45,
+  color = 0x16160f,
+  opacity = 0.5,
+  maxCount = 40,
+): THREE.LineSegments[] {
+  const mat = new THREE.LineBasicMaterial({
+    color,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+  })
+  // primeiro escolhe as peças maiores: no celular não dá para contornar tudo
+  type Cand = { mesh: THREE.Mesh; radius: number }
+  const cands: Cand[] = []
+  const box = new THREE.Box3()
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!(mesh as any).isMesh) return
+    if ((mesh as any).isInstancedMesh) return
+    if (mesh.userData.noOutline) return
+    const geo = mesh.geometry as THREE.BufferGeometry
+    if (!geo?.attributes?.position) return
+    geo.computeBoundingBox()
+    if (!geo.boundingBox) return
+    box.copy(geo.boundingBox)
+    const r = box.getSize(new THREE.Vector3()).length() * 0.5
+    if (r < minRadius) return
+    cands.push({ mesh, radius: r })
+  })
+  cands.sort((a, b) => b.radius - a.radius)
+
+  const made: THREE.LineSegments[] = []
+  for (const c of cands.slice(0, maxCount)) {
+    const edges = new THREE.EdgesGeometry(c.mesh.geometry as THREE.BufferGeometry, 32)
+    const line = new THREE.LineSegments(edges, mat)
+    line.renderOrder = 2
+    line.raycast = () => {}
+    c.mesh.add(line)
+    made.push(line)
+  }
+  return made
+}
+
 /** para-lama em arco (chapa curvada sobre o pneu) */
 export function fenderArch(
   radius: number,

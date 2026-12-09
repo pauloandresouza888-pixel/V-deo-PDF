@@ -518,6 +518,20 @@ document.addEventListener('visibilitychange', () => {
   paintSound()
 })
 
+const linesBtn = document.getElementById('btn-lines') as HTMLButtonElement
+let linesOn = true
+const applyLines = () => {
+  excavator.setOutlines(linesOn && machine === excavator)
+  loader.setOutlines(linesOn && machine === loader)
+  linesBtn.textContent = linesOn ? 'Linhas' : 'Sem linhas'
+  linesBtn.classList.toggle('muted', !linesOn)
+}
+linesBtn.addEventListener('click', () => {
+  linesOn = !linesOn
+  applyLines()
+})
+applyLines()
+
 const viewBtn = document.getElementById('btn-view') as HTMLButtonElement
 viewBtn.textContent = 'Vista · médio'
 input.onCycleView = () => {
@@ -948,6 +962,7 @@ function tick() {
     mCond.style.width = `${Math.round(machine.condition * 100)}%`
     mTilt.textContent = `${(machine.root.rotation.x * -57.3).toFixed(0)}°`
     paintSound()
+    applyLines()
 
     if (toastTimer > 0) toastTimer -= dt
 
