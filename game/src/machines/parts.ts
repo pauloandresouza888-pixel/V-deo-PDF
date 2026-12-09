@@ -171,30 +171,30 @@ export function bucketShell(
   teeth = 5,
   toothMat: THREE.Material = steel,
 ): THREE.Group {
-  // Caçamba FIEL À FOTO: concha curva com frente reta em pé, fundo em arco,
-  // traseira curta, boca aberta em cima. Pino da caçamba na ORIGEM (0,0,0),
-  // corpo pendurado abaixo e à frente — é assim que a máquina real articula.
+  // CAÇAMBA DE ESCAVADEIRA (backhoe): pino na ORIGEM. A concha desce pela
+  // parede traseira, faz o fundo em arco e termina no fio de corte lá na
+  // frente, em baixo. A BOCA é o vão entre o fio de corte e o topo da parede
+  // traseira — ela olha para CIMA e para TRÁS, para o motorista, que é como a
+  // caçamba de verdade fica. Nada de parede alta na frente da boca.
   const g = new THREE.Group()
   const hw = width / 2
   const wall = 0.06
 
-  // perfil lateral: topo traseiro -> traseira -> fundo -> fio de corte -> frente -> lábio
+  // perfil lateral (z para frente, y para cima)
   const P: Array<[number, number]> = [
-    [-0.06, 0.08],
-    [-0.16, -0.02],
-    [-0.18, -0.3],
-    [-0.09, -0.58],
-    [0.08, -0.78],
-    [0.34, -0.9],
-    [0.66, -0.94],
-    [0.98, -0.92], // fio de corte
-    [1.14, -0.7], // frente (reta, ~76°)
-    [1.28, -0.42],
-    [1.4, -0.16], // lábio / quina frontal
+    [-0.10, 0.12], // topo da parede traseira, logo abaixo do pino
+    [-0.26, -0.04],
+    [-0.33, -0.34],
+    [-0.26, -0.64],
+    [-0.04, -0.88],
+    [0.28, -1.02],
+    [0.62, -1.08],
+    [0.92, -1.04], // fio de corte
+    [1.06, -0.94], // lábio curto, virado para cima
   ]
 
   // ---- concha: tira de quads (fora pintado / dentro em aço)
-  const shell = (offset: number, material: THREE.Material) => {
+  const shell = (offset: number, material: THREE.Material, side = THREE.DoubleSide) => {
     const verts: number[] = []
     for (let i = 0; i < P.length - 1; i++) {
       const [z0, y0] = P[i]
@@ -217,7 +217,7 @@ export function bucketShell(
       new THREE.MeshLambertMaterial({
         color: (material as THREE.MeshLambertMaterial).color,
         flatShading: true,
-        side: THREE.DoubleSide,
+        side,
       }),
     )
     m.castShadow = true
@@ -231,7 +231,7 @@ export function bucketShell(
   })
   g.add(shell(wall, innerMat))
 
-  // ---- laterais: chapa com a silhueta + friso de borda (dá leitura de chapa dobrada)
+  // ---- laterais: chapa com a silhueta (é o que dá a forma da boca)
   const shape = new THREE.Shape()
   shape.moveTo(P[0][0], P[0][1])
   for (let i = 1; i < P.length; i++) shape.lineTo(P[i][0], P[i][1])
@@ -245,14 +245,15 @@ export function bucketShell(
     curveSegments: 2,
   })
   sideGeo.rotateY(-Math.PI / 2)
+
   for (const sx of [-1, 1]) {
     const m = new THREE.Mesh(sideGeo, mat)
     m.position.set(sx * hw - (sx > 0 ? 0 : 0.06), 0, 0)
     m.castShadow = true
     g.add(m)
-    // friso de borda da chapa lateral (leitura de chapa dobrada, como na foto)
+    // friso de borda da chapa lateral
     {
-      const band: number[] = []
+      const verts: number[] = []
       const bw = 0.035
       for (let i = 0; i < P.length - 1; i++) {
         const [z0, y0] = P[i]
@@ -262,19 +263,9 @@ export function bucketShell(
         const len = Math.hypot(dz, dy) || 1
         const nz = (dy / len) * bw
         const ny = (-dz / len) * bw
-        band.push(z0, y0, z1, y1)
-        band.push(0, 0, 0, 0) // placeholder removido abaixo
-        band.length -= 4
-        // quadra: (z0,y0) -> (z1,y1) -> (z1+n,y1+n) -> (z0+n,y0+n)
-        band.push(z0, y0, z1, y1, z1 + nz, y1 + ny, z0 + nz, y0 + ny)
-      }
-      // monta triângulos a partir das quadras
-      const verts: number[] = []
-      for (let i = 0; i < band.length; i += 8) {
-        const [az, ay, bz, by, cz, cy, dz2, dy2] = band.slice(i, i + 8)
         const x = sx * (hw + 0.004)
-        verts.push(x, ay, az, x, by, bz, x, cy, cz)
-        verts.push(x, ay, az, x, cy, cz, x, dy2, dz2)
+        verts.push(x, y0, z0, x, y1, z1, x, y1 + ny, z1 + nz)
+        verts.push(x, y0, z0, x, y1 + ny, z1 + nz, x, y0 + ny, z0 + nz)
       }
       const bgeo = new THREE.BufferGeometry()
       bgeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
@@ -286,30 +277,45 @@ export function bucketShell(
       g.add(bm)
     }
     // cortador de canto (chapa parafusada na quina de ataque)
-    const cutter = taperedBox(0.035, 0.4, 0.02, 0.12, 0.22, steel)
-    cutter.position.set(sx * (hw - 0.055), -0.84, 0.85)
-    cutter.rotation.x = 0.95
+    const cutter = taperedBox(0.035, 0.4, 0.02, 0.12, 0.24, steel)
+    cutter.position.set(sx * (hw - 0.05), -0.94, 0.86)
+    cutter.rotation.x = 1.15
     g.add(cutter)
   }
 
-  // ---- chapa de fundo com nervuras (traseira)
-  for (const dx of [-0.3, 0, 0.3]) {
-    const rib = plate(0.075, 0.5, 0.05, steel)
-    rib.position.set(dx * width, -0.32, -0.235)
-    rib.rotation.x = -0.12
+  // ---- reforço da boca: barra dobrada no topo da parede traseira
+  {
+    const bar = taperedBox(width - 0.02, 0.14, width - 0.02, 0.1, 0.3, mat)
+    bar.rotation.x = Math.PI / 2 + 0.42
+    bar.position.set(0, P[0][1] - 0.03, P[0][0] + 0.02)
+    g.add(bar)
+  }
+
+  // ---- chapa de fundo com nervuras (dorso, do lado de fora)
+  for (const dx of [-0.31, 0, 0.31]) {
+    const rib = plate(0.075, 0.55, 0.05, steel)
+    rib.position.set(dx * width, -0.5, -0.315)
+    rib.rotation.x = -0.3
     g.add(rib)
+  }
+  // faixas de desgaste por dentro do fundo (chapa soldada, como na foto)
+  for (const dx of [-0.34, 0, 0.34]) {
+    const wear = plate(0.16, 0.03, 0.7, steel)
+    wear.position.set(dx * width, -0.995, 0.36)
+    wear.rotation.x = 0.12
+    g.add(wear)
   }
 
   // ---- lábio de corte parafusado
-  const lip = taperedBox(width - 0.03, 0.09, width - 0.05, 0.05, 0.2, steel)
-  lip.rotation.x = -0.35
-  lip.position.set(0, -0.91, 0.99)
+  const lip = taperedBox(width - 0.03, 0.1, width - 0.05, 0.06, 0.22, steel)
+  lip.rotation.x = -0.4
+  lip.position.set(0, -1.03, 0.92)
   g.add(lip)
   for (let i = 0; i < 6; i++) {
     const bx = (i / 5 - 0.5) * (width - 0.34)
     const bolt = cylinder(0.022, 0.022, 0.05, steel, 6)
-    bolt.rotation.x = Math.PI / 2 - 0.3
-    bolt.position.set(bx, -0.88, 1.06)
+    bolt.rotation.x = Math.PI / 2 - 0.36
+    bolt.position.set(bx, -0.99, 1.0)
     g.add(bolt)
   }
 
@@ -317,18 +323,18 @@ export function bucketShell(
   for (let i = 0; i < teeth; i++) {
     const k = teeth === 1 ? 0.5 : i / (teeth - 1)
     const x = (k - 0.5) * (width - 0.26)
-    const adapter = taperedBox(0.16, 0.19, 0.13, 0.15, 0.2, steel)
-    adapter.rotation.x = 0.36
-    adapter.position.set(x, -0.93, 1.08)
+    const adapter = taperedBox(0.16, 0.19, 0.13, 0.15, 0.22, steel)
+    adapter.rotation.x = 0.4
+    adapter.position.set(x, -1.03, 1.02)
     g.add(adapter)
-    const tooth = taperedBox(0.13, 0.17, 0.02, 0.04, 0.38, toothMat)
-    tooth.rotation.x = 0.36
-    tooth.position.set(x, -0.99, 1.24)
+    const tooth = taperedBox(0.13, 0.17, 0.02, 0.04, 0.4, toothMat)
+    tooth.rotation.x = 0.4
+    tooth.position.set(x, -1.06, 1.2)
     tooth.castShadow = true
     g.add(tooth)
     const pin = cylinder(0.017, 0.017, 0.19, steel, 6)
     pin.rotation.z = Math.PI / 2
-    pin.position.set(x, -0.87, 1.16)
+    pin.position.set(x, -0.99, 1.1)
     g.add(pin)
   }
 

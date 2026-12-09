@@ -20,6 +20,7 @@ import type { Terrain } from '../world/terrain'
 const GRAV = 13
 const DENSITY = 1600 // kg/m³ — massa por volume de cada torrão
 const _m = new THREE.Matrix4()
+const _m2 = new THREE.Matrix4()
 const _p = new THREE.Vector3()
 const _q = new THREE.Quaternion()
 const _sc = new THREE.Vector3()
@@ -56,6 +57,10 @@ type Clod = {
 export interface Pocket {
   c: THREE.Vector3
   r: THREE.Vector3
+  /** normal da boca apontando para FORA da caçamba (frame do pino) */
+  n?: THREE.Vector3
+  /** um ponto no plano da boca (frame do pino) */
+  o?: THREE.Vector3
 }
 
 export class GranularLoad {
@@ -65,9 +70,12 @@ export class GranularLoad {
   private slots: THREE.Vector3[] = []
   private slotUsed: boolean[] = []
   private held = 0
+  /** volume que saiu da caçamba pela boca (a máquina desconta) */
+  escaped = 0
   private bucket: THREE.Object3D | null = null
   private pocket: Pocket = { c: new THREE.Vector3(), r: new THREE.Vector3(1, 1, 1) }
   private perBucket = 96
+  private mobile = false
   /** raio de cada torrão: o que cabe de verdade no volume da caçamba */
   private clodR = 0.07
   private cap = 200
@@ -89,6 +97,7 @@ export class GranularLoad {
   ) {
     this.cap = opts.cap ?? (opts.mobile ? 760 : 1500)
     this.perBucket = opts.perBucket ?? (opts.mobile ? 120 : 190)
+    this.mobile = !!opts.mobile
 
     // torrão: icosaedro achatado e irregular (pedra de terra, não bola)
     const geo = lumpy(new THREE.IcosahedronGeometry(1, 1), 0.5)
@@ -144,44 +153,28 @@ export class GranularLoad {
     this.buildSlots()
   }
 
+  /**
+   * Tamanho do grão e quantos cabem na caçamba, a partir do volume do leito.
+   * Terra fina: ~2000 grãos por m³ (raio ≈ 4 cm), que é o que dá a leitura de
+   * terra solta em vez de pedra.
+   */
   private buildSlots() {
     this.slots.length = 0
     this.slotUsed.length = 0
-    const { c, r } = this.pocket
-    // volume do leito de terra: 62% do elipsoide útil, ~2,2 dm³ por torrão
+    const { r } = this.pocket
     const ell = (4 / 3) * Math.PI * Math.abs(r.x * r.y * r.z)
-    // ~620 torrões por m³ (esferas a 64% de empacotamento, r ≈ 7 cm)
-    this.perBucket = THREE.MathUtils.clamp(Math.round(ell * 640), 80, 620)
-    this.clodR = Math.cbrt((3 * 0.64 * ell) / (4 * Math.PI * this.perBucket))
-    const layers = Math.max(5, Math.round(Math.sqrt(this.perBucket / 3)))
-    let made = 0
-    for (let l = 0; l < layers && made < this.perBucket; l++) {
-      const t = layers > 1 ? l / (layers - 1) : 0
-      // perfil cilíndrico: cheio no meio, afinando nas pontas do leito
-      const shrink = t < 0.16 ? 0.62 + (t / 0.16) * 0.38 : t > 0.86 ? 0.62 + ((1 - t) / 0.14) * 0.38 : 1
-      const perLayer = Math.max(3, Math.round(this.perBucket / layers))
-      for (let i = 0; i < perLayer && made < this.perBucket; i++) {
-        const k = (i + 0.5) / perLayer
-        const a = k * Math.PI * 2 * 2.39996 + l * 1.9
-        const rr = Math.sqrt(k) * shrink * 0.92
-        this.slots.push(
-          new THREE.Vector3(
-            c.x + Math.cos(a) * rr * r.x,
-            c.y + (-1 + t * 1.85) * r.y + (Math.random() - 0.5) * 0.012,
-            c.z + Math.sin(a) * rr * r.z,
-          ),
-        )
-        this.slotUsed.push(false)
-        made++
-      }
-    }
-    this.perBucket = this.slots.length
+    const dens = this.mobile ? 760 : 1150
+    this.perBucket = THREE.MathUtils.clamp(Math.round(ell * dens), 110, 640)
+    this.clodR = Math.cbrt((3 * 0.62 * ell) / (4 * Math.PI * this.perBucket))
+    this.perBucket = Math.min(this.perBucket, this.clods.length)
   }
 
   /** fração 0..1 de caçamba cheia (chamado pela máquina) */
   setFill(frac: number, owner: THREE.Object3D) {
     if (this.bucket !== owner) return
     const want = Math.round(THREE.MathUtils.clamp(frac, 0, 1) * this.perBucket)
+    // com a boca virada para baixo a caçamba está despejando: não captura
+    if (want > this.held && this.mouthDown(owner) > 0.35) return
     if (want > this.held) {
       for (let i = this.held; i < want; i++) this.holdNext()
     } else if (want < this.held) {
@@ -190,22 +183,21 @@ export class GranularLoad {
     this.held = Math.min(want, this.perBucket)
   }
 
+  /** 0 = boca para cima, 1 = boca virada para baixo */
+  private mouthDown(owner: THREE.Object3D): number {
+    const n = this.pocket.n
+    if (!n) return 0
+    _v.copy(n).transformDirection(owner.matrixWorld)
+    return Math.max(0, -_v.y)
+  }
+
   /** centro da boca da caçamba em mundo (para capturar terra da pilha) */
   private pocketWorld(out: THREE.Vector3) {
     return out.copy(this.pocket.c).applyMatrix4(this.bucket!.matrixWorld)
   }
 
   private holdNext() {
-    let slot = -1
-    for (let i = 0; i < this.slotUsed.length; i++) {
-      if (!this.slotUsed[i]) {
-        slot = i
-        break
-      }
-    }
-    if (slot < 0) return
-
-    // Escavando de verdade: o torrão que entra é o que estava na pilha ali.
+    // o torrão que entra é o que estava na pilha ali perto da boca
     let c: Clod | null = null
     if (this.bucket) {
       const center = this.pocketWorld(_v)
@@ -222,27 +214,37 @@ export class GranularLoad {
     if (!c) c = this.take()
     if (!c) return
 
-    this.slotUsed[slot] = true
     c.v.set(0, 0, 0)
     c.w.set(0, 0, 0)
-    c.slot = slot
+    c.slot = -1
     c.on = true
     c.held = true
     c.sleeping = false
     c.sleepT = 0
     c.life = 0
     c.squeeze = 0
-    // tamanho sai SEMPRE do volume real da caçamba (torrão reciclado não pode
-    // carregar o raio de um uso anterior: era isso que "inchava" o monte)
-    c.r = this.clodR * (0.88 + Math.random() * 0.26)
+    c.grounded = false
+    // tamanho sai SEMPRE do volume real da caçamba
+    c.r = this.clodR * (0.86 + Math.random() * 0.3)
     c.mu = 0.92 + Math.random() * 0.5
     const solid = (4 / 3) * Math.PI * c.r * c.r * c.r
-    c.vol = solid * 1.5 // terra solta ocupa ~1,5x o volume sólido
+    c.vol = solid * 1.5
     c.invMass = 1 / (c.vol * DENSITY)
     c.s.set(c.r * (0.96 + Math.random() * 0.2), c.r * (0.78 + Math.random() * 0.2), c.r * (0.96 + Math.random() * 0.2))
     c.q.setFromEuler(new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3))
-    c.w.set(0, 0, 0)
-    c.p.copy(this.slots[slot]).applyMatrix4(this.bucket!.matrixWorld)
+    // nasce no fundo do leito, espalhado
+    const { c: pc, r } = this.pocket
+    let lx = 0
+    let ly = 0
+    let lz = 0
+    for (let t = 0; t < 12; t++) {
+      lx = (Math.random() - 0.5) * 1.5
+      ly = -0.25 - Math.random() * 0.75
+      lz = (Math.random() - 0.5) * 1.5
+      if (lx * lx + ly * ly + lz * lz < 1) break
+    }
+    _p.set(pc.x + lx * r.x * 0.85, pc.y + ly * r.y * 0.9, pc.z + lz * r.z * 0.85)
+    c.p.copy(_p).applyMatrix4(this.bucket!.matrixWorld)
     if (this.mesh.instanceColor) {
       const col = new THREE.Color(SOIL[(Math.random() * SOIL.length) | 0])
       col.offsetHSL(0, (Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.04)
@@ -252,10 +254,23 @@ export class GranularLoad {
   }
 
   private dropTop(push: number) {
+    // com a terra viva dentro da caçamba, "o de cima" é o que está mais perto
+    // da boca — é ele que transborda primeiro
     let best: Clod | null = null
-    for (const c of this.clods) {
-      if (!c.held) continue
-      if (!best || c.slot > best.slot) best = c
+    let bestD = -Infinity
+    const bucket = this.bucket
+    if (bucket) {
+      const n = this.pocket.n || _n.set(0, 1, 0)
+      _m.copy(bucket.matrixWorld).invert()
+      for (const c of this.clods) {
+        if (!c.held) continue
+        const l = _p.copy(c.p).applyMatrix4(_m)
+        const d = l.x * n.x + l.y * n.y + l.z * n.z
+        if (d > bestD) {
+          bestD = d
+          best = c
+        }
+      }
     }
     if (best) this.detach(best, push)
   }
@@ -440,8 +455,10 @@ export class GranularLoad {
      * isso a pilha virava uma camada só, com todo mundo enterrado no mesmo
      * nível. Em 240 Hz o deslocamento por passo é menor que o raio.
      */
-    const H = 1 / 240
+    const H = 1 / 180
     this.acc += dt
+    this.hCache.clear()
+    this.trackBucketStill()
     let n = 0
     if (this.bucket) this.bucket.updateMatrixWorld()
     while (this.acc >= H && n < 4) {
@@ -455,25 +472,59 @@ export class GranularLoad {
   }
 
   private acc = 0
+  private hCache = new Map<number, number>()
+  private prevBucket = new Float32Array(16)
+  private prevM = new THREE.Matrix4()
+  private deltaM = new THREE.Matrix4()
+  /** true quando a caçamba não se mexeu: a carga fica congelada */
+  private bucketStill = false
+
+  private trackBucketStill() {
+    if (!this.bucket) return
+    const m = this.bucket.matrixWorld
+    const e = m.elements
+    let d = 0
+    for (let i = 0; i < 16; i++) d += Math.abs(e[i] - this.prevBucket[i])
+    this.bucketStill = d < 0.0045
+    // deslocamento da caçamba desde o último frame: a carga "congelada"
+    // acompanha a caçamba sem simular nada
+    _m2.copy(this.prevM).invert().premultiply(m)
+    this.deltaM.copy(_m2)
+    for (let i = 0; i < 16; i++) this.prevBucket[i] = e[i]
+    this.prevM.copy(m)
+  }
+
+  /** altura do terreno quantizada em 0,25 m, com cache por frame */
+  private gh(x: number, z: number): number {
+    const qx = Math.round(x * 4)
+    const qz = Math.round(z * 4)
+    const key = (qx + 8192) * 16384 + (qz + 8192)
+    let h = this.hCache.get(key)
+    if (h === undefined) {
+      h = this.terrain.heightAt(qx / 4, qz / 4)
+      this.hCache.set(key, h)
+    }
+    return h
+  }
 
   private step(h: number) {
     const cls = this.clods
     const bucket = this.bucket
 
-    // 1) corpos presos na caçamba: seguem o slot (cinemáticos, empurram a terra)
-    if (bucket) {
+    // 1) a terra de dentro da caçamba é DINÂMICA: cai, escorre e se ajeita
+    //    sozinha (antes ela era cinemática num slot e ficava grudada).
+    //    Com a caçamba praticamente parada, a carga só acompanha o movimento.
+    if (this.bucketStill && bucket) {
       for (const c of cls) {
         if (!c.on || !c.held) continue
-        _p.copy(this.slots[c.slot]).applyMatrix4(bucket.matrixWorld)
-        c.v.subVectors(_p, c.p).divideScalar(h).clampLength(0, 2.2)
-        c.p.copy(_p)
-        c.invMass = 0
+        c.p.applyMatrix4(this.deltaM)
       }
     }
-
-    // 2) integra os livres acordados
+    // 2) integra todo mundo (livre ou dentro da caçamba)
+    const still = this.bucketStill
     for (const c of cls) {
-      if (!c.on || c.held) continue
+      if (!c.on) continue
+      if (c.held && still) continue
       c.life += h
       if (c.sleeping) continue
       c.grounded = false
@@ -493,8 +544,8 @@ export class GranularLoad {
     // 3) contato com o terreno
     const terrain = this.terrain
     for (const c of cls) {
-      if (!c.on || c.held || c.sleeping) continue
-      const gh = terrain.heightAt(c.p.x, c.p.z)
+      if (!c.on || c.sleeping) continue
+      const gh = this.gh(c.p.x, c.p.z)
       const pen = gh + c.r * 0.86 - c.p.y
       if (pen <= 0) continue
       this.groundNormal(c.p.x, c.p.z, _n)
@@ -516,20 +567,80 @@ export class GranularLoad {
 
     // 4) contato torrão↔torrão (hash uniforme), 3 iterações por passo
     this.buildGrid()
-    for (let it = 0; it < 3; it++) this.solvePairs(h)
+    for (let it = 0; it < 2; it++) this.solvePairs(h)
+
+    // 4b) contenção: a carga fica dentro do leito da caçamba, escorre pelas
+    //     paredes e CAI PELA BOCA quando ela vira — nada de terra grudada
+    if (bucket) {
+      const pk = this.pocket
+      _m.copy(bucket.matrixWorld).invert()
+      const n = pk.n
+      const o = pk.o
+      const mouthDown = this.mouthDown(bucket)
+      for (const c of cls) {
+        if (!c.on || !c.held) continue
+        if (this.bucketStill) continue
+        _p.copy(c.p).applyMatrix4(_m)
+        let out = false
+        if (n && o) {
+          const d = (_p.x - o.x) * n.x + (_p.y - o.y) * n.y + (_p.z - o.z) * n.z
+          if (mouthDown > 0.25 && d > -0.12) out = true
+        }
+        const qx = (_p.x - pk.c.x) / pk.r.x
+        const qy = (_p.y - pk.c.y) / pk.r.y
+        const qz = (_p.z - pk.c.z) / pk.r.z
+        const q = qx * qx + qy * qy + qz * qz
+        if (q > 1) {
+          const inv = 1 / Math.sqrt(q)
+          _n.set(pk.c.x + qx * pk.r.x * inv, pk.c.y + qy * pk.r.y * inv, pk.c.z + qz * pk.r.z * inv)
+          // a parede do lado da boca é aberta: projeção além do plano = caiu
+          if (n && o) {
+            const d2 = (_n.x - o.x) * n.x + (_n.y - o.y) * n.y + (_n.z - o.z) * n.z
+            if (d2 > 0) out = true
+          }
+          if (!out) {
+            // parede do leito; se a projeção cair para fora da boca, encosta
+            // no plano da boca em vez de atravessar
+            let px = _n.x
+            let py = _n.y
+            let pz = _n.z
+            if (pk.n && pk.o) {
+              const d2 = (px - pk.o.x) * pk.n.x + (py - pk.o.y) * pk.n.y + (pz - pk.o.z) * pk.n.z
+              if (d2 > 0) {
+                px -= pk.n.x * d2
+                py -= pk.n.y * d2
+                pz -= pk.n.z * d2
+              }
+            }
+            _n.set(px, py, pz)
+            c.p.copy(_n).applyMatrix4(bucket.matrixWorld)
+            _v.copy(_n).sub(pk.c).normalize().transformDirection(bucket.matrixWorld)
+            const vn = c.v.dot(_v)
+            if (vn > 0) c.v.addScaledVector(_v, -vn * 1.2)
+            c.v.multiplyScalar(0.99)
+            c.w.multiplyScalar(0.9)
+          }
+        }
+        if (out) {
+          this.detach(c, 0.15)
+          this.held = Math.max(0, this.held - 1)
+          this.escaped += c.vol
+        }
+      }
+    }
 
     // 5) sono: quem para de verdade dorme e não consome mais física
     for (const c of cls) {
       if (!c.on || c.held || c.sleeping) continue
       const slow = c.v.lengthSq() < 0.0045 && c.w.lengthSq() < 2.2
-      if (slow && (c.grounded || c.p.y - terrain.heightAt(c.p.x, c.p.z) < c.r * 2.5)) {
+      if (slow && (c.grounded || c.p.y - this.gh(c.p.x, c.p.z) < c.r * 2.5)) {
         c.sleepT += h
         if (c.sleepT > 0.4) {
           c.sleeping = true
           c.v.set(0, 0, 0)
           c.w.set(0, 0, 0)
           // compactou o bastante sob a máquina: vira chão
-          const above = c.p.y - terrain.heightAt(c.p.x, c.p.z)
+          const above = c.p.y - this.gh(c.p.x, c.p.z)
           if (c.pack >= 1 && above < c.r * 1.5) this.queueMerge(c)
         }
       } else {
@@ -539,9 +650,9 @@ export class GranularLoad {
   }
 
   private groundNormal(x: number, z: number, out: THREE.Vector3) {
-    const d = 0.22
-    const hx = this.terrain.heightAt(x + d, z) - this.terrain.heightAt(x - d, z)
-    const hz = this.terrain.heightAt(x, z + d) - this.terrain.heightAt(x, z - d)
+    const d = 0.25
+    const hx = this.gh(x + d, z) - this.gh(x - d, z)
+    const hz = this.gh(x, z + d) - this.gh(x, z - d)
     return out.set(-hx / (2 * d), 1, -hz / (2 * d)).normalize()
   }
 
@@ -590,11 +701,12 @@ export class GranularLoad {
         if (!other) continue
         for (let ai = 0; ai < cellArr.length; ai++) {
           const a = cls[cellArr[ai]]
-          if (a.held) continue
+          if (a.held && this.bucketStill) continue
           const startB = oi === 0 ? ai + 1 : 0
           for (let bi = startB; bi < other.length; bi++) {
             const b = cls[other[bi]]
             if (b === a) continue
+            if (b.held && this.bucketStill) continue
             if (a.sleeping && (b.sleeping || b.held)) continue
             this.resolve(a, b, h)
           }

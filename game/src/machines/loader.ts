@@ -111,6 +111,9 @@ export class Loader {
   readonly pocket = {
     c: new THREE.Vector3(0, -0.6, 0.6),
     r: new THREE.Vector3(1.1, 0.3, 0.55),
+    /** boca da caçamba: normal para fora e um ponto do plano (frame do pino) */
+    n: new THREE.Vector3(0, 0.86, 0.51).normalize(),
+    o: new THREE.Vector3(0, -0.34, 0.8),
   }
   private tipObj = new THREE.Object3D()
   private cabObj = new THREE.Object3D()
@@ -833,6 +836,11 @@ export class Loader {
     applyWear(this.wearBlobs, this.wear)
 
     this.grains?.setFill(this.load, this.bucketPivot)
+    // o que escorreu pela boca some da carga da máquina (nada de HUD mentindo)
+    if (this.grains && this.grains.escaped > 0) {
+      this.load = Math.max(0, this.load - this.grains.escaped / this.capacity)
+      this.grains.escaped = 0
+    }
 
     // resistência ao cavar: a máquina perde velocidade ao enterrar a caçamba
     if (this.digging) this.speed *= 1 - 1.1 * dt
