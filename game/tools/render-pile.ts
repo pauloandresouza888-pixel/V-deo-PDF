@@ -117,8 +117,8 @@ hx /= pile.length; hz /= pile.length
 let high = 0
 for (const c of pile) high = Math.max(high, c.p.y - t.heightAt(c.p.x, c.p.z))
 console.log('torrões', pile.length, 'altura', high.toFixed(2), 'centro', hx.toFixed(2), hz.toFixed(2))
-render(collect(scene), { file: '/tmp/pile-a.png', yaw: 0.9, pitch: 0.42, w: 760, h: 520, cx: hx, cy: high * 0.5, cz: hz, span: 2.4 })
-render(collect(scene), { file: '/tmp/pile-b.png', yaw: 2.5, pitch: 0.14, w: 760, h: 520, cx: hx, cy: high * 0.45, cz: hz, span: 2.4 })
+render(collect(scene), { file: '/tmp/pile-a.png', yaw: 0.9, pitch: 0.42, w: 760, h: 520, cx: hx, cy: high * 0.5, cz: hz, span: 2.0 })
+render(collect(scene), { file: '/tmp/pile-b.png', yaw: 2.5, pitch: 0.14, w: 760, h: 520, cx: hx, cy: high * 0.45, cz: hz, span: 2.0 })
 const dd = pile.map((c: any) => Math.hypot(c.p.x - hx, c.p.z - hz)).sort((a: number, b: number) => a - b)
 const bands = new Map<number, number>()
 for (const d of dd) { const k = Math.floor(d / 0.25); bands.set(k, (bands.get(k) ?? 0) + 1) }

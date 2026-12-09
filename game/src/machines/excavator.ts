@@ -883,10 +883,26 @@ export class Excavator {
     footTube2.position.set(0.18, 1.02, 1.16)
     this.house.add(footTube2)
 
-    // base da lança: orelhas de pino + tubo de reforço (sem caixote)
-    const boomFoot = chamferBox(0.66, 0.66, 0.42, M.paintDark, 0.05)
-    boomFoot.position.set(0, 0.0, 0.1)
-    this.boomPivot.add(boomFoot)
+    // pé da lança: GARFO — duas chapas em pé, tubo de pino e gusset — em vez
+    // do caixote maciço que estava ali (era o que dava cara de bloco bruto)
+    for (const sx of [-1, 1]) {
+      const cheek = chamferBox(0.075, 0.78, 0.46, M.paint, 0.02)
+      cheek.position.set(sx * 0.2, -0.02, 0.08)
+      this.boomPivot.add(cheek)
+      // nervura de reforço na frente do garfo
+      const rib = plate(0.06, 0.34, 0.3, M.paintDark)
+      rib.position.set(sx * 0.2, -0.18, 0.34)
+      rib.rotation.x = 0.62
+      this.boomPivot.add(rib)
+    }
+    // costela entre as chapas (é o que fecha o garfo por dentro)
+    const saddleBox = chamferBox(0.3, 0.42, 0.3, M.paint, 0.03)
+    saddleBox.position.set(0, 0.02, -0.02)
+    this.boomPivot.add(saddleBox)
+    const crossTube = cylinder(0.1, 0.1, 0.36, M.steelLight, 10)
+    crossTube.rotation.z = Math.PI / 2
+    crossTube.position.set(0, -0.26, 0.2)
+    this.boomPivot.add(crossTube)
     for (const sx of [-1, 1]) {
       const ear = plate(0.07, 0.62, 0.52, M.paint)
       ear.position.set(sx * 0.36, 0.0, 0.04)

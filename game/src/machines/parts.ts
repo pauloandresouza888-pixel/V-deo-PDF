@@ -339,18 +339,18 @@ export function bucketShell(
     const zB = zA + (P[P.length - 1][0] - zA) * 0.3
     const yB = yA + (P[P.length - 1][1] - yA) * 0.3
     const len = Math.hypot(zB - zA, yB - yA)
-    const roof = plate(width - 0.02, 0.055, len, mat)
-    roof.position.set(0, (yA + yB) / 2, (zA + zB) / 2)
+    const roof = plate(width - 0.07, 0.05, len, mat)
+    roof.position.set(0, (yA + yB) / 2 + 0.035, (zA + zB) / 2)
     roof.rotation.x = Math.atan2(yB - yA, zB - zA)
     g.add(roof)
     // aba de transbordo levantada no fim do teto
-    const guard = plate(width - 0.06, 0.14, 0.05, steel)
-    guard.position.set(0, yB + 0.06, zB - 0.02)
+    const guard = plate(width - 0.1, 0.1, 0.045, mat)
+    guard.position.set(0, yB + 0.055, zB - 0.02)
     g.add(guard)
     // reforço sob o teto (duas travessas)
     for (const dx of [-0.34, 0.34]) {
-      const rib = plate(0.07, 0.12, len * 0.9, steel)
-      rib.position.set(dx * width, (yA + yB) / 2 - 0.06, (zA + zB) / 2)
+      const rib = plate(0.07, 0.1, len * 0.86, steel)
+      rib.position.set(dx * width, (yA + yB) / 2 - 0.04, (zA + zB) / 2)
       rib.rotation.x = Math.atan2(yB - yA, zB - zA)
       g.add(rib)
     }
@@ -808,7 +808,7 @@ export function operatorCab(
   seatMat: THREE.Material,
 ): { group: THREE.Group; seat: THREE.Vector3 } {
   const g = new THREE.Group()
-  const post = 0.1
+  const post = 0.075
 
   // piso com saia (a cabine assenta sobre um caixão, não numa folha)
   const floor = chamferBox(w, 0.16, d, paint, 0.02)
@@ -821,7 +821,7 @@ export function operatorCab(
   // colunas de canto com espessura de verdade
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const p = chamferBox(post, h, post, paint, 0.02)
+      const p = chamferBox(post, h, post, paint, 0.028)
       p.position.set((sx * (w - post)) / 2, h / 2, (sz * (d - post)) / 2)
       g.add(p)
     }
@@ -842,12 +842,17 @@ export function operatorCab(
   }
 
   // teto com calha e quebra-sol
-  const roof = chamferBox(w + 0.08, 0.14, d + 0.08, paint, 0.03)
+  const roof = chamferBox(w + 0.05, 0.13, d + 0.05, paint, 0.06)
   roof.position.y = h
   g.add(roof)
-  const gutter = plate(w + 0.14, 0.05, d + 0.14, dark)
-  gutter.position.y = h - 0.04
+  // calha rente ao teto (o beiral largo dava cara de galpão)
+  const gutter = chamferBox(w + 0.055, 0.035, d + 0.055, dark, 0.015)
+  gutter.position.y = h - 0.045
   g.add(gutter)
+  // caimento do teto: chapa mais estreita por cima, quina arredondada
+  const cap = chamferBox(w - 0.04, 0.05, d - 0.04, paint, 0.022)
+  cap.position.y = h + 0.085
+  g.add(cap)
   for (const zz of [-0.3, 0, 0.3]) {
     const roofRib = plate(w - 0.04, 0.03, 0.06, dark)
     roofRib.position.set(0, h + 0.08, zz)
