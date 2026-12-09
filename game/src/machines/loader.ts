@@ -101,8 +101,8 @@ export class Loader {
   private boomPivot = new THREE.Group()
   readonly bucketPivot = new THREE.Group()
   readonly pocket = {
-    c: new THREE.Vector3(0, 0.06, 0.44),
-    r: new THREE.Vector3(0.98, 0.32, 0.42),
+    c: new THREE.Vector3(0, -0.46, 0.6),
+    r: new THREE.Vector3(1.1, 0.4, 0.55),
   }
   private tipObj = new THREE.Object3D()
   private cabObj = new THREE.Object3D()

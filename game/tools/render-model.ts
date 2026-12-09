@@ -247,6 +247,7 @@ lRoot.updateMatrixWorld(true)
 const tipE = excavator.tipWorld.clone()
 const tipL = loader.tipWorld.clone()
 
+
 const exTris = collect(exRoot)
 const lTris = collect(lRoot)
 
