@@ -847,7 +847,9 @@ export class Dozer {
       for (const k of [-1, 0, 1]) {
         const cx = edge.x + right.x * k * 1.05 + Math.sin(this.yaw) * 0.18
         const cz = edge.z + right.z * k * 1.05 + Math.cos(this.yaw) * 0.18
-        removed += this.terrain.cut(cx, cz, 0.92, 0.34 * bite * dt)
+        // inclinação lateral: o canto que desce morde mais fundo
+        const tiltBias = 1 - k * this.bladeTilt * 2.2
+        removed += this.terrain.cut(cx, cz, 0.92, 0.34 * bite * dt * tiltBias)
       }
       if (removed > 0) {
         this.events.cut += removed
