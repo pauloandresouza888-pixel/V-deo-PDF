@@ -125,8 +125,7 @@ export class Input {
 
     const soundBtn = root.querySelector('#btn-sound') as HTMLElement
     soundBtn.addEventListener('click', () => {
-      soundBtn.classList.toggle('muted')
-      soundBtn.textContent = soundBtn.classList.contains('muted') ? 'Mudo' : 'Som'
+      // o estado visual é atualizado pelo main (o 1º toque só liga o áudio)
       this.onToggleSound?.()
     })
 
