@@ -32,6 +32,8 @@ export class MachineAudio {
 
   started = false
   enabled = true
+  /** avisa quando o contexto começa a rodar (para a partida do motor) */
+  onRunning: (() => void) | null = null
 
   /** o contexto está rodando de verdade? (no iOS ele nasce suspenso) */
   get running() {
@@ -62,6 +64,14 @@ export class MachineAudio {
     }
     this.ctx = ctx
     this.started = true
+    // o iOS avisa quando sai de 'suspended'
+    try {
+      ctx.onstatechange = () => {
+        if (ctx.state === 'running') this.onRunning?.()
+      }
+    } catch {
+      /* nada */
+    }
 
     // desbloqueio clássico do iOS: tocar um buffer mudo dentro do gesto
     try {
@@ -212,6 +222,99 @@ export class MachineAudio {
     }
   }
 
+  /** estado para o HUD: 'off' | 'suspenso' | 'rodando' */
+  get state(): 'off' | 'suspenso' | 'rodando' {
+    if (!this.ctx) return 'off'
+    return this.ctx.state === 'running' ? 'rodando' : 'suspenso'
+  }
+
+  /**
+   * Tenta de todo jeito deixar o áudio rodando — chamado em QUALQUER toque.
+   * No iOS o contexto só sai de 'suspended' dentro de um gesto de verdade.
+   */
+  unlock() {
+    this.start()
+    const ctx = this.ctx
+    if (!ctx) return this.state
+    if (ctx.state === 'running') return this.state
+
+    const fire = () => {
+      try {
+        this.probe()
+        this.onRunning?.()
+      } catch {
+        /* nada */
+      }
+    }
+    try {
+      const res = ctx.resume()
+      if (res && typeof res.then === 'function') res.then(fire).catch(() => undefined)
+      else fire()
+    } catch {
+      /* nada */
+    }
+    return this.state
+  }
+
+  /** tom curtinho + buffer mudo: força o gráfico a renderizar no iOS */
+  private probe() {
+    const ctx = this.ctx
+    if (!ctx) return
+    const t = ctx.currentTime
+    const osc = ctx.createOscillator()
+    const g = ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.value = 220
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(0.05, t + 0.012)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09)
+    osc.connect(g).connect(ctx.destination)
+    osc.start(t)
+    osc.stop(t + 0.11)
+
+    const silent = ctx.createBufferSource()
+    silent.buffer = ctx.createBuffer(1, 1, ctx.sampleRate)
+    silent.connect(ctx.destination)
+    silent.start(0)
+  }
+
+
+  /** partida do motor: som curto e inconfundível quando o áudio destrava */
+  crank() {
+    const ctx = this.ctx
+    const master = this.master
+    if (!ctx || !master || !this.noise) return
+    const t = ctx.currentTime
+    const src = ctx.createBufferSource()
+    src.buffer = this.noise
+    src.loop = true
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.setValueAtTime(180, t)
+    bp.frequency.linearRampToValueAtTime(420, t + 0.5)
+    bp.Q.value = 0.8
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(0.22, t + 0.06)
+    g.gain.setValueAtTime(0.22, t + 0.3)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6)
+    src.connect(bp).connect(g).connect(master)
+    src.start(t)
+    src.stop(t + 0.62)
+
+    const thump = ctx.createOscillator()
+    thump.type = 'sawtooth'
+    thump.frequency.setValueAtTime(28, t)
+    thump.frequency.exponentialRampToValueAtTime(58, t + 0.45)
+    const tg = ctx.createGain()
+    tg.gain.setValueAtTime(0.0001, t)
+    tg.gain.exponentialRampToValueAtTime(0.16, t + 0.05)
+    tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.55)
+    thump.connect(tg).connect(master)
+    thump.start(t)
+    thump.stop(t + 0.58)
+  }
+
   /** caminho alternativo quando o navegador bloqueia: retoma no gesto */
   forceResume() {
     const ctx = this.ctx
@@ -324,11 +427,11 @@ export class MachineAudio {
     set(this.oscMain?.frequency, f)
     set(this.oscSub?.frequency, f * 0.5)
     set(this.oscHigh?.frequency, f * 3.4)
-    set(this.clatterGain?.gain, 0.012 + rpm * 0.05)
+    set(this.clatterGain?.gain, 0.02 + rpm * 0.06)
     set(this.lfo?.frequency, 6 + rpm * 14)
     set(this.engineFilter?.frequency, 420 + rpm * 1100)
-    set(this.engineGain?.gain, 0.06 + rpm * 0.15)
-    set(this.rumbleGain?.gain, 0.03 + rpm * 0.06)
+    set(this.engineGain?.gain, 0.1 + rpm * 0.2)
+    set(this.rumbleGain?.gain, 0.04 + rpm * 0.08)
 
     const hyd = Number.isFinite(p.hydraulic) ? Math.max(0, Math.min(1, p.hydraulic)) : 0
     const dug = Number.isFinite(p.digging) ? Math.max(0, Math.min(1, p.digging)) : 0
