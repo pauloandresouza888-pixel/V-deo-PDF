@@ -251,6 +251,52 @@ export class Excavator {
       frameFoot.position.set(x, 0.34, 0)
       this.root.add(frameFoot)
 
+      // chapa triangular de reforço na face externa (marca registrada do trem CAT)
+      {
+        const tri = new THREE.Shape()
+        tri.moveTo(-1.15, 0)
+        tri.lineTo(1.15, 0)
+        tri.lineTo(0, 0.3)
+        tri.closePath()
+        const triGeo = new THREE.ExtrudeGeometry(tri, {
+          depth: 0.035,
+          bevelEnabled: false,
+          curveSegments: 1,
+        })
+        triGeo.rotateY(Math.PI / 2)
+        const gus = new THREE.Mesh(triGeo, U)
+        gus.position.set(x + side * 0.2, 0.36, 0)
+        gus.castShadow = true
+        this.root.add(gus)
+        // parafusos do reforço
+        for (const zz of [-0.8, 0, 0.8]) {
+          const b = cylinder(0.024, 0.024, 0.05, M.steelLight, 6)
+          b.rotation.z = Math.PI / 2
+          b.position.set(x + side * 0.245, 0.42, zz)
+          this.root.add(b)
+        }
+      }
+      // coberta superior do quadro com parafusos (passarela do trem)
+      {
+        const cover = chamferBox(0.42, 0.05, 2.6, M.dark, 0.02)
+        cover.position.set(x, 0.69, 0)
+        this.root.add(cover)
+        for (let i = 0; i < 7; i++) {
+          const b = cylinder(0.022, 0.022, 0.03, M.steelLight, 6)
+          b.position.set(x + side * 0.12, 0.72, -1.2 + i * 0.4)
+          this.root.add(b)
+        }
+      }
+      // protetor da roda-motriz (chapa sobre a coroa)
+      {
+        const guard = plate(0.44, 0.05, 0.62, U)
+        guard.position.set(x, 0.79, -1.96)
+        this.root.add(guard)
+        const guardLip = plate(0.06, 0.16, 0.62, U)
+        guardLip.position.set(x + side * 0.2, 0.72, -1.96)
+        this.root.add(guardLip)
+      }
+
       // roletes inferiores (4) — é o que aparece por baixo da sapata
       for (const zz of [-1.15, -0.45, 0.45, 1.15]) {
         const roller = cylinder(0.115, 0.115, 0.24, M.under, 10)
@@ -262,11 +308,17 @@ export class Excavator {
         axle.position.set(x, 0.24, zz)
         this.root.add(axle)
       }
-      // rolete superior (segura o ramo de cima da esteira)
-      const topRoller = cylinder(0.1, 0.1, 0.22, M.under, 10)
-      topRoller.rotation.z = Math.PI / 2
-      topRoller.position.set(x, 0.72, 0.1)
-      this.root.add(topRoller)
+      // roletes superiores (2 por lado, como na referência)
+      for (const zz of [-0.55, 0.55]) {
+        const topRoller = cylinder(0.1, 0.1, 0.2, M.under, 10)
+        topRoller.rotation.z = Math.PI / 2
+        topRoller.position.set(x, 0.71, zz)
+        this.root.add(topRoller)
+        const trFlange = cylinder(0.055, 0.055, 0.26, M.dark, 8)
+        trFlange.rotation.z = Math.PI / 2
+        trFlange.position.set(x, 0.71, zz)
+        this.root.add(trFlange)
+      }
 
       // roda-guia (frente): disco liso com cubo, sem parafusos aparentes
       {
@@ -387,13 +439,28 @@ export class Excavator {
     // contrapeso: corpo + saia inferior + nervuras
     // contrapeso de 20 t: topo bem abaixo do teto da cabine (é o erro mais
     // comum nos modelos) e traseira em meia-cana, como nas máquinas reais
-    const cw = chamferBox(2.6, 0.9, 0.86, M.paint, 0.24)
-    cw.position.set(0, 0.3, -1.76)
+    const cw = chamferBox(2.56, 0.94, 0.9, M.paint, 0.08)
+    cw.position.set(0, 0.29, -1.74)
     this.house.add(cw)
-    const cwRound = cylinder(0.45, 0.45, 2.56, M.paint, 20)
-    cwRound.rotation.z = Math.PI / 2
-    cwRound.position.set(0, 0.3, -1.96)
-    this.house.add(cwRound)
+    // cantos verticais arredondados (a traseira é PLANA, como na foto)
+    for (const sx of [-1, 1]) {
+      const corner = cylinder(0.14, 0.14, 0.92, M.paint, 10)
+      corner.position.set(sx * 1.24, 0.3, -2.16)
+      this.house.add(corner)
+    }
+    // emenda horizontal da chapa do contrapeso (friso fundo nas laterais)
+    for (const sx of [-1, 1]) {
+      const seam = plate(0.02, 0.035, 0.9, M.paintDark)
+      seam.position.set(sx * 1.302, 0.52, -1.72)
+      this.house.add(seam)
+    }
+    const seamBack = plate(2.5, 0.035, 0.02, M.paintDark)
+    seamBack.position.set(0, 0.52, -2.2)
+    this.house.add(seamBack)
+    // saia inferior inclinada para dentro (não deixa barro em cima)
+    const cwBevel = chamferBox(2.3, 0.22, 0.5, M.paintDark, 0.06)
+    cwBevel.position.set(0, -0.1, -1.92)
+    this.house.add(cwBevel)
     const cwSkirt = chamferBox(2.42, 0.3, 0.62, M.paintDark, 0.12)
     cwSkirt.position.set(0, -0.06, -1.74)
     this.house.add(cwSkirt)
@@ -402,6 +469,15 @@ export class Excavator {
       const rib = plate(2.5, 0.05, 0.05, M.paintDark)
       rib.position.set(0, y, -2.16)
       this.house.add(rib)
+    }
+    // grade fina do radiador na face frontal da casa (antes era um bloco preto)
+    {
+      const grilleFrame = chamferBox(1.12, 0.52, 0.05, M.paintDark, 0.02)
+      grilleFrame.position.set(-0.6, 0.42, 1.35)
+      this.house.add(grilleFrame)
+      const grille = louverPanel(1.0, 0.42, 8, M.steel)
+      grille.position.set(-0.6, 0.42, 1.39)
+      this.house.add(grille)
     }
     const cwPlate = plate(0.56, 0.26, 0.03, M.accent)
     cwPlate.position.set(0, 0.34, -2.18)
@@ -439,31 +515,46 @@ export class Excavator {
     this.house.add(
       tube(
         [
-          [0.9, 1.4, -1.35],
-          [0.92, 1.72, -1.36],
-          [0.92, 2.02, -1.3],
+          [0.9, 1.1, -1.35],
+          [0.91, 1.55, -1.34],
+          [0.92, 1.9, -1.3],
         ],
         0.075,
         M.dark,
       ),
     )
-    const exShield = cylinder(0.15, 0.15, 0.26, M.steelLight, 10)
-    exShield.position.set(0.92, 1.78, -1.32)
+    // flange de base (assenta no capô) + escudo térmico preso ao tubo
+    const exBase = cylinder(0.13, 0.15, 0.05, M.dark, 10)
+    exBase.position.set(0.9, 1.15, -1.35)
+    this.house.add(exBase)
+    const exShield = cylinder(0.13, 0.13, 0.2, M.steelLight, 10)
+    exShield.position.set(0.915, 1.52, -1.33)
     this.house.add(exShield)
+    // braçadeira ligando o escudo ao capô (antes parecia uma xícara flutuando)
+    for (const sz of [-1, 1]) {
+      const brace = plate(0.03, 0.18, 0.09, M.dark)
+      brace.position.set(0.915, 1.33, -1.33 + sz * 0.1)
+      this.house.add(brace)
+    }
     const exCap = cylinder(0.095, 0.085, 0.07, M.dark, 8)
-    exCap.position.set(0.92, 2.05, -1.3)
+    exCap.position.set(0.92, 1.93, -1.3)
     this.house.add(exCap)
 
     // filtro de ar (ciclone) + mangueira
-    const airBody = cylinder(0.17, 0.17, 0.46, M.dark, 12)
-    airBody.position.set(-0.66, 1.18, -1.32)
+    const airBody = chamferBox(0.46, 0.44, 0.56, M.paint, 0.05)
+    airBody.position.set(-0.6, 1.0, -1.32)
     this.house.add(airBody)
-    const airCap = cylinder(0.19, 0.17, 0.08, M.under, 12)
-    airCap.position.set(-0.66, 1.44, -1.32)
+    const airCap = chamferBox(0.5, 0.07, 0.6, M.dark, 0.02)
+    airCap.position.set(-0.6, 1.24, -1.32)
     this.house.add(airCap)
-    const airBase = cylinder(0.2, 0.2, 0.07, M.dark, 12)
-    airBase.position.set(-0.66, 0.94, -1.32)
+    const airBase = chamferBox(0.5, 0.06, 0.6, M.paintDark, 0.02)
+    airBase.position.set(-0.6, 0.79, -1.32)
     this.house.add(airBase)
+    for (const sx of [-1, 1]) {
+      const lug = plate(0.04, 0.1, 0.5, M.dark)
+      lug.position.set(-0.6 + sx * 0.235, 1.0, -1.32)
+      this.house.add(lug)
+    }
     this.house.add(
       tube(
         [
@@ -568,7 +659,6 @@ export class Excavator {
         [1.2, -1.9],
         [1.2, -0.95],
         [1.2, 0.05],
-        [-1.18, -1.05],
       ]
       for (const [px, pz] of posts) {
         const post = cylinder(0.032, 0.032, 0.66, M.dark, 8)
@@ -578,6 +668,19 @@ export class Excavator {
         foot.position.set(px, 0.45, pz)
         this.house.add(foot)
       }
+      // alça curta do lado esquerdo (acesso à plataforma)
+      this.house.add(
+        tube(
+          [
+            [-1.18, 0.78, -1.05],
+            [-1.18, 1.16, -1.05],
+            [-1.18, 1.16, -1.45],
+            [-1.18, 0.78, -1.45],
+          ],
+          0.03,
+          M.dark,
+        ),
+      )
       // travessão direito (do contrapeso até a frente)
       this.house.add(
         tube(
@@ -590,18 +693,28 @@ export class Excavator {
           M.dark,
         ),
       )
-      // travessão traseiro contornando o contrapeso (sem cortar o capô)
+      // alças verticais de apoio na passarela direita (como na foto)
+      for (const zz of [-1.42, -0.72]) {
+        this.house.add(
+          tube(
+            [
+              [1.2, 0.78, zz],
+              [1.2, 1.42, zz],
+              [1.14, 1.48, zz - 0.06],
+            ],
+            0.032,
+            M.dark,
+          ),
+        )
+      }
+      // travessão ligando as duas alças no alto
       this.house.add(
         tube(
           [
-            [1.2, railY, -1.9],
-            [1.0, railY, -2.02],
-            [0.2, railY, -2.04],
-            [-0.62, railY, -2.0],
-            [-1.0, railY, -1.7],
-            [-1.18, railY, -1.05],
+            [1.2, 1.4, -1.42],
+            [1.2, 1.4, -0.72],
           ],
-          0.032,
+          0.028,
           M.dark,
         ),
       )
@@ -621,7 +734,7 @@ export class Excavator {
 
     // passarela + degraus no canto frontal direito
     const walk = treadPlate(0.56, 1.3, M.walk, M.steelLight)
-    walk.position.set(1.0, 0.97, 0.62)
+    walk.position.set(1.0, 0.79, 0.62)
     this.house.add(walk)
     for (const zz of [0.74, 1.06]) {
       const rail = plate(0.05, 0.86, 0.05, U)
@@ -699,7 +812,7 @@ export class Excavator {
     this.house.add(this.boomPivot)
 
     // base da lança: orelhas de pino + tubo de reforço (sem caixote)
-    const boomFoot = chamferBox(0.8, 0.7, 0.44, M.paintDark, 0.05)
+    const boomFoot = chamferBox(0.66, 0.66, 0.42, M.paintDark, 0.05)
     boomFoot.position.set(0, 0.0, 0.1)
     this.boomPivot.add(boomFoot)
     for (const sx of [-1, 1]) {
@@ -751,8 +864,8 @@ export class Excavator {
     this.boomPivot.add(decal)
     // faixa pintada rente ao costado (antes era um disco solto voando fora da lança)
     for (const sx of [-1, 1]) {
-      const stripe = plate(0.012, 0.12, 2.2, M.paintDark)
-      stripe.position.set(sx * 0.332, -0.06, 2.3)
+      const stripe = plate(0.012, 0.1, 1.5, M.paintDark)
+      stripe.position.set(sx * 0.332, 0.16, 3.5)
       this.boomPivot.add(stripe)
     }
     const chevron = plate(0.6, 0.1, 0.16, M.paintDark)
@@ -784,35 +897,72 @@ export class Excavator {
       }
     }
 
-    // grampos das mangueiras ao longo da lança (o que dá a leitura de "máquina")
-    for (const zz of [1.05, 2.05, 3.15, 4.25, 5.2]) {
-      const t = zz / BOOM_LEN
-      const top = 0.5 - t * 0.28
-      const clamp = chamferBox(0.42, 0.06, 0.09, M.steel, 0.015)
-      clamp.position.set(0.3, top + 0.02, zz)
-      this.boomPivot.add(clamp)
-      const bolt = cylinder(0.018, 0.018, 0.1, M.steelLight, 6)
-      bolt.rotation.z = Math.PI / 2
-      bolt.position.set(0.3, top + 0.06, zz)
-      this.boomPivot.add(bolt)
-    }
-
-    // mangueiras hidráulicas: 3 linhas ao longo da lança
+    // mangueiras hidráulicas correndo SOBRE O DORSO da lança, em feixe,
+    // com trechos de luva espiral (é o que se vê na foto de referência)
+    const DORSO = (z: number) => 0.42 + Math.sin(Math.min(1, z / BOOM_LEN) * Math.PI) * 0.3
     for (let i = 0; i < 3; i++) {
-      const dx = 0.26 + i * 0.075
+      const dx = -0.12 + i * 0.12
       this.boomPivot.add(
         tube(
           [
-            [dx, 0.16, 0.16],
-            [dx, 0.36, 1.2],
-            [dx - 0.03, 0.46, 2.6],
-            [dx - 0.07, 0.4, 4.0],
-            [dx - 0.09, 0.26, BOOM_LEN - 0.06],
+            [dx, 0.2, 0.06],
+            [dx, DORSO(0.8) + 0.02, 0.8],
+            [dx, DORSO(1.9) + 0.03, 1.9],
+            [dx, DORSO(3.1) + 0.03, 3.1],
+            [dx, DORSO(4.2) + 0.02, 4.2],
+            [dx, DORSO(5.2) + 0.01, 5.2],
+            [dx, 0.26, BOOM_LEN - 0.04],
           ],
-          0.03,
+          0.028,
           M.accent,
         ),
       )
+    }
+    // luvas espirais do feixe (anel segmentado, lê como protetor de mangueira)
+    for (const zz of [1.35, 2.55, 3.75]) {
+      const yy = DORSO(zz) + 0.05
+      for (let k = 0; k < 7; k++) {
+        const ring = cylinder(0.085, 0.085, 0.03, M.dark, 8)
+        ring.rotation.x = Math.PI / 2
+        ring.position.set(0, yy, zz + k * 0.045)
+        this.boomPivot.add(ring)
+      }
+    }
+    // grampos do feixe (abraçadeiras com parafuso)
+    for (const zz of [0.9, 2.1, 3.3, 4.5]) {
+      const yy = DORSO(zz) + 0.03
+      const clamp = chamferBox(0.42, 0.05, 0.07, M.steel, 0.012)
+      clamp.position.set(0, yy, zz)
+      this.boomPivot.add(clamp)
+      for (const sx of [-1, 1]) {
+        const bolt = cylinder(0.017, 0.017, 0.06, M.steelLight, 6)
+        bolt.rotation.x = Math.PI / 2
+        bolt.position.set(sx * 0.19, yy + 0.03, zz)
+        this.boomPivot.add(bolt)
+      }
+    }
+    // chapa hexagonal de reforço nas laterais (marca registrada da lança real)
+    for (const sx of [-1, 1]) {
+      const hex = new THREE.Shape()
+      const rr = 1.05
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + Math.PI / 6
+        const px = Math.cos(a) * rr * 0.62
+        const py = Math.sin(a) * rr * 0.5
+        if (k === 0) hex.moveTo(px, py)
+        else hex.lineTo(px, py)
+      }
+      hex.closePath()
+      const hexGeo = new THREE.ExtrudeGeometry(hex, {
+        depth: 0.012,
+        bevelEnabled: false,
+        curveSegments: 1,
+      })
+      hexGeo.rotateY(Math.PI / 2)
+      const hexMesh = new THREE.Mesh(hexGeo, M.paintDark)
+      hexMesh.position.set(sx * 0.336, -0.1, 2.75)
+      hexMesh.rotation.x = 0.06
+      this.boomPivot.add(hexMesh)
     }
     // barriga de mangueira no pé da lança (onde elas dobram)
     for (let i = 0; i < 3; i++) {
@@ -829,18 +979,6 @@ export class Excavator {
           M.accent,
         ),
       )
-    }
-    // presilhas
-    for (const zz of [1.1, 2.3, 3.5, 4.6]) {
-      const clamp = chamferBox(0.32, 0.045, 0.08, M.accent, 0.01)
-      clamp.position.set(0.34, 0.4, zz)
-      this.boomPivot.add(clamp)
-      for (let i = 0; i < 3; i++) {
-        const bolt = cylinder(0.016, 0.016, 0.06, M.steelLight, 6)
-        bolt.rotation.z = Math.PI / 2
-        bolt.position.set(0.42, 0.42, zz - 0.03 + i * 0.03)
-        this.boomPivot.add(bolt)
-      }
     }
     const boomLamp = workLight(M.dark, M.lamp, 0.15)
     boomLamp.position.set(0.3, 0.44, 0.72)
@@ -936,21 +1074,22 @@ export class Excavator {
     // ============================================ 7. CAÇAMBA
     this.bucketPivot.position.set(0, 0, STICK_LEN)
     this.stickPivot.add(this.bucketPivot)
-    this.bucketPivot.add(bucketShell(1.44, M.bucket, M.steel, 5, M.steel))
+    this.bucketPivot.add(bucketShell(1.3, M.bucket, M.steel, 5, M.steel))
 
 
     // tirantes de engate
-    for (const dx of [-0.18, 0.18]) {
-      const link = plate(0.1, 0.32, 0.52, M.steel)
-      link.position.set(dx, 0.6, -0.26)
-      link.rotation.x = -0.6
+    // barra de ligação (H-link) entre o cilindro da caçamba e o pino
+    for (const dx of [-0.15, 0.15]) {
+      const link = plate(0.085, 0.26, 0.5, M.steel)
+      link.position.set(dx, 0.3, -0.42)
+      link.rotation.x = -0.45
       this.bucketPivot.add(link)
     }
-    const linkPin = cylinder(0.07, 0.07, 0.5, M.dark, 8)
+    const linkPin = cylinder(0.06, 0.06, 0.4, M.dark, 8)
     linkPin.rotation.z = Math.PI / 2
-    linkPin.position.set(0, 0.72, -0.4)
+    linkPin.position.set(0, 0.42, -0.5)
     this.bucketPivot.add(linkPin)
-    this.tipObj.position.set(0, -0.5, 1.16)
+    this.tipObj.position.set(0, -0.95, 1.05)
     this.bucketPivot.add(this.tipObj)
 
     // ============================================ 8. HIDRÁULICA
@@ -964,6 +1103,32 @@ export class Excavator {
         0.17,
       )
     }
+    // berço do cilindro do braço, soldado no dorso da lança
+    for (const sx of [-1, 1]) {
+      const saddle = plate(0.055, 0.3, 0.42, M.paintDark)
+      saddle.position.set(sx * 0.16, 0.36, BOOM_LEN - 0.74)
+      saddle.rotation.x = 0.18
+      this.boomPivot.add(saddle)
+    }
+    const saddlePin = cylinder(0.055, 0.055, 0.4, M.steelLight, 8)
+    saddlePin.rotation.z = Math.PI / 2
+    saddlePin.position.set(0, 0.44, BOOM_LEN - 0.72)
+    this.boomPivot.add(saddlePin)
+    // laço de mangueira na ponta da lança (segue para o cilindro do braço)
+    for (let i = 0; i < 3; i++) {
+      const dx = -0.12 + i * 0.12
+      this.boomPivot.add(
+        tube(
+          [
+            [dx, 0.26, BOOM_LEN - 0.3],
+            [dx * 1.4, 0.42, BOOM_LEN - 0.1],
+            [dx * 1.5, 0.5, BOOM_LEN + 0.08],
+          ],
+          0.026,
+          M.accent,
+        ),
+      )
+    }
     this.addCylinder(
       this.anchor(this.boomPivot, 0, 0.44, BOOM_LEN - 0.72),
       this.anchor(this.stickPivot, 0, 0.4, 0.68),
@@ -971,7 +1136,7 @@ export class Excavator {
     )
     this.addCylinder(
       this.anchor(this.stickPivot, 0, 0.32, STICK_LEN - 0.6),
-      this.anchor(this.bucketPivot, 0.12, 0.66, -0.34),
+      this.anchor(this.bucketPivot, 0.0, 0.42, -0.5),
       0.12,
     )
 

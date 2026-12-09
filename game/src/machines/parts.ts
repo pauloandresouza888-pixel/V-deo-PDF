@@ -171,130 +171,205 @@ export function bucketShell(
   teeth = 5,
   toothMat: THREE.Material = steel,
 ): THREE.Group {
-  // Caçamba montada como um CAIXOTE: chapa de fundo, chapa de trás, duas
-  // laterais, lábio, dentes e guarda de transbordo. Nada de superfície curva
-  // sobreposta — foi isso que deixava a peça com cara de "folha".
+  // Caçamba FIEL À FOTO: concha curva com frente reta em pé, fundo em arco,
+  // traseira curta, boca aberta em cima. Pino da caçamba na ORIGEM (0,0,0),
+  // corpo pendurado abaixo e à frente — é assim que a máquina real articula.
   const g = new THREE.Group()
   const hw = width / 2
-  const t = 0.06 // espessura de chapa
+  const wall = 0.06
 
-  const Y_BOT = -0.52 // fundo
-  const Z_FRONT = 1.02 // fio de corte
-  const Z_BACK = -0.16 // chapa de trás
-  const Y_TOP = 0.42 // topo das laterais
+  // perfil lateral: topo traseiro -> traseira -> fundo -> fio de corte -> frente -> lábio
+  const P: Array<[number, number]> = [
+    [-0.06, 0.08],
+    [-0.16, -0.02],
+    [-0.18, -0.3],
+    [-0.09, -0.58],
+    [0.08, -0.78],
+    [0.34, -0.9],
+    [0.66, -0.94],
+    [0.98, -0.92], // fio de corte
+    [1.14, -0.7], // frente (reta, ~76°)
+    [1.28, -0.42],
+    [1.4, -0.16], // lábio / quina frontal
+  ]
 
-  // ---- 1. chapa de fundo (inclinada: frente mais baixa, é o assento da terra)
-  const bottom = chamferBox(width, t, Z_FRONT - Z_BACK + 0.06, mat, 0.02)
-  bottom.position.set(0, Y_BOT + 0.05, (Z_FRONT + Z_BACK) / 2)
-  bottom.rotation.x = 0.06
-  g.add(bottom)
-  // chapa interna do fundo (aço gasto)
-  const bottomIn = plate(width - 0.02, 0.02, Z_FRONT - Z_BACK, steel)
-  bottomIn.position.set(0, Y_BOT + 0.1, (Z_FRONT + Z_BACK) / 2)
-  bottomIn.rotation.x = 0.06
-  g.add(bottomIn)
-
-  // ---- 2. chapa de trás (vertical), com duas nervuras e o calcanhar
-  const back = chamferBox(width, Y_TOP - Y_BOT + 0.1, t, mat, 0.02)
-  back.position.set(0, (Y_TOP + Y_BOT) / 2, Z_BACK)
-  g.add(back)
-  for (const dx of [-0.4, 0, 0.4]) {
-    const rib = chamferBox(0.08, 0.8, 0.05, mat, 0.01)
-    rib.position.set(dx, (Y_TOP + Y_BOT) / 2, Z_BACK - 0.05)
-    g.add(rib)
+  // ---- concha: tira de quads (fora pintado / dentro em aço)
+  const shell = (offset: number, material: THREE.Material) => {
+    const verts: number[] = []
+    for (let i = 0; i < P.length - 1; i++) {
+      const [z0, y0] = P[i]
+      const [z1, y1] = P[i + 1]
+      const dz = z1 - z0
+      const dy = y1 - y0
+      const len = Math.hypot(dz, dy) || 1
+      const nz = (dy / len) * offset
+      const ny = (-dz / len) * offset
+      const x0 = -hw + wall
+      const x1 = hw - wall
+      verts.push(x0, y0 + ny, z0 + nz, x1, y0 + ny, z0 + nz, x1, y1 + ny, z1 + nz)
+      verts.push(x0, y0 + ny, z0 + nz, x1, y1 + ny, z1 + nz, x0, y1 + ny, z1 + nz)
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+    geo.computeVertexNormals()
+    const m = new THREE.Mesh(
+      geo,
+      new THREE.MeshLambertMaterial({
+        color: (material as THREE.MeshLambertMaterial).color,
+        flatShading: true,
+        side: THREE.DoubleSide,
+      }),
+    )
+    m.castShadow = true
+    return m
   }
-  const heelPad = chamferBox(width - 0.1, 0.1, 0.14, steel, 0.02)
-  heelPad.position.set(0, Y_BOT - 0.02, Z_BACK - 0.06)
-  g.add(heelPad)
+  g.add(shell(0, mat))
+  g.add(shell(wall, steel))
 
-  // ---- 3. laterais (chapa grossa, formato de caçamba: base, ombro e lábio)
-  const side = new THREE.Shape()
-  side.moveTo(Z_BACK, Y_BOT)
-  side.lineTo(Z_FRONT, Y_BOT)
-  side.lineTo(Z_FRONT + 0.06, Y_BOT + 0.22)
-  side.lineTo(Z_FRONT - 0.18, Y_TOP - 0.02)
-  side.lineTo(Z_BACK + 0.5, Y_TOP)
-  side.lineTo(Z_BACK, Y_TOP)
-  side.closePath()
-  const sideGeo = new THREE.ExtrudeGeometry(side, {
-    depth: t,
-    bevelEnabled: false,
-    curveSegments: 1,
+  // ---- laterais: chapa com a silhueta + friso de borda (dá leitura de chapa dobrada)
+  const shape = new THREE.Shape()
+  shape.moveTo(P[0][0], P[0][1])
+  for (let i = 1; i < P.length; i++) shape.lineTo(P[i][0], P[i][1])
+  shape.closePath()
+  const sideGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.06,
+    bevelEnabled: true,
+    bevelSize: 0.012,
+    bevelThickness: 0.012,
+    bevelSegments: 1,
+    curveSegments: 2,
   })
   sideGeo.rotateY(-Math.PI / 2)
-  sideGeo.computeVertexNormals()
   for (const sx of [-1, 1]) {
     const m = new THREE.Mesh(sideGeo, mat)
-    m.position.set(sx * hw - (sx > 0 ? 0 : t), 0, 0)
+    m.position.set(sx * hw - (sx > 0 ? 0 : 0.06), 0, 0)
     m.castShadow = true
     g.add(m)
-    // fita de desgaste na face externa
-    const wear = plate(0.02, 0.16, 0.7, steel)
-    wear.position.set(sx * (hw + 0.011), Y_BOT + 0.16, 0.55)
-    wear.rotation.x = 0.16
-    g.add(wear)
-    // cortador de canto na borda de ataque
-    const cutter = taperedBox(0.07, 0.26, 0.02, 0.1, 0.3, steel)
-    cutter.position.set(sx * (hw - 0.02), Y_BOT + 0.06, Z_FRONT - 0.06)
-    cutter.rotation.x = 0.5
+    // friso de borda da chapa lateral (leitura de chapa dobrada, como na foto)
+    {
+      const band: number[] = []
+      const bw = 0.035
+      for (let i = 0; i < P.length - 1; i++) {
+        const [z0, y0] = P[i]
+        const [z1, y1] = P[i + 1]
+        const dz = z1 - z0
+        const dy = y1 - y0
+        const len = Math.hypot(dz, dy) || 1
+        const nz = (dy / len) * bw
+        const ny = (-dz / len) * bw
+        band.push(z0, y0, z1, y1)
+        band.push(0, 0, 0, 0) // placeholder removido abaixo
+        band.length -= 4
+        // quadra: (z0,y0) -> (z1,y1) -> (z1+n,y1+n) -> (z0+n,y0+n)
+        band.push(z0, y0, z1, y1, z1 + nz, y1 + ny, z0 + nz, y0 + ny)
+      }
+      // monta triângulos a partir das quadras
+      const verts: number[] = []
+      for (let i = 0; i < band.length; i += 8) {
+        const [az, ay, bz, by, cz, cy, dz2, dy2] = band.slice(i, i + 8)
+        const x = sx * (hw + 0.004)
+        verts.push(x, ay, az, x, by, bz, x, cy, cz)
+        verts.push(x, ay, az, x, cy, cz, x, dy2, dz2)
+      }
+      const bgeo = new THREE.BufferGeometry()
+      bgeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+      bgeo.computeVertexNormals()
+      const bm = new THREE.Mesh(
+        bgeo,
+        new THREE.MeshLambertMaterial({ color: '#b98a12', flatShading: true, side: THREE.DoubleSide }),
+      )
+      g.add(bm)
+    }
+    // cortador de canto (chapa parafusada na quina de ataque)
+    const cutter = taperedBox(0.035, 0.4, 0.02, 0.12, 0.22, steel)
+    cutter.position.set(sx * (hw - 0.055), -0.84, 0.85)
+    cutter.rotation.x = 0.95
     g.add(cutter)
   }
 
-  // ---- 4. lábio (borda de corte) com bisel
-  const lip = taperedBox(width + 0.02, 0.12, width + 0.02, 0.04, 0.26, steel)
-  lip.rotation.x = -0.42
-  lip.position.set(0, Y_BOT + 0.06, Z_FRONT - 0.04)
-  g.add(lip)
-  // reforço por baixo do lábio
-  const lipRib = chamferBox(width - 0.2, 0.07, 0.12, steel, 0.02)
-  lipRib.position.set(0, Y_BOT - 0.02, Z_FRONT - 0.2)
-  g.add(lipRib)
+  // ---- chapa de fundo com nervuras (traseira)
+  for (const dx of [-0.3, 0, 0.3]) {
+    const rib = plate(0.075, 0.5, 0.05, steel)
+    rib.position.set(dx * width, -0.32, -0.235)
+    rib.rotation.x = -0.12
+    g.add(rib)
+  }
 
-  // ---- 5. dentes (shank + dente + pino), apontando para frente e para baixo
+  // ---- lábio de corte parafusado
+  const lip = taperedBox(width - 0.03, 0.09, width - 0.05, 0.05, 0.2, steel)
+  lip.rotation.x = -0.35
+  lip.position.set(0, -0.91, 0.99)
+  g.add(lip)
+  for (let i = 0; i < 6; i++) {
+    const bx = (i / 5 - 0.5) * (width - 0.34)
+    const bolt = cylinder(0.022, 0.022, 0.05, steel, 6)
+    bolt.rotation.x = Math.PI / 2 - 0.3
+    bolt.position.set(bx, -0.88, 1.06)
+    g.add(bolt)
+  }
+
+  // ---- dentes (adaptador + ponta + pino)
   for (let i = 0; i < teeth; i++) {
     const k = teeth === 1 ? 0.5 : i / (teeth - 1)
     const x = (k - 0.5) * (width - 0.26)
-    const shank = taperedBox(0.16, 0.18, 0.13, 0.15, 0.22, steel)
-    shank.rotation.x = 0.3
-    shank.position.set(x, Y_BOT + 0.02, Z_FRONT + 0.02)
-    g.add(shank)
-    const tooth = taperedBox(0.13, 0.16, 0.02, 0.03, 0.34, toothMat)
-    tooth.rotation.x = 0.34
-    tooth.position.set(x, Y_BOT - 0.03, Z_FRONT + 0.2)
+    const adapter = taperedBox(0.16, 0.19, 0.13, 0.15, 0.2, steel)
+    adapter.rotation.x = 0.36
+    adapter.position.set(x, -0.93, 1.08)
+    g.add(adapter)
+    const tooth = taperedBox(0.13, 0.17, 0.02, 0.04, 0.38, toothMat)
+    tooth.rotation.x = 0.36
+    tooth.position.set(x, -0.99, 1.24)
     tooth.castShadow = true
     g.add(tooth)
-    const pin = cylinder(0.018, 0.018, 0.19, steel, 6)
+    const pin = cylinder(0.017, 0.017, 0.19, steel, 6)
     pin.rotation.z = Math.PI / 2
-    pin.position.set(x, Y_BOT + 0.06, Z_FRONT + 0.12)
+    pin.position.set(x, -0.87, 1.16)
     g.add(pin)
   }
 
-  // ---- 6. guarda de transbordo (chapa do lábio superior, entre as laterais)
-  const spill = plate(width - 0.14, 0.05, 0.5, mat)
-  spill.position.set(0, Y_TOP - 0.02, 0.42)
-  spill.rotation.x = -0.3
+  // ---- reforço interno do lábio (dentro da boca, discreto)
+  const spill = chamferBox(width - 0.22, 0.035, 0.18, steel, 0.01)
+  spill.position.set(0, -0.3, 1.2)
+  spill.rotation.x = 0.55
   g.add(spill)
-  const spillRib = chamferBox(width - 0.2, 0.06, 0.07, steel, 0.01)
-  spillRib.position.set(0, Y_TOP + 0.01, 0.18)
-  g.add(spillRib)
 
-  // ---- 7. orelhas do pino da caçamba (nas laterais) + orelha do tirante
-  for (const dx of [-1, 1]) {
-    const lug = plate(0.1, 0.3, 0.3, steel)
-    lug.position.set(dx * (hw - 0.09), Y_TOP + 0.1, Z_BACK + 0.05)
+  // ---- orelhas: chapa dupla com boss redondo no pino
+  for (const sx of [-1, 1]) {
+    const lug = plate(0.08, 0.34, 0.6, mat)
+    lug.position.set(sx * (hw - 0.1), -0.1, -0.18)
     g.add(lug)
-    const boss = cylinder(0.07, 0.07, 0.14, steel, 10)
+    const boss = cylinder(0.12, 0.12, 0.1, steel, 14)
     boss.rotation.z = Math.PI / 2
-    boss.position.set(dx * (hw - 0.09), Y_TOP + 0.14, Z_BACK + 0.05)
+    boss.position.set(sx * (hw - 0.1), 0, 0)
     g.add(boss)
+    const bossRing = cylinder(0.062, 0.062, 0.13, steel, 10)
+    bossRing.rotation.z = Math.PI / 2
+    bossRing.position.set(sx * (hw - 0.1), 0, 0)
+    g.add(bossRing)
   }
-  const linkLug = chamferBox(0.22, 0.18, 0.2, steel, 0.02)
-  linkLug.position.set(0, Y_TOP + 0.22, Z_BACK + 0.14)
+  const mainPin = cylinder(0.055, 0.055, width - 0.12, steel, 10)
+  mainPin.rotation.z = Math.PI / 2
+  g.add(mainPin)
+  const beam = chamferBox(width - 0.18, 0.13, 0.18, steel, 0.02)
+  beam.position.set(0, -0.04, -0.3)
+  g.add(beam)
+
+  // ---- orelha do tirante (H-link), atrás e acima do pino
+  const linkLug = chamferBox(0.17, 0.2, 0.15, steel, 0.02)
+  linkLug.position.set(0, 0.14, -0.34)
   g.add(linkLug)
-  const linkPin = cylinder(0.05, 0.05, 0.28, steel, 8)
+  const linkPin = cylinder(0.055, 0.055, 0.24, steel, 10)
   linkPin.rotation.z = Math.PI / 2
-  linkPin.position.set(0, Y_TOP + 0.26, Z_BACK + 0.14)
+  linkPin.position.set(0, 0.2, -0.34)
   g.add(linkPin)
+
+  // ---- calcanhar (chapa de desgaste no fundo traseiro)
+  for (const dx of [-0.34, 0.34]) {
+    const heel = plate(0.22, 0.1, 0.16, steel)
+    heel.position.set(dx, -0.6, -0.06)
+    heel.rotation.x = -0.5
+    g.add(heel)
+  }
 
   return g
 }
@@ -749,6 +824,11 @@ export function operatorCab(
   const gutter = plate(w + 0.14, 0.05, d + 0.14, dark)
   gutter.position.y = h - 0.04
   g.add(gutter)
+  for (const zz of [-0.3, 0, 0.3]) {
+    const roofRib = plate(w - 0.04, 0.03, 0.06, dark)
+    roofRib.position.set(0, h + 0.08, zz)
+    g.add(roofRib)
+  }
   const visor = plate(w + 0.06, 0.05, 0.34, paint)
   visor.position.set(0, h + 0.02, d / 2 + 0.16)
   visor.rotation.x = -0.16
@@ -810,9 +890,13 @@ export function operatorCab(
     strap.position.set(dx - 0.02, h * 0.62, zz + Math.sign(zz) * 0.1)
     g.add(strap)
   }
-  const handle = plate(0.05, 0.05, 0.3, dark)
-  handle.position.set(dx - 0.05, h * 0.32, d * 0.3)
+  const handle = plate(0.055, 0.3, 0.055, dark)
+  handle.position.set(dx - 0.05, h * 0.36, d * 0.26)
   g.add(handle)
+  // soleira de borracha da porta
+  const foot = plate(0.06, 0.03, 0.34, dark)
+  foot.position.set(dx - 0.03, 0.07, d * 0.24)
+  g.add(foot)
   // metade de baixo da porta é chapa (padrão de escavadeira)
   const doorPanel = plate(0.05, h * 0.34, d - 0.3, paint)
   doorPanel.position.set(dx + 0.01, h * 0.24, 0)
