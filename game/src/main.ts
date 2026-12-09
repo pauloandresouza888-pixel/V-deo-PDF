@@ -707,6 +707,7 @@ updateOrientation()
 
 // ---------------------------------------------------------------- HUD
 const fpsEl = document.getElementById('fps')!
+fpsEl.textContent = 'carregando canteiro…'
 const loadFill = document.getElementById('loadFill')!
 const loadPct = document.getElementById('loadPct')!
 const mRpm = document.getElementById('m-rpm') as HTMLElement
