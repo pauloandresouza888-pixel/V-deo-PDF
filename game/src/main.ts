@@ -655,7 +655,7 @@ scene.add(grass.mesh)
     emissive: '#8fa8bd',
     emissiveIntensity: 0.55,
     flatShading: true,
-    fog: false,
+    fog: true,
   })
   const clouds = new THREE.InstancedMesh(geo, mat, puffs)
   const m = new THREE.Matrix4()
@@ -665,14 +665,14 @@ scene.add(grass.mesh)
   const clusters = Math.max(3, Math.round(puffs / 3))
   for (let c = 0; c < clusters; c++) {
     const a = Math.random() * clusterA
-    const r = 300 + Math.random() * 380
+    const r = 620 + Math.random() * 760
     const cx = Math.cos(a) * r
     const cz = Math.sin(a) * r
-    const cy = 120 + Math.random() * 90
-    const spread = 26 + Math.random() * 26
+    const cy = 260 + Math.random() * 150
+    const spread = 34 + Math.random() * 34
     const n = 2 + Math.floor(Math.random() * 3)
     for (let i = 0; i < n && k < puffs; i++, k++) {
-      const sc = 12 + Math.random() * 16
+      const sc = 16 + Math.random() * 20
       q.setFromEuler(new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3))
       m.compose(
         new THREE.Vector3(

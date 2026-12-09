@@ -631,8 +631,8 @@ export function addOutlines(
   root: THREE.Object3D,
   minRadius = 0.45,
   color = 0x16160f,
-  opacity = 0.5,
-  maxCount = 40,
+  opacity = 0.72,
+  maxCount = 46,
 ): THREE.LineSegments[] {
   const mat = new THREE.LineBasicMaterial({
     color,
