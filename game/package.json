@@ -10,7 +10,8 @@
     "ios:add": "npx cap add ios",
     "ios:sync": "npm run build && npx cap sync ios",
     "ios:open": "npx cap open ios",
-    "android:add": "npx cap add android"
+    "android:add": "npx cap add android",
+    "publish:pages": "vite build --outDir ../jogo --emptyOutDir"
   },
   "dependencies": {
     "three": "^0.187.0"

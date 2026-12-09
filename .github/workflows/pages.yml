@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'game/**'
+      - 'jogo/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -32,11 +33,15 @@ jobs:
         run: npm ci || npm install
       - name: Build (Vite)
         working-directory: game
-        run: npm run build
+        run: npm run build -- --outDir ../site/jogo --emptyOutDir
+      - name: Manter o app da raiz (PDF Video Aula) no lugar
+        run: |
+          if [ -f index.html ]; then cp index.html site/; fi
+          if [ -d assets ]; then cp -r assets site/ 2>/dev/null || true; fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: game/dist
+          path: site
 
   deploy:
     needs: build
