@@ -1,0 +1,256 @@
+/**
+ * Áudio 100% sintetizado (sem arquivos): diesel, hidráulica e terra.
+ * O motor responde ao acelerador e à carga; a hidráulica "chia" quando as
+ * juntas se movem; a terra raspa quando a caçamba corta.
+ *
+ * Começa só depois do primeiro toque/tecla (política de autoplay dos browsers).
+ */
+
+export type AudioParams = {
+  rpm: number // 0..1
+  hydraulic: number // 0..1 (intensidade de movimento das juntas)
+  digging: number // 0..1
+  load: number // 0..1
+}
+
+export class MachineAudio {
+  private ctx: AudioContext | null = null
+  private master: GainNode | null = null
+  private engineGain: GainNode | null = null
+  private engineFilter: BiquadFilterNode | null = null
+  private oscMain: OscillatorNode | null = null
+  private oscSub: OscillatorNode | null = null
+  private lfo: OscillatorNode | null = null
+  private rumbleGain: GainNode | null = null
+  private hydGain: GainNode | null = null
+  private hydOsc: OscillatorNode | null = null
+  private dirtGain: GainNode | null = null
+  private noise: AudioBuffer | null = null
+  private rainGain: GainNode | null = null
+
+  started = false
+  enabled = true
+
+  start() {
+    if (this.started) return
+    const Ctor = window.AudioContext || (window as any).webkitAudioContext
+    if (!Ctor) return
+    const ctx: AudioContext = new Ctor()
+    this.ctx = ctx
+    this.started = true
+
+    const master = ctx.createGain()
+    master.gain.value = this.enabled ? 0.9 : 0
+    master.connect(ctx.destination)
+    this.master = master
+
+    // ---------------- motor
+    const engineGain = ctx.createGain()
+    engineGain.gain.value = 0.05
+    const engineFilter = ctx.createBiquadFilter()
+    engineFilter.type = 'lowpass'
+    engineFilter.frequency.value = 380
+    engineFilter.Q.value = 0.8
+
+    const oscMain = ctx.createOscillator()
+    oscMain.type = 'sawtooth'
+    oscMain.frequency.value = 48
+    const oscSub = ctx.createOscillator()
+    oscSub.type = 'square'
+    oscSub.frequency.value = 24
+
+    const subGain = ctx.createGain()
+    subGain.gain.value = 0.45
+
+    oscMain.connect(engineFilter)
+    oscSub.connect(subGain).connect(engineFilter)
+    engineFilter.connect(engineGain).connect(master)
+
+    // "bater" do diesel: LFO modulando o ganho
+    const lfo = ctx.createOscillator()
+    lfo.type = 'sine'
+    lfo.frequency.value = 9
+    const lfoGain = ctx.createGain()
+    lfoGain.gain.value = 0.035
+    lfo.connect(lfoGain).connect(engineGain.gain)
+
+    oscMain.start()
+    oscSub.start()
+    lfo.start()
+
+    // ---------------- ronco (ruído filtrado)
+    const noiseBuf = this.noiseBuffer(ctx)
+    const rumble = ctx.createBufferSource()
+    rumble.buffer = noiseBuf
+    rumble.loop = true
+    const rumbleFilter = ctx.createBiquadFilter()
+    rumbleFilter.type = 'bandpass'
+    rumbleFilter.frequency.value = 150
+    rumbleFilter.Q.value = 1.1
+    const rumbleGain = ctx.createGain()
+    rumbleGain.gain.value = 0.05
+    rumble.connect(rumbleFilter).connect(rumbleGain).connect(master)
+    rumble.start()
+
+    // ---------------- hidráulica
+    const hydOsc = ctx.createOscillator()
+    hydOsc.type = 'triangle'
+    hydOsc.frequency.value = 820
+    const hydFilter = ctx.createBiquadFilter()
+    hydFilter.type = 'bandpass'
+    hydFilter.frequency.value = 1100
+    hydFilter.Q.value = 2.5
+    const hydGain = ctx.createGain()
+    hydGain.gain.value = 0
+    hydOsc.connect(hydFilter).connect(hydGain).connect(master)
+    hydOsc.start()
+
+    // ---------------- terra
+    const dirt = ctx.createBufferSource()
+    dirt.buffer = noiseBuf
+    dirt.loop = true
+    const dirtFilter = ctx.createBiquadFilter()
+    dirtFilter.type = 'lowpass'
+    dirtFilter.frequency.value = 900
+    const dirtGain = ctx.createGain()
+    dirtGain.gain.value = 0
+    dirt.connect(dirtFilter).connect(dirtGain).connect(master)
+    dirt.start()
+
+    this.engineGain = engineGain
+    this.engineFilter = engineFilter
+    this.oscMain = oscMain
+    this.oscSub = oscSub
+    this.lfo = lfo
+    this.rumbleGain = rumbleGain
+    this.hydGain = hydGain
+    this.hydOsc = hydOsc
+    // ---------------- chuva
+    const rain = ctx.createBufferSource()
+    rain.buffer = noiseBuf
+    rain.loop = true
+    rain.playbackRate.value = 1.6
+    const rainFilter = ctx.createBiquadFilter()
+    rainFilter.type = 'highpass'
+    rainFilter.frequency.value = 1400
+    const rainGain = ctx.createGain()
+    rainGain.gain.value = 0
+    rain.connect(rainFilter).connect(rainGain).connect(master)
+    rain.start()
+    this.rainGain = rainGain
+
+    this.dirtGain = dirtGain
+    this.noise = noiseBuf
+
+    ctx.resume().catch(() => {})
+  }
+
+  private noiseBuffer(ctx: AudioContext) {
+    const len = ctx.sampleRate * 2
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+    const data = buf.getChannelData(0)
+    let last = 0
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1
+      last = (last + 0.02 * white) / 1.02
+      data[i] = last * 3.5
+    }
+    return buf
+  }
+
+  /**
+   * Impacto de terra caindo (one-shot). `power` 0..1 controla volume/brilho.
+   * Sinte: ruído em band-pass descendo + "thump" senoidal grave.
+   */
+  impact(power = 1) {
+    const ctx = this.ctx
+    const master = this.master
+    if (!ctx || !master || !this.noise || !this.enabled) return
+    const t = ctx.currentTime
+    const amp = Math.max(0.05, Math.min(1, power))
+
+    const src = ctx.createBufferSource()
+    src.buffer = this.noise
+    src.playbackRate.value = 0.7 + Math.random() * 0.5
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.setValueAtTime(520 + Math.random() * 320, t)
+    bp.frequency.exponentialRampToValueAtTime(160, t + 0.3)
+    bp.Q.value = 0.9
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(0.28 * amp, t + 0.012)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32)
+    src.connect(bp).connect(g).connect(master)
+    src.start(t, Math.random() * 0.8)
+    src.stop(t + 0.36)
+
+    const thump = ctx.createOscillator()
+    thump.type = 'sine'
+    thump.frequency.setValueAtTime(110, t)
+    thump.frequency.exponentialRampToValueAtTime(42, t + 0.22)
+    const tg = ctx.createGain()
+    tg.gain.setValueAtTime(0.0001, t)
+    tg.gain.exponentialRampToValueAtTime(0.32 * amp, t + 0.015)
+    tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.26)
+    thump.connect(tg).connect(master)
+    thump.start(t)
+    thump.stop(t + 0.3)
+  }
+
+  /** raspada metálica da caçamba (curta). */
+  scrape(power = 1) {
+    const ctx = this.ctx
+    const master = this.master
+    if (!ctx || !master || !this.noise || !this.enabled) return
+    const t = ctx.currentTime
+    const src = ctx.createBufferSource()
+    src.buffer = this.noise
+    src.playbackRate.value = 1.4 + Math.random() * 0.6
+    const hp = ctx.createBiquadFilter()
+    hp.type = 'highpass'
+    hp.frequency.value = 1600
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(0.09 * power, t + 0.02)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16)
+    src.connect(hp).connect(g).connect(master)
+    src.start(t, Math.random() * 1.2)
+    src.stop(t + 0.2)
+  }
+
+  toggle() {
+    this.enabled = !this.enabled
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(this.enabled ? 0.9 : 0, this.ctx.currentTime, 0.08)
+    }
+    return this.enabled
+  }
+
+  /** volume da chuva 0..1 */
+  setRain(level: number) {
+    if (!this.ctx || !this.rainGain) return
+    this.rainGain.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.14, this.ctx.currentTime, 0.35)
+  }
+
+  update(p: AudioParams) {
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    const set = (param: AudioParam | undefined | null, v: number, tc = 0.09) => {
+      if (param) param.setTargetAtTime(v, t, tc)
+    }
+
+    const rpm = Math.max(0, Math.min(1, p.rpm))
+    const f = 40 + rpm * 62
+    set(this.oscMain?.frequency, f)
+    set(this.oscSub?.frequency, f * 0.5)
+    set(this.lfo?.frequency, 6 + rpm * 14)
+    set(this.engineFilter?.frequency, 260 + rpm * 820)
+    set(this.engineGain?.gain, 0.045 + rpm * 0.13)
+    set(this.rumbleGain?.gain, 0.03 + rpm * 0.06)
+
+    set(this.hydGain?.gain, p.hydraulic * 0.045)
+    set(this.hydOsc?.frequency, 720 + p.hydraulic * 480)
+    set(this.dirtGain?.gain, p.digging * 0.13)
+  }
+}

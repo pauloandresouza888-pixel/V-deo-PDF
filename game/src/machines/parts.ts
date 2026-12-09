@@ -1,0 +1,851 @@
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+
+/**
+ * Kit de modelagem procedural — peças com cara de máquina de verdade.
+ *
+ * Tudo é construído a partir de perfis (ExtrudeGeometry) e tubos, não de
+ * caixas cruas. O objetivo é silhueta industrial: cantos arredondados,
+ * chapas, tubulações que acompanham o chassi e esteiras contínuas.
+ */
+
+const UP = new THREE.Vector3(0, 1, 0)
+const FWD = new THREE.Vector3(0, 0, 1)
+
+/** retângulo com cantos arredondados (para extrudar) */
+function roundedRect(w: number, h: number, r: number): THREE.Shape {
+  const x = -w / 2
+  const y = -h / 2
+  const rr = Math.max(0.01, Math.min(r, Math.min(w, h) / 2 - 0.001))
+  const s = new THREE.Shape()
+  s.moveTo(x + rr, y)
+  s.lineTo(x + w - rr, y)
+  s.quadraticCurveTo(x + w, y, x + w, y + rr)
+  s.lineTo(x + w, y + h - rr)
+  s.quadraticCurveTo(x + w, y + h, x + w - rr, y + h)
+  s.lineTo(x + rr, y + h)
+  s.quadraticCurveTo(x, y + h, x, y + h - rr)
+  s.lineTo(x, y + rr)
+  s.quadraticCurveTo(x, y, x + rr, y)
+  return s
+}
+
+/** caixa com cantos e arestas chanfrados — substitui BoxGeometry em tudo */
+export function chamferBox(
+  w: number,
+  h: number,
+  d: number,
+  mat: THREE.Material,
+  bevel = 0.035,
+): THREE.Mesh {
+  const geo = new THREE.ExtrudeGeometry(roundedRect(w, h, Math.min(w, h) * 0.14), {
+    depth: Math.max(0.01, d - bevel * 2),
+    bevelEnabled: bevel > 0,
+    bevelSize: bevel,
+    bevelThickness: bevel,
+    bevelSegments: 1,
+    curveSegments: 3,
+    steps: 1,
+  })
+  geo.translate(0, 0, -(d - bevel * 2) / 2)
+  geo.computeVertexNormals()
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.castShadow = true
+  return mesh
+}
+
+export function cylinder(
+  rTop: number,
+  rBot: number,
+  len: number,
+  mat: THREE.Material,
+  seg = 10,
+): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, len, seg, 1), mat)
+  m.castShadow = true
+  return m
+}
+
+/** tubo seguindo uma polilinha (mangueiras, corrimãos, escapamento) */
+export function tube(points: Array<[number, number, number]>, radius: number, mat: THREE.Material): THREE.Mesh {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)))
+  const geo = new THREE.TubeGeometry(curve, Math.max(8, points.length * 5), radius, 5, false)
+  const m = new THREE.Mesh(geo, mat)
+  m.castShadow = true
+  return m
+}
+
+/** placa fina (chapas de reforço, degraus, soleiras) */
+export function plate(w: number, h: number, d: number, mat: THREE.Material): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
+  m.castShadow = true
+  return m
+}
+
+/**
+ * Caixa com seção trapezoidal (braços, lanças, torres).
+ * Perfil retangular que afina ao longo do comprimento em +Z.
+ */
+export function taperedBox(
+  w1: number,
+  h1: number,
+  w2: number,
+  h2: number,
+  len: number,
+  material: THREE.Material,
+): THREE.Mesh {
+  const z0 = 0
+  const z1 = len
+  const a = [
+    [-w1 / 2, -h1 / 2, z0],
+    [w1 / 2, -h1 / 2, z0],
+    [w1 / 2, h1 / 2, z0],
+    [-w1 / 2, h1 / 2, z0],
+  ]
+  const b = [
+    [-w2 / 2, -h2 / 2, z1],
+    [w2 / 2, -h2 / 2, z1],
+    [w2 / 2, h2 / 2, z1],
+    [-w2 / 2, h2 / 2, z1],
+  ]
+  const verts: number[] = []
+  const quad = (p0: number[], p1: number[], p2: number[], p3: number[]) => {
+    verts.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3)
+  }
+  quad(a[0], a[1], b[1], b[0])
+  quad(a[3], b[3], b[2], a[2])
+  quad(a[0], b[0], b[3], a[3])
+  quad(a[1], a[2], b[2], b[1])
+  quad(a[3], a[2], a[1], a[0])
+  quad(b[0], b[1], b[2], b[3])
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+  geo.computeVertexNormals()
+  const mesh = new THREE.Mesh(geo, material)
+  mesh.castShadow = true
+  return mesh
+}
+
+/**
+ * Braço com "joelho": dois trechos afunilados soldados com ângulo.
+ * Usado na lança da escavadeira e nos braços da pá carregadeira.
+ */
+export function kinkedArm(
+  w1: number,
+  h1: number,
+  wm: number,
+  hm: number,
+  w2: number,
+  h2: number,
+  l1: number,
+  l2: number,
+  bend: number,
+  mat: THREE.Material,
+): THREE.Group {
+  const g = new THREE.Group()
+  const first = taperedBox(w1, h1, wm, hm, l1, mat)
+  g.add(first)
+
+  const knee = new THREE.Group()
+  knee.position.set(0, 0, l1)
+  knee.rotation.x = -bend
+  const second = taperedBox(wm, hm, w2, h2, l2, mat)
+  knee.add(second)
+  // reforço no joelho
+  const gusset = chamferBox(wm * 1.06, hm * 1.06, 0.16, mat, 0.02)
+  gusset.position.set(0, 0, 0.02)
+  knee.add(gusset)
+  g.add(knee)
+  return g
+}
+
+/**
+ * Caçamba de verdade: chapa curva (fundo + costas) aberta em cima, duas
+ * chapas laterais, lábio superior, borda de corte e dentes.
+ */
+export function bucketShell(
+  width: number,
+  mat: THREE.Material,
+  steel: THREE.Material,
+  teeth = 5,
+  toothMat: THREE.Material = steel,
+): THREE.Group {
+  const g = new THREE.Group()
+  const hw = width / 2
+
+  // perfil lateral (z,y): da boca (fundo) sobe pelas costas e vai até a borda de corte
+  const prof: Array<[number, number]> = [
+    [0.04, 0.6],
+    [0.0, 0.34],
+    [0.06, 0.06],
+    [0.2, -0.18],
+    [0.42, -0.38],
+    [0.7, -0.48],
+    [1.0, -0.48],
+    [1.16, -0.4],
+  ]
+
+  // ---- 1. chapa curva do fundo (dupla face: é o interior que segura a terra)
+  const verts: number[] = []
+  for (let i = 0; i < prof.length - 1; i++) {
+    const [z0, y0] = prof[i]
+    const [z1, y1] = prof[i + 1]
+    verts.push(-hw, y0, z0, hw, y0, z0, hw, y1, z1)
+    verts.push(-hw, y0, z0, hw, y1, z1, -hw, y1, z1)
+  }
+  const shellGeo = new THREE.BufferGeometry()
+  shellGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+  shellGeo.computeVertexNormals()
+  const shell = new THREE.Mesh(
+    shellGeo,
+    new THREE.MeshLambertMaterial({
+      color: (mat as THREE.MeshLambertMaterial).color,
+      flatShading: true,
+      side: THREE.DoubleSide,
+    }),
+  )
+  shell.castShadow = true
+  g.add(shell)
+
+  // ---- 2. laterais maciças (as "bochechas" que fecham a concha)
+  const cheek = new THREE.Shape()
+  cheek.moveTo(prof[0][0], prof[0][1])
+  for (let i = 1; i < prof.length; i++) cheek.lineTo(prof[i][0], prof[i][1])
+  cheek.lineTo(1.16, -0.2)
+  cheek.lineTo(0.82, 0.12)
+  cheek.lineTo(0.42, 0.44)
+  cheek.lineTo(0.1, 0.6)
+  cheek.closePath()
+  const cheekGeo = new THREE.ExtrudeGeometry(cheek, {
+    depth: 0.07,
+    bevelEnabled: false,
+    curveSegments: 2,
+  })
+  cheekGeo.rotateY(-Math.PI / 2)
+  cheekGeo.computeVertexNormals()
+  for (const sx of [-1, 1]) {
+    const m = new THREE.Mesh(cheekGeo, mat)
+    m.position.set(sx * hw - (sx > 0 ? 0 : 0.07), 0, 0)
+    m.castShadow = true
+    g.add(m)
+    // chapa de desgaste colada na face externa da bochecha
+    const wear = new THREE.Mesh(cheekGeo, steel)
+    wear.scale.set(0.1, 0.86, 0.86)
+    wear.position.set(sx * (hw + 0.004) - (sx > 0 ? 0 : 0.01), 0.0, 0.12)
+    wear.castShadow = true
+    g.add(wear)
+    // borda superior da bochecha (perfil em U, dá espessura à boca)
+    const flange = plate(0.1, 0.07, 0.5, steel)
+    flange.position.set(sx * (hw - 0.02), 0.6, 0.14)
+    flange.rotation.x = 0.1
+    g.add(flange)
+  }
+
+  // ---- 3. viga de torção no topo traseiro (onde soldam as orelhas)
+  const beam = chamferBox(width * 0.98, 0.17, 0.28, steel, 0.03)
+  beam.position.set(0, 0.6, 0.04)
+  g.add(beam)
+
+  // ---- 4. nervuras no dorso (seguem a curva, do lado de fora)
+  for (const dx of [-0.36, 0, 0.36]) {
+    const rib1 = plate(0.075, 0.4, 0.13, steel)
+    rib1.position.set(dx, 0.42, 0.02)
+    rib1.rotation.x = -0.5
+    g.add(rib1)
+    const rib2 = plate(0.075, 0.34, 0.13, steel)
+    rib2.position.set(dx, 0.14, 0.19)
+    rib2.rotation.x = -0.9
+    g.add(rib2)
+    const rib3 = plate(0.075, 0.3, 0.12, steel)
+    rib3.position.set(dx, -0.16, 0.44)
+    rib3.rotation.x = -1.15
+    g.add(rib3)
+  }
+
+  // ---- 5. borda de corte: chapa biselada na frente do fundo
+  const edge = plate(width * 0.99, 0.13, 0.32, steel)
+  edge.position.set(0, -0.46, 1.19)
+  edge.rotation.x = 0.2
+  g.add(edge)
+  // cantoneiras (cortadores de canto)
+  for (const sx of [-1, 1]) {
+    const corner = taperedBox(0.09, 0.3, 0.05, 0.16, 0.34, steel)
+    corner.position.set(sx * (hw - 0.06), -0.34, 1.02)
+    corner.rotation.x = 0.5
+    corner.rotation.z = sx * 0.12
+    g.add(corner)
+  }
+
+  // ---- 6. dentes: adaptador soldado + dente afunilado com ponta viva
+  for (let i = 0; i < teeth; i++) {
+    const t = teeth === 1 ? 0.5 : i / (teeth - 1)
+    const x = (t - 0.5) * (width - 0.24)
+    const adapter = taperedBox(0.2, 0.19, 0.19, 0.17, 0.13, steel)
+    adapter.position.set(x, -0.45, 1.2)
+    g.add(adapter)
+    const tooth = taperedBox(0.175, 0.155, 0.05, 0.05, 0.36, toothMat)
+    tooth.position.set(x, -0.47, 1.31)
+    tooth.rotation.x = 0.22
+    tooth.castShadow = true
+    g.add(tooth)
+  }
+
+  // ---- 7. orelhas de engate (pino do braço) e orelha do tirante
+  for (const dx of [-0.26, 0.26]) {
+    const lug = chamferBox(0.14, 0.4, 0.26, steel, 0.02)
+    lug.position.set(dx, 0.66, -0.02)
+    g.add(lug)
+    const pin = cylinder(0.055, 0.055, 0.1, steel, 8)
+    pin.rotation.z = Math.PI / 2
+    pin.position.set(dx - Math.sign(dx) * 0.0, 0.74, -0.02)
+    g.add(pin)
+  }
+  const linkLug = chamferBox(0.17, 0.22, 0.24, steel, 0.02)
+  linkLug.position.set(0, 0.82, -0.04)
+  g.add(linkLug)
+
+  // ---- 8. reforço do calcanhar (costas da caçamba)
+  const heel = plate(width * 0.94, 0.14, 0.22, steel)
+  heel.position.set(0, 0.1, 0.12)
+  heel.rotation.x = 0.85
+  g.add(heel)
+
+  return g
+}
+
+/** perfil lateral (z,y) extrudado na largura — peças com "barriga" de máquina real */
+export function extrudedProfile(
+  pts: Array<[number, number]>,
+  width: number,
+  mat: THREE.Material,
+  bevel = 0.025,
+): THREE.Mesh {
+  const shape = new THREE.Shape()
+  shape.moveTo(pts[0][0], pts[0][1])
+  for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], pts[i][1])
+  shape.closePath()
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.02, width - bevel * 2),
+    bevelEnabled: bevel > 0,
+    bevelSize: bevel,
+    bevelThickness: bevel,
+    bevelSegments: 1,
+    curveSegments: 2,
+  })
+  geo.rotateY(-Math.PI / 2)
+  geo.translate(width / 2, 0, 0)
+  geo.computeVertexNormals()
+  const mesh = new THREE.Mesh(geo, mat)
+  mesh.castShadow = true
+  return mesh
+}
+
+// ---------------------------------------------------------------- esteiras
+const TRACK_SHOES = 34
+
+export type TrackBelt = {
+  group: THREE.Group
+  shoes: THREE.InstancedMesh
+  bars: THREE.InstancedMesh
+  /** avança as sapatas (metros percorridos) */
+  advance(dist: number): void
+}
+
+/**
+ * Esteira contínua: sapatas instanciadas percorrendo um circuito tipo estádio.
+ * A altura do circuito bate com o chassi, então a sapata "abraça" o solo.
+ */
+export function trackBelt(
+  len: number,
+  width: number,
+  radius: number,
+  mat: THREE.Material,
+  grouserMat: THREE.Material = mat,
+): TrackBelt {
+  const straight = Math.max(0.2, len - radius * 2)
+  const perim = straight * 2 + Math.PI * 2 * radius
+
+  const shoeLen = perim / TRACK_SHOES
+  const plateGeo = new THREE.BoxGeometry(width, 0.075, shoeLen)
+  const barGeo = new THREE.BoxGeometry(width * 0.14, 0.09, shoeLen * 0.52)
+  barGeo.translate(0, 0.075, 0)
+  const geo = mergeGeometries([plateGeo, barGeo]) ?? plateGeo
+  const shoes = new THREE.InstancedMesh(geo, mat, TRACK_SHOES)
+  shoes.castShadow = true
+  shoes.frustumCulled = false
+
+  // garra (grouser) em material próprio: dá contraste de sapata por sapata
+  const bars = new THREE.InstancedMesh(barGeo, grouserMat, TRACK_SHOES)
+  bars.frustumCulled = false
+
+  const group = new THREE.Group()
+  group.add(shoes)
+  group.add(bars)
+
+  const pos = new THREE.Vector3()
+  const tan = new THREE.Vector3()
+  const out = new THREE.Vector3()
+  const xAxis = new THREE.Vector3()
+  const basis = new THREE.Matrix4()
+  const rot = new THREE.Quaternion()
+  const scale = new THREE.Vector3(1, 1, 1)
+  const mat4 = new THREE.Matrix4()
+
+  const sample = (s: number, p: THREE.Vector3, t: THREE.Vector3, o: THREE.Vector3) => {
+    const q = ((s % perim) + perim) % perim
+    if (q < straight) {
+      // trecho inferior (indo para frente)
+      p.set(0, -radius, -straight / 2 + q)
+      t.set(0, 0, 1)
+      o.set(0, -1, 0)
+    } else if (q < straight + Math.PI * radius) {
+      // frente (meia volta)
+      const th = (q - straight) / radius
+      p.set(0, -radius * Math.cos(th), straight / 2 + radius * Math.sin(th))
+      t.set(0, Math.sin(th), Math.cos(th))
+      o.set(0, -Math.cos(th), Math.sin(th))
+    } else if (q < straight * 2 + Math.PI * radius) {
+      // trecho superior (voltando)
+      p.set(0, radius, straight / 2 - (q - straight - Math.PI * radius))
+      t.set(0, 0, -1)
+      o.set(0, 1, 0)
+    } else {
+      // traseira
+      const th = (q - straight * 2 - Math.PI * radius) / radius
+      p.set(0, radius * Math.cos(th), -straight / 2 - radius * Math.sin(th))
+      t.set(0, -Math.sin(th), -Math.cos(th))
+      o.set(0, Math.cos(th), -Math.sin(th))
+    }
+  }
+
+  let phase = 0
+  const place = () => {
+    for (let i = 0; i < TRACK_SHOES; i++) {
+      const s = (i / TRACK_SHOES) * perim + phase
+      sample(s, pos, tan, out)
+      xAxis.set(-1, 0, 0)
+      basis.makeBasis(xAxis, out, tan)
+      rot.setFromRotationMatrix(basis)
+      mat4.compose(pos, rot, scale)
+      shoes.setMatrixAt(i, mat4)
+      bars.setMatrixAt(i, mat4)
+    }
+    shoes.instanceMatrix.needsUpdate = true
+    bars.instanceMatrix.needsUpdate = true
+  }
+  place()
+
+  return {
+    group,
+    shoes,
+    bars,
+    advance(dist: number) {
+      phase = (phase + dist) % perim
+      place()
+    },
+  }
+}
+
+/** parafusos/porcas em círculo (flanges, pinos) — uma chamada, 1 draw call */
+export function boltRing(
+  parent: THREE.Object3D,
+  radius: number,
+  count: number,
+  boltR: number,
+  len: number,
+  mat: THREE.Material,
+  axis: 'x' | 'y' | 'z' = 'x',
+  position: [number, number, number] = [0, 0, 0],
+): THREE.InstancedMesh {
+  const geo = new THREE.CylinderGeometry(boltR, boltR, len, 6)
+  const mesh = new THREE.InstancedMesh(geo, mat, count)
+  const m = new THREE.Matrix4()
+  const q = new THREE.Quaternion()
+  const p = new THREE.Vector3()
+  const s = new THREE.Vector3(1, 1, 1)
+  const rot = new THREE.Euler(
+    axis === 'x' ? 0 : axis === 'z' ? Math.PI / 2 : 0,
+    0,
+    axis === 'x' ? Math.PI / 2 : 0,
+  )
+  q.setFromEuler(rot)
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2
+    const ca = Math.cos(a) * radius
+    const sa = Math.sin(a) * radius
+    const ox = axis === 'y' ? ca : axis === 'z' ? ca : 0
+    const oy = axis === 'x' ? ca : axis === 'z' ? sa : 0
+    const oz = axis === 'x' ? sa : axis === 'y' ? sa : 0
+    p.set(position[0] + ox, position[1] + oy, position[2] + oz)
+    m.compose(p, q, s)
+    mesh.setMatrixAt(i, m)
+  }
+  mesh.instanceMatrix.needsUpdate = true
+  parent.add(mesh)
+  return mesh
+}
+
+/** grade de ventilação (uma malha instanciada de ripas) */
+export function louverPanel(
+  w: number,
+  h: number,
+  count: number,
+  mat: THREE.Material,
+  vertical = false,
+): THREE.Group {
+  const g = new THREE.Group()
+  const geo = vertical
+    ? new THREE.BoxGeometry(w / count * 0.55, h, 0.05)
+    : new THREE.BoxGeometry(w, h / count * 0.5, 0.05)
+  const mesh = new THREE.InstancedMesh(geo, mat, count)
+  const m = new THREE.Matrix4()
+  const q = new THREE.Quaternion()
+  const p = new THREE.Vector3()
+  const s = new THREE.Vector3(1, 1, 1)
+  for (let i = 0; i < count; i++) {
+    const t = count === 1 ? 0.5 : i / (count - 1) - 0.5
+    if (vertical) p.set(t * w, 0, 0)
+    else p.set(0, t * h, 0)
+    m.compose(p, q, s)
+    mesh.setMatrixAt(i, m)
+  }
+  mesh.instanceMatrix.needsUpdate = true
+  g.add(mesh)
+  return g
+}
+
+/** placa antiderrapante: base escura + nervuras */
+export function treadPlate(w: number, d: number, mat: THREE.Material, ribMat: THREE.Material): THREE.Group {
+  const g = new THREE.Group()
+  const base = plate(w, 0.05, d, mat)
+  g.add(base)
+  const ribs = Math.max(2, Math.floor(d / 0.16))
+  const ribGeo = new THREE.BoxGeometry(w * 0.92, 0.02, 0.035)
+  const mesh = new THREE.InstancedMesh(ribGeo, ribMat, ribs)
+  const m = new THREE.Matrix4()
+  for (let i = 0; i < ribs; i++) {
+    const z = -d / 2 + (i + 0.5) * (d / ribs)
+    m.makeTranslation(0, 0.035, z)
+    mesh.setMatrixAt(i, m)
+  }
+  mesh.instanceMatrix.needsUpdate = true
+  g.add(mesh)
+  return g
+}
+
+/** farol de trabalho (carcaça + lente) */
+export function workLight(
+  housing: THREE.Material,
+  lens: THREE.Material,
+  size = 0.16,
+): THREE.Group {
+  const g = new THREE.Group()
+  const body = chamferBox(size, size * 0.8, size * 0.7, housing, 0.012)
+  g.add(body)
+  const face = plate(size * 0.78, size * 0.62, 0.03, lens)
+  face.position.z = size * 0.36
+  g.add(face)
+  return g
+}
+
+// ---------------------------------------------------------------- rodas
+export type Wheel = { group: THREE.Group; spin(angle: number): void }
+
+/** pneu com banda de rodagem, aro e cubo (eixo em X) */
+export function wheelAssembly(
+  radius: number,
+  width: number,
+  rubber: THREE.Material,
+  rimMat: THREE.Material,
+  lugs = 9,
+): Wheel {
+  const g = new THREE.Group()
+
+  const tireGeo = new THREE.CylinderGeometry(radius, radius, width, 14, 1)
+  tireGeo.rotateZ(Math.PI / 2)
+  const tire = new THREE.Mesh(tireGeo, rubber)
+  tire.castShadow = true
+  g.add(tire)
+
+  // banda de rodagem: blocos ao redor do pneu
+  const lugGeo = new THREE.BoxGeometry(width * 0.92, 0.07, radius * 0.34)
+  const lugMesh = new THREE.InstancedMesh(lugGeo, rubber, lugs)
+  lugMesh.castShadow = true
+  const m = new THREE.Matrix4()
+  const q = new THREE.Quaternion()
+  const p = new THREE.Vector3()
+  const s = new THREE.Vector3(1, 1, 1)
+  for (let i = 0; i < lugs; i++) {
+    const a = (i / lugs) * Math.PI * 2
+    p.set(0, Math.cos(a) * (radius - 0.01), Math.sin(a) * (radius - 0.01))
+    q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -a)
+    m.compose(p, q, s)
+    lugMesh.setMatrixAt(i, m)
+  }
+  g.add(lugMesh)
+
+  const rimGeo = new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, width * 1.02, 12)
+  rimGeo.rotateZ(Math.PI / 2)
+  const rim = new THREE.Mesh(rimGeo, rimMat)
+  g.add(rim)
+
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.2, radius * 0.2, width * 1.22, 8), rimMat)
+  hub.rotation.z = Math.PI / 2
+  g.add(hub)
+
+  const inner = new THREE.Group()
+  inner.add(g)
+
+  return {
+    group: inner,
+    spin(angle: number) {
+      g.rotation.x += angle
+    },
+  }
+}
+
+// ---------------------------------------------------------------- cabine
+/**
+ * Cabine de operador: piso, teto com beira, 4 montantes, vidros e interior
+ * (banco, dois manches, painel e pedais).
+ */
+export function operatorCab(
+  w: number,
+  h: number,
+  d: number,
+  paint: THREE.Material,
+  dark: THREE.Material,
+  glass: THREE.Material,
+  seatMat: THREE.Material,
+): { group: THREE.Group; seat: THREE.Vector3 } {
+  const g = new THREE.Group()
+  const post = 0.1
+
+  // piso com saia (a cabine assenta sobre um caixão, não numa folha)
+  const floor = chamferBox(w, 0.16, d, paint, 0.02)
+  floor.position.y = 0.08
+  g.add(floor)
+  const skirt = plate(w + 0.04, 0.1, d + 0.04, dark)
+  skirt.position.y = 0.03
+  g.add(skirt)
+
+  // colunas de canto com espessura de verdade
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const p = chamferBox(post, h, post, paint, 0.02)
+      p.position.set((sx * (w - post)) / 2, h / 2, (sz * (d - post)) / 2)
+      g.add(p)
+    }
+  }
+  // travessa superior e inferior em volta do vidro
+  for (const y of [0.2, h - 0.1]) {
+    for (const sz of [-1, 1]) {
+      const rail = plate(w - 0.06, 0.16, 0.08, paint)
+      rail.position.set(0, y, (sz * (d - 0.06)) / 2)
+      g.add(rail)
+    }
+    for (const sx of [-1, 1]) {
+      const rail = plate(0.08, 0.16, d - 0.06, paint)
+      rail.position.set((sx * (w - 0.06)) / 2, y, 0)
+      g.add(rail)
+    }
+  }
+
+  // teto com calha e quebra-sol
+  const roof = chamferBox(w + 0.08, 0.14, d + 0.08, paint, 0.03)
+  roof.position.y = h
+  g.add(roof)
+  const gutter = plate(w + 0.14, 0.05, d + 0.14, dark)
+  gutter.position.y = h - 0.04
+  g.add(gutter)
+  const visor = plate(w + 0.06, 0.05, 0.34, paint)
+  visor.position.set(0, h + 0.02, d / 2 + 0.16)
+  visor.rotation.x = -0.16
+  g.add(visor)
+
+  // vidros: frente, traseira e os dois lados
+  const front = plate(w - 0.2, h - 0.42, 0.03, glass)
+  front.position.set(0, h / 2 + 0.02, d / 2 - 0.05)
+  g.add(front)
+  // limpador
+  const wiperPivot = new THREE.Group()
+  wiperPivot.position.set(-w * 0.18, 0.28, d / 2 - 0.02)
+  const wiper = plate(0.03, 0.03, 0.42, dark)
+  wiper.position.z = 0.2
+  wiperPivot.rotation.x = 0.5
+  wiperPivot.add(wiper)
+  g.add(wiperPivot)
+
+  const back = plate(w - 0.2, h - 0.5, 0.03, glass)
+  back.position.set(0, h / 2, -d / 2 + 0.05)
+  g.add(back)
+
+  for (const sx of [-1, 1]) {
+    // janela grande em cima + chapa embaixo (é assim que a cabine é feita)
+    const side = plate(0.03, h - 0.72, d - 0.24, glass)
+    side.position.set((sx * (w - 0.06)) / 2, h * 0.66, 0)
+    g.add(side)
+    const lower = plate(0.035, 0.46, d - 0.2, paint)
+    lower.position.set((sx * (w - 0.06)) / 2, 0.3, 0)
+    g.add(lower)
+  }
+
+  // porta do lado direito (+X): moldura, dobradiças, maçaneta e vidro próprio
+  const dx = -(w - 0.02) / 2
+  // moldura da porta nas duas bordas (não atravessa o vidro)
+  for (const sz of [-1, 1]) {
+    const jamb = plate(0.05, h - 0.3, 0.07, paint)
+    jamb.position.set(dx, h / 2, sz * (d / 2 - 0.08))
+    g.add(jamb)
+  }
+  const sillRail = plate(0.05, 0.07, d - 0.16, paint)
+  sillRail.position.set(dx, 0.24, 0)
+  g.add(sillRail)
+  for (const zz of [-d * 0.34, d * 0.34]) {
+    const hinge = cylinder(0.035, 0.035, 0.14, dark, 8)
+    hinge.position.set(dx - 0.03, h * 0.62, zz)
+    g.add(hinge)
+    const strap = plate(0.03, 0.1, 0.16, dark)
+    strap.position.set(dx - 0.02, h * 0.62, zz + Math.sign(zz) * 0.1)
+    g.add(strap)
+  }
+  const handle = plate(0.05, 0.05, 0.3, dark)
+  handle.position.set(dx - 0.05, h * 0.32, d * 0.3)
+  g.add(handle)
+  // metade de baixo da porta é chapa (padrão de escavadeira)
+  const doorPanel = plate(0.05, h * 0.34, d - 0.3, paint)
+  doorPanel.position.set(dx + 0.01, h * 0.24, 0)
+  g.add(doorPanel)
+
+  // degraus + corrimão de acesso (lado direito)
+  // escada: degraus + duas longarinas (senão os degraus parecem barras soltas)
+  const stepZ = d * 0.4
+  for (const y of [0.3, 0.66, 1.02]) {
+    const step = plate(0.26, 0.045, 0.2, dark)
+    step.position.set(-w / 2 - 0.09, y, stepZ)
+    g.add(step)
+    // aba antiderrapante
+    for (const dx of [-0.06, 0.06]) {
+      const nub = plate(0.04, 0.02, 0.16, dark)
+      nub.position.set(-w / 2 - 0.09 + dx, y + 0.035, stepZ)
+      g.add(nub)
+    }
+  }
+  for (const dz of [-0.09, 0.09]) {
+    const rail = plate(0.04, 0.78, 0.035, dark)
+    rail.position.set(-w / 2 - 0.2, 0.66, stepZ + dz)
+    g.add(rail)
+  }
+  const ladderFoot = plate(0.24, 0.05, 0.2, dark)
+  ladderFoot.position.set(-w / 2 - 0.09, 0.06, stepZ)
+  g.add(ladderFoot)
+  g.add(
+    tube(
+      [
+        [-w / 2 - 0.06, 1.24, d * 0.42],
+        [-w / 2 - 0.2, 1.3, d * 0.42],
+        [-w / 2 - 0.2, h - 0.2, d * 0.42],
+        [-w / 2 - 0.06, h - 0.14, d * 0.42],
+      ],
+      0.03,
+      dark,
+    ),
+  )
+
+  // interior
+  const seat = plate(w * 0.42, 0.1, d * 0.34, seatMat)
+  seat.position.set(0, 0.44, -d * 0.08)
+  g.add(seat)
+  const backrest = chamferBox(w * 0.42, 0.5, 0.1, seatMat, 0.02)
+  backrest.position.set(0, 0.68, -d * 0.26)
+  g.add(backrest)
+  for (const sx of [-1, 1]) {
+    const arm = plate(0.16, 0.06, 0.32, dark)
+    arm.position.set(sx * w * 0.3, 0.52, d * 0.04)
+    g.add(arm)
+    const stick = cylinder(0.02, 0.02, 0.22, dark, 6)
+    stick.position.set(sx * w * 0.3, 0.63, d * 0.1)
+    g.add(stick)
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 5), dark)
+    knob.position.set(sx * w * 0.3, 0.74, d * 0.1)
+    g.add(knob)
+  }
+  const dash = chamferBox(w * 0.78, 0.16, 0.18, dark, 0.02)
+  dash.position.set(0, 0.5, d * 0.4)
+  g.add(dash)
+  const pedals = plate(0.34, 0.05, 0.18, dark)
+  pedals.position.set(0, 0.2, d * 0.28)
+  g.add(pedals)
+
+  return { group: g, seat: new THREE.Vector3(0, 0.95, 0) }
+}
+
+/** cilindro hidráulico dinâmico entre dois pontos (atualizado por frame) */
+export class HydraulicCylinder {
+  group = new THREE.Group()
+  private barrel: THREE.Mesh
+  private shaft: THREE.Mesh
+  private cap: THREE.Mesh
+  private gland: THREE.Mesh
+  private baseEye: THREE.Mesh
+  private headEye: THREE.Mesh
+  private a: THREE.Object3D
+  private b: THREE.Object3D
+  private r: number
+  private vA = new THREE.Vector3()
+  private vB = new THREE.Vector3()
+  private dir = new THREE.Vector3()
+
+  constructor(
+    private root: THREE.Object3D,
+    a: THREE.Object3D,
+    b: THREE.Object3D,
+    r: number,
+    steel: THREE.Material,
+    chrome: THREE.Material,
+    dark: THREE.Material = steel,
+  ) {
+    this.a = a
+    this.b = b
+    this.r = r
+
+    // corpo, tampa, gaxeta, haste e olhais de pino
+    this.barrel = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 10), steel)
+    this.cap = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.14, r * 1.14, r * 0.5, 10), steel)
+    this.gland = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.72, r * 0.72, r * 0.5, 8), dark)
+    this.shaft = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.5, r * 0.5, 1, 8), chrome)
+    const eyeGeo = new THREE.CylinderGeometry(r * 0.55, r * 0.55, r * 2.4, 8)
+    eyeGeo.rotateZ(Math.PI / 2)
+    this.baseEye = new THREE.Mesh(eyeGeo, dark)
+    this.headEye = new THREE.Mesh(eyeGeo, dark)
+    for (const m of [this.barrel, this.cap, this.gland, this.shaft, this.baseEye, this.headEye]) {
+      m.castShadow = true
+      this.group.add(m)
+    }
+    root.add(this.group)
+  }
+
+  update() {
+    this.a.getWorldPosition(this.vA)
+    this.b.getWorldPosition(this.vB)
+    this.root.worldToLocal(this.vA)
+    this.root.worldToLocal(this.vB)
+    this.dir.copy(this.vB).sub(this.vA)
+    const len = Math.max(0.2, this.dir.length())
+    const r = this.r
+
+    this.group.position.copy(this.vA)
+    this.group.quaternion.setFromUnitVectors(UP, this.dir.normalize())
+
+    // barril ocupa 60 % do vão, haste sai dele até o olhal
+    this.barrel.scale.set(1, len * 0.62, 1)
+    this.barrel.position.y = len * 0.31
+    this.cap.position.y = len * 0.62
+    this.gland.position.y = len * 0.64
+    this.shaft.scale.set(1, Math.max(0.1, len * 0.5), 1)
+    this.shaft.position.y = len * 0.66
+    this.baseEye.position.y = 0
+    this.headEye.position.y = len - r * 0.4
+  }
+}

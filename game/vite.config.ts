@@ -1,0 +1,18 @@
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  // caminhos relativos: funciona na raiz, em subpasta e dentro do app iOS
+  base: './',
+  build: {
+    target: ['es2020', 'safari15'],
+    assetsInlineLimit: 4096,
+  },
+  server: {
+    host: '0.0.0.0',
+    port: 5173,
+    strictPort: true,
+    allowedHosts: true,
+    cors: true,
+  },
+  preview: { host: '0.0.0.0', port: 4173, allowedHosts: true },
+})
