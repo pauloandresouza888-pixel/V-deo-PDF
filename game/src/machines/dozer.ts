@@ -246,6 +246,10 @@ export class Dozer {
         TRACK_R + 0.04,
         -TRACK_LEN / 2 + 0.28,
       ])
+      // garfo/tensor da roda-guia
+      const yoke = chamferBox(0.26, 0.26, 0.4, M.under, 0.03)
+      yoke.position.set(x, TRACK_R + 0.04, TRACK_LEN / 2 - 0.52)
+      this.root.add(yoke)
       // protetor do redutor (chapa curva sobre a coroa)
       const guard = plate(0.42, 0.05, 0.7, M.paintDark)
       guard.position.set(x, TRACK_R + 0.42, -TRACK_LEN / 2 + 0.28)
@@ -399,8 +403,56 @@ export class Dozer {
       )
     }
 
+    // mangueiras dos cilindros de levantamento (do tanque até os bocais)
+    for (const sx of [-1, 1]) {
+      this.root.add(
+        tube(
+          [
+            [sx * 0.42, 1.9, 1.28],
+            [sx * 0.5, 2.14, 1.6],
+            [sx * 0.5, 2.18, 1.86],
+            [sx * 0.46, 2.06, 1.96],
+            [sx * 0.44, 1.94, 1.9],
+          ],
+          0.026,
+          M.rubber,
+        ),
+      )
+    }
+    // mangueira do cilindro de inclinação
+    this.root.add(
+      tube(
+        [
+          [-0.32, 1.86, 1.3],
+          [-0.26, 2.0, 1.62],
+          [-0.2, 1.96, 1.86],
+        ],
+        0.024,
+        M.rubber,
+      ),
+    )
+    // mangueiras que descem pela lâmina (acompanham o movimento)
+    for (const sx of [-1, 1]) {
+      const hose = tube(
+        [
+          [sx * 0.66, 1.0, -0.2],
+          [sx * 0.7, 0.66, -0.34],
+          [sx * 0.72, 0.3, -0.3],
+          [sx * 0.7, 0.12, -0.18],
+        ],
+        0.024,
+        M.rubber,
+      )
+      this.bladePivot.add(hose)
+      // protetor do cilindro (chapa sobre a haste)
+      const guard = plate(0.2, 0.4, 0.05, M.paintDark)
+      guard.position.set(sx * 0.6, 0.86, -0.3)
+      guard.rotation.x = 0.15
+      this.bladePivot.add(guard)
+    }
+
     // ============================================ 7. RIPPER
-    this.ripperPivot.position.set(0, 1.44, -1.05)
+    this.ripperPivot.position.set(0, 1.5, -1.5)
     this.root.add(this.ripperPivot)
     this.buildRipper()
 
@@ -422,6 +474,26 @@ export class Dozer {
     )
     this.root.add(rail)
     treadPlate(0.5, 0.7, M.paintDark, M.paint)
+
+    // retrovisores nas duas pontas do teto
+    for (const sx of [-1, 1]) {
+      const armM = cylinder(0.016, 0.016, 0.3, M.dark, 6)
+      armM.rotation.z = Math.PI / 2
+      armM.position.set(sx * 0.62, 2.86, -0.2)
+      this.root.add(armM)
+      const mir = plate(0.02, 0.24, 0.16, M.dark)
+      mir.position.set(sx * 0.76, 2.78, -0.2)
+      this.root.add(mir)
+    }
+    // caixa de ferramentas e olhais de amarração
+    const toolbox = chamferBox(0.42, 0.3, 0.7, M.paintDark, 0.03)
+    toolbox.position.set(-0.62, 1.32, 0.35)
+    this.root.add(toolbox)
+    for (const sx of [-1, 1]) {
+      const lug2 = plate(0.12, 0.12, 0.08, M.steel)
+      lug2.position.set(sx * 0.72, 1.42, 1.7)
+      this.root.add(lug2)
+    }
 
     // faróis de trabalho + giroflex
     for (const sx of [-1, 1]) {
@@ -562,8 +634,8 @@ export class Dozer {
     }
     // nervuras no dorso da lâmina (dão a leitura de chapa estampada)
     for (const dx of [-1.15, -0.4, 0.4, 1.15]) {
-      const rib = plate(0.09, BLADE_H * 0.62, 0.035, M.paintDark)
-      rib.position.set(dx, 0.56, -0.15)
+      const rib = plate(0.09, BLADE_H * 0.5, 0.035, M.paintDark)
+      rib.position.set(dx, 0.5, -0.21)
       rib.rotation.x = 0.05
       g.add(rib)
     }
@@ -587,37 +659,38 @@ export class Dozer {
   /** ripper traseiro: quadro em A, três dentes e cilindros */
   private buildRipper() {
     const g = this.ripperPivot
-    // braços do quadro: saem do pino e vão até os suportes dos dentes
+    // braços do quadro: descem e vão para trás até os suportes dos dentes
     for (const sx of [-1, 1]) {
-      const arm = chamferBox(0.17, 0.32, 1.24, M.paintDark, 0.03)
-      arm.position.set(sx * 0.62, -0.16, -0.62)
+      const arm = chamferBox(0.18, 0.34, 1.34, M.paintDark, 0.03)
+      arm.position.set(sx * 0.62, -0.3, -0.6)
+      arm.rotation.x = 0.43
       g.add(arm)
-      const boss = cylinder(0.12, 0.12, 0.2, M.steel, 10)
+      const boss = cylinder(0.13, 0.13, 0.22, M.steel, 10)
       boss.rotation.z = Math.PI / 2
       boss.position.set(sx * 0.62, 0, 0)
       g.add(boss)
     }
-    const cross = chamferBox(1.46, 0.3, 0.26, M.paintDark, 0.03)
-    cross.position.set(0, -0.3, -1.15)
+    const cross = chamferBox(1.46, 0.32, 0.28, M.paintDark, 0.03)
+    cross.position.set(0, -0.55, -1.2)
     g.add(cross)
     // três dentes (haste + ponta de aço) pendurados no quadro
     for (const sx of [-1, 0, 1]) {
-      const shank = taperedBox(0.18, 0.22, 0.12, 0.15, 0.52, M.paintDark)
-      shank.rotation.x = Math.PI / 2 + 0.14
-      shank.position.set(sx * 0.58, -0.3, -1.15)
+      const shank = taperedBox(0.19, 0.24, 0.13, 0.17, 0.42, M.paintDark)
+      shank.rotation.x = Math.PI / 2 + 0.12
+      shank.position.set(sx * 0.58, -0.55, -1.2)
       g.add(shank)
-      const tip = taperedBox(0.15, 0.17, 0.035, 0.05, 0.17, M.steelLight)
-      tip.rotation.x = Math.PI / 2 + 0.24
-      tip.position.set(sx * 0.58, -0.81, -1.03)
+      const tip = taperedBox(0.16, 0.18, 0.035, 0.05, 0.16, M.steelLight)
+      tip.rotation.x = Math.PI / 2 + 0.22
+      tip.position.set(sx * 0.58, -0.96, -1.08)
       g.add(tip)
     }
     // cilindros de levantamento do ripper
     for (const sx of [-1, 1]) {
       const base = new THREE.Object3D()
-      base.position.set(sx * 0.42, 1.62, -1.3)
+      base.position.set(sx * 0.42, 1.58, -1.22)
       this.root.add(base)
       const head = new THREE.Object3D()
-      head.position.set(sx * 0.46, -0.02, -0.72)
+      head.position.set(sx * 0.46, -0.12, -0.86)
       g.add(head)
       this.cylinders.push(
         new HydraulicCylinder(this.root, base, head, 0.085, M.paintDark, M.steelLight),
@@ -811,7 +884,7 @@ export class Dozer {
 
     // ripper abaixado abrindo sulco atrás da máquina
     if (this.ripper > 0.55 && Math.abs(this.speed) > 0.1) {
-      const behind = -1.55
+      const behind = -2.55
       for (const k of [-1, 0, 1]) {
         const rx2 = this.x + right.x * k * 0.58 + Math.sin(this.yaw) * behind
         const rz2 = this.z + right.z * k * 0.58 + Math.cos(this.yaw) * behind
