@@ -11,6 +11,7 @@ import { Terrain } from '../src/world/terrain'
 import { Excavator } from '../src/machines/excavator'
 import { Loader } from '../src/machines/loader'
 import { Dozer } from '../src/machines/dozer'
+import { GranularLoad } from '../src/fx/granular'
 
 type Tri = { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3; col: THREE.Color }
 
@@ -318,3 +319,59 @@ render(dTris, {
 render(lTris, { file: '/tmp/loader.png', yaw: -1.05, pitch: 0.24 })
 render(lTris, { file: '/tmp/loader-side.png', yaw: -Math.PI / 2, pitch: 0.05 })
 render(lTris, { file: '/tmp/ld-bucket.png', yaw: -1.25, pitch: 0.34, focus: box(tipL, 1.9, 1.6, 1.9) })
+
+// ---- conferência de pose da caçamba (perfil)
+if (process.argv.includes('--bucket')) {
+  const e = new Excavator(terrain, { x: 0, z: 0 })
+  ;(e as any).load = 0
+  for (let i = 0; i < 6; i++) e.update(1 / 60, { track: { x: 0, y: 0 }, arm: { x: 0, y: 0 }, swing: 0, bucketCmd: 0 } as any)
+  e.root.updateMatrixWorld(true)
+  console.log('pose', (e as any).boom.toFixed(2), (e as any).stick.toFixed(2), (e as any).bucket.toFixed(2))
+  for (const [k, yaw] of [-0.7, -1.9, 2.2, 3.0].entries()) {
+    render(collect(e.root), {
+      file: `/tmp/pose-${k}.png`,
+      w: 560,
+      h: 430,
+      yaw,
+      pitch: 0.16,
+      focus: box(e.tipWorld, 1.6, 1.4, 1.6),
+    })
+  }
+}
+
+// ---- conferência da caçamba CHEIA e despejando (terra granular de verdade)
+if (process.argv.includes('--load')) {
+  const run = (tag: string, dumpFrames: number) => {
+    const sc = new THREE.Scene()
+    const e = new Excavator(terrain, { x: 0, z: 0 })
+    sc.add(e.root)
+    const gr = new GranularLoad(sc, terrain, { mobile: false, cap: 1400 })
+    e.grains = gr
+    gr.bind(e.bucketPivot, e.pocket)
+    const idle = { track: { x: 0, y: 0 }, arm: { x: 0, y: 0 }, swing: 0, bucketCmd: 0 }
+    e.update(1 / 60, idle as any)
+    ;(e as any).load = 1
+    for (let i = 0; i < 60; i++) {
+      e.update(1 / 60, idle as any)
+      gr.update(1 / 60)
+    }
+    for (let i = 0; i < dumpFrames; i++) {
+      e.update(1 / 60, { ...idle, bucketCmd: -1 } as any)
+      gr.update(1 / 60)
+    }
+    e.root.updateMatrixWorld(true)
+    for (const [k, yaw] of [2.2, -0.6].entries()) {
+      render(collect(sc), {
+        file: `/tmp/load-${tag}-${k}.png`,
+        w: 560,
+        h: 430,
+        yaw,
+        pitch: 0.5,
+        focus: box(e.tipWorld, 1.7, 1.4, 1.7),
+      })
+    }
+  }
+  run('full', 0)
+  run('dump', 55)
+  run('dump2', 110)
+}

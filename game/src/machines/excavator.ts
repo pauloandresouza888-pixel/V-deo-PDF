@@ -127,8 +127,11 @@ export class Excavator {
    * então o leito de terra tem que encostar embaixo (senão parece flutuar).
    */
   readonly pocket = {
-    c: new THREE.Vector3(0, -0.56, 0.58),
-    r: new THREE.Vector3(0.62, 0.32, 0.5),
+    c: new THREE.Vector3(0, -0.62, 0.46),
+    r: new THREE.Vector3(0.56, 0.42, 0.44),
+    /** plano da boca (normal para fora, em coordenadas do pino) */
+    n: new THREE.Vector3(0, 0.738, 0.674).normalize(),
+    o: new THREE.Vector3(0, -0.41, 0.48),
   }
   private pushVec = new THREE.Vector3()
   private burstAcc = 0
@@ -239,19 +242,26 @@ export class Excavator {
       this.bucketPivot.rotation.x = -bucket
       this.root.updateMatrixWorld(true)
       const p = this.tipObj.getWorldPosition(this.tmpV.clone())
-      const up = this.v1.set(0, 1, 0).applyMatrix4(this.bucketPivot.matrixWorld)
-      const o = this.v2.set(0, 0, 0).applyMatrix4(this.bucketPivot.matrixWorld)
-      up.sub(o).normalize()
+      // orientação da BOCA (é ela que precisa olhar para cima e para trás)
+      const up = this.v1
+        .copy(this.pocket.n)
+        .transformDirection(this.bucketPivot.matrixWorld)
       return {
         above: p.y - this.terrain.heightAt(p.x, p.z),
         dist: Math.hypot(p.x - this.x, p.z - this.z),
-        upright: 1 - up.y, // 0 = boca exatamente para cima
+        upright: 1 - up.y,
         upY: up.y,
+        back: up.z, // negativo = boca apontando para trás, para o motorista
       }
     }
 
-    const cost = (r: { above: number; dist: number; upright: number }) =>
-      Math.abs(r.above - 0.08) * 5 + Math.abs(r.dist - 4.5) * 0.75 + r.upright * 3.4
+    const cost = (r: { above: number; dist: number; upright: number; upY: number; back: number }) =>
+      Math.abs(r.above - 0.08) * 5 +
+      Math.abs(r.dist - 4.5) * 0.75 +
+      r.upright * 3.4 +
+      // boca tem que olhar para cima e para trás (para o motorista)
+      Math.max(0, 0.82 - r.upY) * 6 +
+      Math.max(0, r.back + 0.18) * 2.2
 
     // 1) varredura grossa de lança × braço com caçamba meia-aberta
     const cands: Array<{ boom: number; stick: number; c: number }> = []
@@ -267,10 +277,10 @@ export class Excavator {
     // 2) refina o ângulo da caçamba nos 8 melhores
     let best = { boom: 0.5, stick: -1.3, bucket: 0.5, c: Infinity }
     for (const cand of cands.slice(0, 8)) {
-      for (let bk = -0.5; bk <= 1.35; bk += 0.09) {
+      for (let bk = -0.7; bk <= 1.45; bk += 0.05) {
         const r = probe(cand.boom, cand.stick, bk)
         // exige boca para cima de verdade
-        const c = cost(r) + (r.upY < 0.45 ? (0.45 - r.upY) * 8 : 0)
+        const c = cost(r)
         if (c < best.c) best = { boom: cand.boom, stick: cand.stick, bucket: bk, c }
       }
     }
@@ -1277,7 +1287,7 @@ export class Excavator {
     lugPin.rotation.z = Math.PI / 2
     lugPin.position.set(0, 0.47, -0.34)
     this.bucketPivot.add(lugPin)
-    this.tipObj.position.set(0, -0.95, 1.05)
+    this.tipObj.position.set(0, -1.04, 0.94)
     this.bucketPivot.add(this.tipObj)
 
     // ============================================ 8. HIDRÁULICA
@@ -1440,10 +1450,11 @@ export class Excavator {
     if (Math.abs(input.bucketCmd) > 0.15) active++
     if (Math.abs(input.swing) > 0.15) active++
     const flow = 1 / (1 + 0.42 * Math.max(0, active - 1))
-    const rate = loadFactor * stall * flow
+    const bite = Math.min(1, this.bottomPen / 0.3)
+    const rate = loadFactor * stall * flow * (1 - 0.88 * bite)
     this.boom = this.moveJoint(this.boom, input.arm.y, 0.36, dt, -0.45, 0.95, rate)
     this.stick = this.moveJoint(this.stick, -input.arm.x, 0.48, dt, -2.15, 0.15, rate)
-    this.bucket = this.moveJoint(this.bucket, input.bucketCmd, 0.72, dt, -1.5, 1.4, rate)
+    this.bucket = this.moveJoint(this.bucket, input.bucketCmd, 1.25, dt, -1.5, 1.4, rate)
     this.jointActivity =
       (Math.abs(this.boom + this.stick + this.bucket - before) / Math.max(dt, 1e-4)) * 1.6 +
       Math.abs(input.swing) * 0.5
@@ -1465,6 +1476,11 @@ export class Excavator {
     applyWear(this.wearBlobs, this.wear)
 
     this.grains?.setFill(this.load, this.bucketPivot)
+    // o que escorreu pela boca some da carga da máquina (nada de HUD mentindo)
+    if (this.grains && this.grains.escaped > 0) {
+      this.load = Math.max(0, this.load - this.grains.escaped / this.capacity)
+      this.grains.escaped = 0
+    }
   }
 
   // --------------------------------------------------------------- esteiras
@@ -1580,6 +1596,20 @@ export class Excavator {
     return THREE.MathUtils.clamp(current + delta, min, max)
   }
 
+  /** pontos do FUNDO da caçamba (frame do pino): é o corpo dela que morde */
+  private static readonly BOTTOM: Array<[number, number, number]> = [
+    [-0.18, -0.88, 0.1],
+    [0.18, -0.88, 0.1],
+    [-0.42, -1.0, 0.44],
+    [0.42, -1.0, 0.44],
+    [0, -1.04, 0.44],
+    [-0.4, -1.02, 0.78],
+    [0.4, -1.02, 0.78],
+    [0, -0.94, 1.02],
+  ]
+  private bottomPen = 0
+  private sTmp = new THREE.Vector3()
+
   private isDigging(): boolean {
     const tip = this.tipWorld
     const ground = this.terrain.heightAt(tip.x, tip.z)
@@ -1589,7 +1619,17 @@ export class Excavator {
     const rising = tip.y > this.prevTipY + 0.002
     this.prevTipY = tip.y
     const intent = (this.cmdBucket > 0.1 || this.cmdArm.x > 0.1) && !rising
-    return tip.y < ground - 0.02 && this.load < 1 && this.bucket > -0.2 && intent
+    // a caçamba morde com o CORPO: basta o fundo entrar no chão
+    let deep = 0
+    for (const [lx, ly, lz] of Excavator.BOTTOM) {
+      this.sTmp.set(lx, ly, lz).applyMatrix4(this.bucketPivot.matrixWorld)
+      const pen = this.terrain.heightAt(this.sTmp.x, this.sTmp.z) - this.sTmp.y
+      if (pen > deep) deep = pen
+    }
+    this.bottomPen = deep
+    // caçamba cheia continua abrindo o chão (senão ela afunda na terra),
+    // mas o material excedente é empurrado para o lado em vez de entrar
+    return (tip.y < ground - 0.02 || deep > 0.03) && this.bucket > -0.2 && intent
   }
 
   private updateSoil(dt: number, digging: boolean) {
@@ -1598,11 +1638,26 @@ export class Excavator {
     const penetration = ground - tip.y
     this.stalled = digging && penetration > 0.5
 
-    if (digging && penetration > 0.02) {
+    if (digging && (penetration > 0.02 || this.bottomPen > 0.03)) {
       const layerIdx = this.terrain.layerAt(tip.x, tip.z)
-      const bite = Math.min(penetration, 0.55)
-      const rate = 0.11 * (0.35 + bite * 1.5)
-      const removed = this.terrain.cut(tip.x, tip.z, 1.25, rate * dt)
+      // o fundo da caçamba abre o chão exatamente onde ele encosta: a terra sai
+      // do caminho e a pá NUNCA aparece enterrada
+      let removed = 0
+      for (const [lx, ly, lz] of Excavator.BOTTOM) {
+        this.sTmp.set(lx, ly, lz).applyMatrix4(this.bucketPivot.matrixWorld)
+        const pen = this.terrain.heightAt(this.sTmp.x, this.sTmp.z) - this.sTmp.y
+        if (pen > 0.015) {
+          // a terra sai alguns centímetros por quadro: dá para ver a pá
+          // "raspando" em vez de o chão sumir de uma vez
+          const d = Math.min(pen + 0.06, 0.3)
+          removed += this.terrain.cut(this.sTmp.x, this.sTmp.z, 0.72, d)
+        }
+      }
+      if (removed <= 0) {
+        const bite = Math.min(penetration, 0.55)
+        const rate = 0.11 * (0.35 + bite * 1.5)
+        removed = this.terrain.cut(tip.x, tip.z, 1.1, rate * dt)
+      }
       if (removed > 0) {
         this.burstAcc += dt
         if (this.grains && this.burstAcc > 0.07) {
@@ -1610,8 +1665,19 @@ export class Excavator {
           this.grains.burst(tip, 3, 1.7)
         }
         this.events.cut += removed
-        this.mix[layerIdx] += removed
-        this.load = Math.min(1, this.load + removed / this.capacity)
+        const room = Math.max(0, 1 - this.load)
+        const take = Math.min(removed, room * this.capacity)
+        this.mix[layerIdx] += take
+        this.load = Math.min(1, this.load + take / this.capacity)
+        // caçamba cheia: o que sobra é empurrado para os lados (vira leira)
+        const excess = removed - take
+        if (excess > 0.001 && this.load > 0.985) {
+          const rx = Math.cos(this.yaw) * 1.15
+          const rz = -Math.sin(this.yaw) * 1.15
+          for (const k of [-1, 1]) {
+            this.terrain.addMaterial(tip.x + rx * k, tip.z + rz * k, 0.75, excess * 0.5)
+          }
+        }
         // raspando com a máquina andando: a terra vai se acumulando à frente
         const rolling = (Math.abs(this.trackL) + Math.abs(this.trackR)) / 2
         if (rolling > 0.25) {
