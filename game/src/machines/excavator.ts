@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { Terrain } from '../world/terrain'
 import type { GranularLoad } from '../fx/granular'
+import { SoilPile } from '../fx/soilPile'
 import type { Input } from '../core/input'
 import {
   HydraulicCylinder,
@@ -162,6 +163,13 @@ export class Excavator {
   private swingRate = 0
   private jointActivity = 0
   private rutTimer = 0
+  /** terra empurrada à frente da caçamba (m³ soltos) */
+  bulk = 0
+  private bulkCap = 6.5
+  private pile = new SoilPile({ width: 1.9, depth: 1.55 })
+  private pileLayer = 0
+  private pileTmp = new THREE.Vector3()
+  private pushTimer = 0
 
   constructor(
     private terrain: Terrain,
@@ -171,6 +179,7 @@ export class Excavator {
     this.z = spawn.z
     this.buildModel()
     // contorno de tinta nas peças grandes (estilo desenho técnico)
+    this.root.add(this.pile.mesh)
     this.outlines = addOutlines(this.root, 0.5)
     this.root.rotation.order = 'YXZ'
     this.placeOnGround(true)
@@ -1325,6 +1334,7 @@ export class Excavator {
     this.updateStability(dt)
     this.updateCylinders()
     this.updateSoil(dt, digging)
+    this.updatePile(dt)
 
     this.grains?.setFill(this.load, this.bucketPivot)
   }
@@ -1401,6 +1411,36 @@ export class Excavator {
     }
   }
 
+  /** monte à frente da caçamba: cresce raspando, assenta quando levanta */
+  private updatePile(dt: number) {
+    this.pushTimer = Math.max(0, this.pushTimer - dt)
+    const tip = this.tipWorld
+    const ground = this.terrain.heightAt(tip.x, tip.z)
+    const high = tip.y > ground + 0.4
+    if (this.pushTimer > 0 && !high && this.bulk > 0.001) {
+      this.root.updateMatrixWorld()
+      const local = this.root.worldToLocal(this.pileTmp.copy(tip))
+      const a = THREE.MathUtils.clamp(this.bulk / this.bulkCap, 0, 1)
+      this.pile.setAmount(a, this.pileLayer)
+      this.pile.place(local.x, 0.02, local.z - 0.06, 0.7 + a * 0.3)
+    } else if (this.bulk > 0.001) {
+      const dv = Math.min(this.bulk, this.bulk * 2.4 * dt + 0.004)
+      this.bulk -= dv
+      this.pile.setAmount(THREE.MathUtils.clamp(this.bulk / this.bulkCap, 0, 1), this.pileLayer)
+      const rx = Math.cos(this.yaw) * 0.55
+      const rz = -Math.sin(this.yaw) * 0.55
+      for (const k of [-1, 0, 1]) {
+        this.terrain.addMaterial(tip.x + rx * k, tip.z + rz * k, 1.0, dv / 3)
+      }
+      if (this.bulk < 0.002) {
+        this.bulk = 0
+        this.pile.setAmount(0, this.pileLayer)
+      }
+    } else {
+      this.pile.setAmount(0, this.pileLayer)
+    }
+  }
+
   private moveJoint(
     current: number,
     cmd: number,
@@ -1446,6 +1486,13 @@ export class Excavator {
         this.events.cut += removed
         this.mix[layerIdx] += removed
         this.load = Math.min(1, this.load + removed / this.capacity)
+        // raspando com a máquina andando: a terra vai se acumulando à frente
+        const rolling = (Math.abs(this.trackL) + Math.abs(this.trackR)) / 2
+        if (rolling > 0.25) {
+          this.bulk = Math.min(this.bulkCap, this.bulk + removed * 0.8)
+          this.pileLayer = layerIdx
+          this.pushTimer = 0.9
+        }
       }
     }
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { Terrain } from '../world/terrain'
 import type { GranularLoad } from '../fx/granular'
+import { SoilPile } from '../fx/soilPile'
 import type { Input } from '../core/input'
 import {
   HydraulicCylinder,
@@ -128,6 +129,13 @@ export class Loader {
   curl = 0.25
 
   load = 0
+  /** terra empurrada à frente da lâmina (m³ soltos) — vira monte na frente */
+  bulk = 0
+  private bulkCap = CAPACITY_M3 * 1.35
+  private pile = new SoilPile({ width: 2.85, depth: 2.05 })
+  private pileLayer = 0
+  private pileTmp = new THREE.Vector3()
+  private pushTimer = 0
   /** 1 = firme (a pá não tem o mesmo risco de tombar, mas o HUD usa) */
   stability = 1
   readonly capacity = CAPACITY_M3
@@ -157,6 +165,8 @@ export class Loader {
     this.outlines = addOutlines(this.root, 0.5)
     this.root.rotation.order = 'YXZ'
     this.root.add(this.rear, this.front)
+    // monte de terra empurrado pela caçamba (fica no referencial da máquina)
+    this.root.add(this.pile.mesh)
     this.placeOnGround(true)
   }
 
@@ -820,6 +830,28 @@ export class Loader {
         this.events.cut += removed
         this.mix[layerIdx] += removed
         this.load = Math.min(1, this.load + removed / this.capacity)
+        // parte do que a caçamba raspa fica empurrada à frente (efeito lâmina)
+        if (Math.abs(this.speed) > 0.12) {
+          const room = this.bulkCap - this.bulk
+          const gain = removed * 0.85
+          if (gain > room) {
+            // monte cheio: transborda pelos cantos da lâmina
+            const side = Math.min(gain - room, 0.9)
+            if (side > 0.001) {
+              const yaw = this.yaw
+              const sx = Math.cos(yaw) * 0.95
+              const sz = -Math.sin(yaw) * 0.95
+              this.terrain.addMaterial(tip.x + sx, tip.z + sz, 0.7, side * 0.5)
+              this.terrain.addMaterial(tip.x - sx, tip.z - sz, 0.7, side * 0.5)
+              this.grains?.burst(tip, 2, 2.2)
+            }
+            this.bulk = this.bulkCap
+          } else {
+            this.bulk += gain
+          }
+          this.pileLayer = layerIdx
+          this.pushTimer = 0.9
+        }
       }
     }
 
@@ -830,6 +862,8 @@ export class Loader {
       this.spill(spill)
     }
 
+    this.updatePile(dt, tip, ground)
+
     if (this.curl < -0.4 && this.load > 0.02) {
       const volume = Math.min(this.load * this.capacity, 5.0 * dt) * 0.92
       this.events.dump += volume
@@ -837,6 +871,39 @@ export class Loader {
       this.terrain.addMaterial(tip.x, tip.z, 1.9, volume)
       this.load = Math.max(0, this.load - volume / this.capacity)
       if (this.load < 0.02) this.mix = [0, 0, 0]
+    }
+  }
+
+  /** monte à frente da lâmina: cresce empurrando, assenta no chão quando para */
+  private updatePile(dt: number, tip: THREE.Vector3, ground: number) {
+    this.pushTimer = Math.max(0, this.pushTimer - dt)
+    const pushing = this.digging || this.pushTimer > 0
+    const high = tip.y > ground + 0.42
+
+    if (pushing && !high) {
+      this.root.updateMatrixWorld()
+      const local = this.root.worldToLocal(this.pileTmp.copy(tip))
+      const a = THREE.MathUtils.clamp(this.bulk / this.bulkCap, 0, 1)
+      this.pile.setAmount(a, this.pileLayer)
+      this.pile.place(local.x, 0.02, local.z - 0.08, 0.66 + a * 0.34)
+    } else if (this.bulk > 0.001) {
+      // caçamba levantou (ou parou): a leira fica no chão de verdade
+      const dv = Math.min(this.bulk, this.bulk * 2.6 * dt + 0.004)
+      this.bulk -= dv
+      const a = THREE.MathUtils.clamp(this.bulk / this.bulkCap, 0, 1)
+      this.pile.setAmount(a, this.pileLayer)
+      // leira larga como a lâmina: espalha em 3 pontos transversais
+      const rx = Math.cos(this.yaw) * 0.85
+      const rz = -Math.sin(this.yaw) * 0.85
+      for (const k of [-1, 0, 1]) {
+        this.terrain.addMaterial(tip.x + rx * k, tip.z + rz * k, 1.15, dv / 3)
+      }
+      if (this.bulk < 0.002) {
+        this.bulk = 0
+        this.pile.setAmount(0, this.pileLayer)
+      }
+    } else {
+      this.pile.setAmount(0, this.pileLayer)
     }
   }
 
