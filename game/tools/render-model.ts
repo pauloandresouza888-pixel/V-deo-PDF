@@ -24,6 +24,7 @@ function collect(root: THREE.Object3D): Tri[] {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh
     if (!(mesh as any).isMesh) return
+    if (!mesh.visible || !o.parent) return
     const geo = mesh.geometry as THREE.BufferGeometry
     const pos = geo.attributes.position
     if (!pos) return

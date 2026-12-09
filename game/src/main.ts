@@ -351,7 +351,10 @@ function findNearby(from: { x: number; z: number }): { x: number; z: number } {
   return { x: from.x + 10, z: from.z + 6 }
 }
 const loader = new Loader(terrain, findNearby(spawn))
-const dozer = new Dozer(terrain, findNearby({ x: spawn.x + 15, z: spawn.z + 9 }))
+const dozerSpot = findNearby({ x: spawn.x + 15, z: spawn.z + 9 })
+// não deixa o trator nascer em cima da pá
+if (Math.hypot(dozerSpot.x - loader.x, dozerSpot.z - loader.z) < 10) dozerSpot.x += 11
+const dozer = new Dozer(terrain, dozerSpot)
 scene.add(excavator.root, loader.root, dozer.root)
 let machine: Excavator | Loader | Dozer = excavator
 
