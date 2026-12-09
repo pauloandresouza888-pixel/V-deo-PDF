@@ -515,6 +515,16 @@ export class Excavator {
     antenna.position.set(cabX + 0.44, 0.72 + 1.4 + 0.55, cabZ - 0.62)
     this.house.add(antenna)
 
+    // farol de trabalho (spot) preso no teto da cabine
+    {
+      const light = new THREE.SpotLight(0xfff1cb, 0, 60, 0.68, 0.5, 1.15)
+      light.position.set(cabX, 0.72 + 1.4 + 0.2, cabZ + 0.86)
+      light.target.position.set(0, 0.2, 16)
+      this.house.add(light)
+      this.house.add(light.target)
+      this.headlight = light
+    }
+
     // ============================================ 5. LANÇA
     this.boomPivot.position.set(0.18, 0.6, 1.16)
     this.house.add(this.boomPivot)
