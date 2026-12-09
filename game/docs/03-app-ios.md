@@ -145,3 +145,29 @@ Dois tropeços no caminho, para registro:
 > Se o iPhone mostrar a versão antiga depois de atualizar: feche o app da tela de
 > início, abra de novo; ou no Safari recarregue com o endereço `?v=2` (o service
 > worker entrega o HTML da rede primeiro).
+
+---
+
+## Som no iPhone (corrigido em 09/12)
+
+O jogo ficou mudo porque **cinco coisas** se somaram:
+
+1. **Chavinha de silencioso** — no iOS o WebAudio nasce na categoria *ambient*, que é
+   cortada pelo mute. Agora `navigator.audioSession.type = 'playback'` (iOS 17.5+)
+   coloca o jogo na categoria de mídia e ele toca mesmo com a chavinha ligada.
+2. **Contexto suspenso** — o iOS suspende o áudio quando o app vai para segundo plano.
+   Agora há buffer mudo de desbloqueio no gesto, `resume()` em
+   `pointerdown/touchend/keydown`, em `visibilitychange` e retentativas em 120 e 400 ms.
+3. **Botão SOM se auto-mutava** — o primeiro toque no botão disparava `start()` **e**
+   `toggle()` no mesmo evento. Agora o 1º toque só liga e o rótulo (Som/Mudo) segue o
+   estado real.
+4. **Faixa inaudível** — o motor era 40-100 Hz com lowpass em 260 Hz: no alto-falante
+   do celular isso é silêncio. Entraram um harmônico médio (3,4× a fundamental), uma
+   camada de batida em ~520 Hz e o lowpass subiu para 420-1520 Hz.
+5. **Cache do service worker** — subiu para `garimpo-v2` e limpa os caches antigos.
+
+Aviso no HUD quando o contexto está suspenso: **TOQUE NA TELA PARA O SOM**.
+
+Se ainda ficar mudo num iPhone com iOS anterior ao 17.5, não há API para furar o
+silencioso: precisa desligar a chavinha lateral (o volume de mídia é o do botão
+lateral, não o do toque).
