@@ -618,6 +618,96 @@ export function treadPlate(w: number, d: number, mat: THREE.Material, ribMat: TH
 }
 
 /** farol de trabalho (carcaça + lente) */
+/**
+ * Adesivo de frota: número grande + nome pequeno, fundo transparente.
+ * Feito em canvas — se não houver `document` (ferramentas de render em Node)
+ * devolve null e a peça simplesmente não é criada.
+ */
+const decalCache = new Map<string, THREE.Texture | null>()
+export function decalTexture(number: string, name: string, accent = '#2b2b28'): THREE.Texture | null {
+  const key = `${number}|${name}|${accent}`
+  if (decalCache.has(key)) return decalCache.get(key)!
+  if (typeof document === 'undefined') {
+    decalCache.set(key, null)
+    return null
+  }
+  const c = document.createElement('canvas')
+  c.width = 512
+  c.height = 256
+  const g = c.getContext('2d')!
+  g.clearRect(0, 0, 512, 256)
+  // faixa de identificação
+  g.fillStyle = accent
+  g.fillRect(0, 196, 512, 60)
+  g.fillStyle = '#efe6cd'
+  g.textAlign = 'center'
+  g.font = 'bold 150px system-ui, sans-serif'
+  g.fillText(number, 256, 176)
+  g.font = 'bold 34px system-ui, sans-serif'
+  g.fillText(name, 256, 238)
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  decalCache.set(key, tex)
+  return tex
+}
+
+/** chapa com adesivo aplicado (fica a 2 mm da superfície, sem brigar com ela) */
+export function decalPlate(
+  w: number,
+  h: number,
+  number: string,
+  name: string,
+  accent = '#2b2b28',
+): THREE.Mesh | null {
+  const map = decalTexture(number, name, accent)
+  if (!map) return null
+  const geo = new THREE.PlaneGeometry(w, h)
+  const mat = new THREE.MeshLambertMaterial({
+    map,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  })
+  const m = new THREE.Mesh(geo, mat)
+  m.renderOrder = 2
+  m.userData.noOutline = true // contorno num adesivo viraria uma moldura preta
+  return m
+}
+
+/**
+ * Mancha de barro que só aparece com o uso. Cada máquina guarda um `wear`
+ * (0..1) que cresce com o serviço; as manchas acordam em limiares diferentes,
+ * então a sujeira vai "chegando" em vez de aparecer toda de uma vez.
+ */
+export type WearBlob = { mesh: THREE.Mesh; from: number }
+export function wearBlob(
+  mat: THREE.Material,
+  w: number,
+  h: number,
+  d: number,
+  from: number,
+): WearBlob {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
+  mesh.castShadow = false
+  mesh.receiveShadow = true
+  mesh.scale.setScalar(0.001)
+  mesh.visible = false
+  mesh.userData.noOutline = true
+  return { mesh, from }
+}
+
+/** aplica o desgaste nas manchas: 0 = limpa, 1 = usada de obra */
+export function applyWear(blobs: WearBlob[], wear: number) {
+  for (const b of blobs) {
+    const k = THREE.MathUtils.clamp((wear - b.from) / 0.28, 0, 1)
+    b.mesh.visible = k > 0.02
+    if (b.mesh.visible) b.mesh.scale.setScalar(0.35 + k * 0.65)
+  }
+}
+
 export function workLight(
   housing: THREE.Material,
   lens: THREE.Material,
