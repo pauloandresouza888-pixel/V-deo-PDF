@@ -110,9 +110,9 @@ rig.stick.add(cacamba)
   for (const part of parts) {
     part.updateMatrixWorld(true)
     const inv = new THREE.Matrix4().copy(part.matrixWorld).invert()
-    type Bucket = { geos: THREE.BufferGeometry[] }
-    const opaque: Bucket = { geos: [] }
-    const glass: { mat: THREE.Material | null; geos: THREE.BufferGeometry[] } = { mat: null, geos: [] }
+    // agrupa por MATERIAL: mantém a cor de cada peça (o Blender pinta material,
+    // não cor por vértice) e ainda assim vira poucos objetos
+    const porMaterial = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[] }>()
     const meshes: THREE.Mesh[] = []
     const walk = (o: THREE.Object3D) => {
       for (const c of o.children) {
@@ -130,58 +130,32 @@ rig.stick.add(cacamba)
         const n = geo.getAttribute('position').count
         geo.setIndex(Array.from({ length: n }, (_, k) => k))
       }
+      geo.deleteAttribute('color')
       geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld))
       const mat = m.material as THREE.MeshStandardMaterial
-      if (mat?.transparent) {
-        glass.mat = mat
-        glass.geos.push(geo)
-        continue
-      }
-      // cor do material vai para o vértice
-      const c = colorOf(mat)
-      const pos = geo.getAttribute('position')
-      const colors = new Float32Array(pos.count * 3)
-      for (let i = 0; i < pos.count; i++) {
-        colors[i * 3] = c.r
-        colors[i * 3 + 1] = c.g
-        colors[i * 3 + 2] = c.b
-      }
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-      geo.deleteAttribute('normal')
-      geo.computeVertexNormals()
-      opaque.geos.push(geo)
+      const key = `${mat?.name ?? 'm'}|${mat?.color?.getHexString?.() ?? 'x'}|${mat?.transparent ? 't' : 'o'}`
+      const bucket = porMaterial.get(key) ?? { mat, geos: [] }
+      bucket.geos.push(geo)
+      porMaterial.set(key, bucket)
     }
     // tira as malhas antigas (os pivôs filhos continuam onde estão)
     for (const m of meshes) m.parent?.remove(m)
     const made: THREE.Mesh[] = []
-    if (opaque.geos.length) {
-      const merged = mergeGeometries(opaque.geos, false)
-      if (merged) {
-        merged.computeVertexNormals()
-        const mesh = new THREE.Mesh(
-          merged,
-          new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.62, metalness: 0.1 }),
-        )
-        made.push(mesh)
-      }
-    }
-    if (glass.geos.length) {
-      const mergedG = mergeGeometries(glass.geos, false)
-      if (mergedG) {
-        const src = glass.mat as THREE.MeshStandardMaterial
-        made.push(
-          new THREE.Mesh(
-            mergedG,
-            new THREE.MeshStandardMaterial({
-              color: src?.color?.clone() ?? new THREE.Color('#3a6a86'),
-              transparent: true,
-              opacity: src?.opacity ?? 0.8,
-              roughness: 0.15,
-              metalness: 0.2,
-            }),
-          ),
-        )
-      }
+    for (const bucket of porMaterial.values()) {
+      const merged = mergeGeometries(bucket.geos, false)
+      if (!merged) continue
+      merged.computeVertexNormals()
+      const src = bucket.mat as THREE.MeshStandardMaterial | undefined
+      const std = new THREE.MeshStandardMaterial({
+        color: src?.color?.clone() ?? new THREE.Color('#c8c8c8'),
+        roughness: src?.transparent ? 0.15 : 0.62,
+        metalness: src?.transparent ? 0.2 : 0.1,
+        transparent: src?.transparent === true,
+        opacity: src?.opacity ?? 1,
+        flatShading: src?.flatShading === true,
+      })
+      std.name = src?.name || 'material'
+      made.push(new THREE.Mesh(merged, std))
     }
     const tag = part.name || 'peca'
     made.forEach((mesh, i) => {
