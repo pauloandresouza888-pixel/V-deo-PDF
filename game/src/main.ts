@@ -4,6 +4,7 @@ import { fbm } from './world/noise'
 import { Excavator } from './machines/excavator'
 import { loadExcavatorRig } from './machines/excavatorRig'
 import { loadTripoRig } from './machines/tripoRig'
+import { loadBlenderRig } from './machines/blenderRig'
 import { Loader } from './machines/loader'
 import { Dozer } from './machines/dozer'
 import { CameraRig } from './camera/cameraRig'
@@ -343,14 +344,22 @@ scene.add(buildSkirt(terrain))
 // `?modelo=antigo` volta para a máquina construída em código.
 const querAntigo = /(?:^|[?&])modelo=antigo/.test(location.search)
 const querLeve = /(?:^|[?&])modelo=leve/.test(location.search)
+const querBlender = /(?:^|[?&])modelo=blender/.test(location.search)
 const leveUrl = new URL('models/escavadeira.glb', document.baseURI).href
+const tripoRig = () =>
+  loadTripoRig(new URL('models/escavador-tripo.glb', document.baseURI).href).then(
+    (rig) => rig ?? loadExcavatorRig(leveUrl),
+  )
+// o modelo montado no Blender (blender/escavadeira.py) tem prioridade quando pedido
 const excRig = querAntigo
   ? Promise.resolve(null)
   : querLeve
     ? loadExcavatorRig(leveUrl)
-    : loadTripoRig(new URL('models/escavador-tripo.glb', document.baseURI).href).then(
-        (rig) => rig ?? loadExcavatorRig(leveUrl),
-      )
+    : querBlender
+      ? loadBlenderRig(new URL('models/escavadeira-blender.glb', document.baseURI).href).then(
+          (rig) => rig ?? tripoRig(),
+        )
+      : tripoRig()
 const excavator = new Excavator(terrain, spawn)
 
 // a pá fica estacionada perto, em chão plano e seco
