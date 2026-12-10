@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { trackBelt, type TrackBelt } from './parts'
+import type { TrackBelt } from './parts'
+import { heavyBelt } from './escavadeiraModelada'
 import type { ExcavatorRig } from './excavatorRig'
 
 /**
@@ -87,7 +88,8 @@ export async function loadBlenderRig(url: string): Promise<ExcavatorRig | null> 
   const beltRadius = Math.max(0.3, Math.min(0.55, trackLen * 0.085))
   const belts: TrackBelt[] = []
   for (const side of [-1, 1]) {
-    const belt = trackBelt(trackLen, 0.62, beltRadius, beltMat, grouserMat)
+    // a esteira detalhada (sapata com talões, elos e pino), a mesma do modelo vivo
+    const belt = heavyBelt(trackLen, 0.68, beltRadius, beltMat, grouserMat)
     belt.group.position.set(side * trackHalfW, trackY, 0)
     belt.group.userData.noOutline = true
     chassi.add(belt.group)
