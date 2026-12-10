@@ -343,6 +343,10 @@ export class Excavator {
     this.boomPivot = rig.boom
     this.stickPivot = rig.stick
     this.root.add(rig.body)
+    if (rig.belts) {
+      this.beltL = rig.belts[0]
+      this.beltR = rig.belts[1]
+    }
 
     this.seatObj.position.copy(rig.seat)
     this.house.add(this.seatObj)
@@ -1578,7 +1582,6 @@ export class Excavator {
     this.applyPose()
     this.solveLinkage()
     // animação própria do modelo (esteira rolando)
-    this.rig?.tick?.(dt, this.trackL, this.trackR)
 
     this.placeOnGround(false)
     this.updateStability(dt)

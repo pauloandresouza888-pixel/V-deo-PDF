@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { trackBelt, type TrackBelt } from './parts'
 import type { ExcavatorRig } from './excavatorRig'
 
 /**
@@ -191,6 +192,60 @@ export async function loadTripoRig(url: string, data?: ArrayBuffer): Promise<Exc
     colors[i * 3 + 2] = c.b
   }
 
+  // ------------------------------------------------ trem de rodagem + cinto
+  // O cinto do arquivo é um laço fechado em volta do trem de rodagem, mas não é
+  // um estádio perfeito. Rolar os vértices dele por um estádio ideal deformava o
+  // desenho (virava uma lona preta). Então o cinto do arquivo é DESCARTADO e a
+  // esteira é a procedural do jogo no lugar, que rola sapata por sapata.
+  const trackBox = new THREE.Box3()
+  for (let i = 0; i < n; i++) {
+    const y = pos[i * 3 + 1]
+    if (y > 0.12 * S) continue
+    trackBox.expandByPoint(new THREE.Vector3(pos[i * 3], y, pos[i * 3 + 2]))
+  }
+  const trackLen = trackBox.isEmpty() ? 3.6 : trackBox.max.z - trackBox.min.z
+  const halfW = trackBox.isEmpty() ? 1.6 : Math.max(Math.abs(trackBox.min.x), Math.abs(trackBox.max.x))
+
+  type Trem = { cz: number; cy: number; a: number; r: number }
+  const trens: (Trem | null)[] = []
+  for (const side of [-1, 1]) {
+    let zmin = Infinity
+    let zmax = -Infinity
+    let ymin = Infinity
+    let ymax = -Infinity
+    for (let i = 0; i < n; i++) {
+      const x = pos[i * 3]
+      if (Math.sign(x) !== side || Math.abs(x) < 0.42 * halfW) continue
+      if (pos[i * 3 + 1] > 0.16 * S) continue
+      zmin = Math.min(zmin, pos[i * 3 + 2])
+      zmax = Math.max(zmax, pos[i * 3 + 2])
+      ymin = Math.min(ymin, pos[i * 3 + 1])
+      ymax = Math.max(ymax, pos[i * 3 + 1])
+    }
+    if (!Number.isFinite(zmin)) {
+      trens.push(null)
+      continue
+    }
+    const r = (ymax - ymin) / 2
+    trens.push({ cz: (zmax + zmin) / 2, cy: (ymax + ymin) / 2, a: Math.max(0.05, (zmax - zmin) / 2 - r), r })
+  }
+
+  // vértice que pertence ao cinto: casca de ~0,2 m em volta do estádio do trem
+  const onBelt = new Uint8Array(n)
+  for (let si = 0; si < 2; si++) {
+    const t = trens[si]
+    if (!t) continue
+    const side = si === 0 ? -1 : 1
+    for (let i = 0; i < n; i++) {
+      if (Math.sign(pos[i * 3]) !== side || Math.abs(pos[i * 3]) < 0.34 * halfW) continue
+      if (pos[i * 3 + 1] > 0.2 * S) continue
+      const zc = Math.max(t.cz - t.a, Math.min(t.cz + t.a, pos[i * 3 + 2]))
+      const d = Math.hypot(pos[i * 3 + 2] - zc, pos[i * 3 + 1] - t.cy) - t.r
+      if (d < -0.26 || d > 0.06) continue
+      onBelt[i] = 1
+    }
+  }
+
   // ------------------------------------------- quatro peças rígidas (sem skinning)
   // A malha é soldada, então cada triângulo vai inteiro para a peça do osso
   // dominante. Triângulos que ficam no meio da junta entram nas DUAS peças: a
@@ -208,6 +263,8 @@ export async function loadTripoRig(url: string, data?: ArrayBuffer): Promise<Exc
     const b = idx[i + 1]
     const c = idx[i + 2]
     if (cut[a] && cut[b] && cut[c]) continue
+    // cinto do arquivo sai fora: no lugar dele entra a esteira que rola
+    if (onBelt[a] && onBelt[b] && onBelt[c]) continue
     // triângulo que atravessa dois ossos de uma vez (sobra da decimação)
     if (wdiff(a, b) > 1.0 || wdiff(b, c) > 1.0 || wdiff(a, c) > 1.0) continue
     triW[0] = triW[1] = triW[2] = triW[3] = 0
@@ -260,96 +317,28 @@ export async function loadTripoRig(url: string, data?: ArrayBuffer): Promise<Exc
     stickG.add(m)
   }
 
-  // ------------------------------------------------------- esteira que rola
-  // O cinto do arquivo é um laço fechado em volta do trem de rodagem. Aqui os
-  // vértices do cinto andam por esse laço na velocidade da esteira — sem isso
-  // a máquina desliza com as sapatas paradinhas.
-  const trackBox = new THREE.Box3()
-  for (let i = 0; i < n; i++) {
-    const y = pos[i * 3 + 1]
-    if (y > 0.12 * S) continue
-    trackBox.expandByPoint(new THREE.Vector3(pos[i * 3], y, pos[i * 3 + 2]))
-  }
-  const trackLen = trackBox.isEmpty() ? 3.6 : trackBox.max.z - trackBox.min.z
-  const halfW = trackBox.isEmpty() ? 1.6 : Math.max(Math.abs(trackBox.min.x), Math.abs(trackBox.max.x))
-
-  type Belt = { idxs: number[]; s: number[]; d: number[]; cz: number; cy: number; a: number; r: number; len: number }
-  const belts: Belt[] = []
-  for (const side of [-1, 1]) {
-    let zmin = Infinity, zmax = -Infinity, ymin = Infinity, ymax = -Infinity
-    for (let i = 0; i < n; i++) {
-      const x = pos[i * 3]
-      if (Math.sign(x) !== side || Math.abs(x) < 0.42 * halfW) continue
-      if (pos[i * 3 + 1] > 0.16 * S) continue
-      zmin = Math.min(zmin, pos[i * 3 + 2]); zmax = Math.max(zmax, pos[i * 3 + 2])
-      ymin = Math.min(ymin, pos[i * 3 + 1]); ymax = Math.max(ymax, pos[i * 3 + 1])
-    }
-    if (!Number.isFinite(zmin)) continue
-    const r = (ymax - ymin) / 2
-    const cz = (zmax + zmin) / 2
-    const cy = (ymax + ymin) / 2
-    const a = Math.max(0.05, (zmax - zmin) / 2 - r)
-    const belt: Belt = { idxs: [], s: [], d: [], cz, cy, a, r, len: 2 * (2 * a + Math.PI * r) }
-    for (let i = 0; i < n; i++) {
-      const x = pos[i * 3]
-      if (Math.sign(x) !== side || Math.abs(x) < 0.42 * halfW) continue
-      const y = pos[i * 3 + 1]
-      const z = pos[i * 3 + 2]
-      const zc = Math.max(cz - a, Math.min(cz + a, z))
-      const dy = y - cy
-      const dz = z - zc
-      const d = Math.hypot(dz, dy) - r
-      if (d < -0.16 || d > 0.04) continue
-      let s: number
-      if (z >= cz - a && z <= cz + a) {
-        s = dy < 0 ? z - (cz - a) : 2 * a + Math.PI * r + (cz + a - z)
-      } else if (z > cz + a) {
-        const phi = Math.atan2(z - (cz + a), -dy)
-        s = 2 * a + (phi < 0 ? phi + Math.PI : phi) * r
-      } else {
-        const phi = Math.atan2(cz - a - z, dy)
-        s = 4 * a + Math.PI * r + (phi < 0 ? phi + Math.PI : phi) * r
-      }
-      belt.idxs.push(i)
-      belt.s.push(s)
-      belt.d.push(d)
-    }
+  // esteira procedural no lugar exato do cinto que saiu
+  const beltMat = new THREE.MeshLambertMaterial({ color: 0x24272b, flatShading: true })
+  const grouserMat = new THREE.MeshLambertMaterial({ color: 0x3d434a, flatShading: true })
+  const belts: TrackBelt[] = []
+  for (let si = 0; si < 2; si++) {
+    const t = trens[si]
+    if (!t) continue
+    const len = 2 * t.a + 2 * t.r
+    const width = 0.62 * halfW
+    const belt = trackBelt(len, width, t.r, beltMat, grouserMat)
+    belt.group.position.set((si === 0 ? -1 : 1) * 0.7 * halfW, t.cy, t.cz)
+    belt.group.userData.noOutline = true
+    // chapa escura no meio do laço: o cinto do arquivo é oco e, sem ele, o
+    // vazio do trem de rodagem aparecia claro entre as sapatas
+    const plate = new THREE.Mesh(
+      new THREE.BoxGeometry(width * 0.92, t.r * 1.66, 2 * t.a + t.r * 1.7),
+      new THREE.MeshLambertMaterial({ color: 0x1d2023, flatShading: true }),
+    )
+    plate.userData.noOutline = true
+    belt.group.add(plate)
+    body.add(belt.group)
     belts.push(belt)
-  }
-
-  const beltAt = (b: Belt, s: number) => {
-    let t = ((s % b.len) + b.len) % b.len
-    if (t < 2 * b.a) return { z: b.cz - b.a + t, y: b.cy - b.r, nz: 0, ny: -1 }
-    t -= 2 * b.a
-    if (t < Math.PI * b.r) {
-      const p = t / b.r
-      return { z: b.cz + b.a + Math.sin(p) * b.r, y: b.cy - Math.cos(p) * b.r, nz: Math.sin(p), ny: -Math.cos(p) }
-    }
-    t -= Math.PI * b.r
-    if (t < 2 * b.a) return { z: b.cz + b.a - t, y: b.cy + b.r, nz: 0, ny: 1 }
-    t -= 2 * b.a
-    const p = t / b.r
-    return { z: b.cz - b.a - Math.sin(p) * b.r, y: b.cy + Math.cos(p) * b.r, nz: -Math.sin(p), ny: Math.cos(p) }
-  }
-
-  const arr = position.array as Float32Array
-  const tick = (dt: number, vLeft: number, vRight: number) => {
-    const speeds = [vLeft, vRight]
-    let moved = false
-    for (let bi = 0; bi < belts.length; bi++) {
-      const belt = belts[bi]
-      const v = speeds[bi] ?? 0
-      if (Math.abs(v) < 1e-4) continue
-      moved = true
-      for (let k = 0; k < belt.idxs.length; k++) {
-        belt.s[k] -= v * dt // indo para a frente, o cinto corre para trás embaixo
-        const p = beltAt(belt, belt.s[k])
-        const i = belt.idxs[k]
-        arr[i * 3 + 1] = p.y + p.ny * belt.d[k]
-        arr[i * 3 + 2] = p.z + p.nz * belt.d[k]
-      }
-    }
-    if (moved) position.needsUpdate = true
   }
 
   return {
@@ -368,6 +357,6 @@ export async function loadTripoRig(url: string, data?: ArrayBuffer): Promise<Exc
     seat: new THREE.Vector3(0, 0.3 * S, 0.1 * S),
     lamp: new THREE.Vector3(0, 0.36 * S, 0.14 * S),
     cylinders: [],
-    tick,
+    belts: belts.length === 2 ? [belts[0], belts[1]] : undefined,
   }
 }
