@@ -12,6 +12,10 @@
  *     --external:draco3d --outfile=tools/ia-para-rig.mjs
  *   node tools/ia-para-rig.mjs      # gera public/models/escavadeira-ia-partes.glb
  *
+ * Peças geradas: chassi, casa, lanca, braco, cacamba, esteira_esq, esteira_dir
+ * (as esteiras levam nos `extras` o raio e o meio-comprimento do circuito, que
+ * é o que faz o jogo rolá-las).
+ *
  * Depois da redução a malha passa por uma limpeza: solda, suavização leve
  * (Taubin, padrão 4 passadas) e normais novas por vértice — sem isso as
  * microimperfeições do modelo de IA viram chuvisco de pixels na tela. Os
@@ -20,12 +24,15 @@
  * aparece como pontos piscando.
  *
  * Variáveis de ambiente: ALVO (triângulos, 110000; 0 = não reduz), ESCALA (4.3),
- * APERTO (0.88), SUAVIZA (4), RECUO (0.012 m), SAIDA (caminho do GLB gerado).
+ * APERTO (0.88), SUAVIZA (4), RECUO (0.012 m), BELT_X/BELT_Y/BELT_Z (limites da
+ * faixa das esteiras), SAIDA (caminho do GLB gerado).
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createDecoderModule } from 'draco3d'
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js'
 import * as THREE from 'three'
+
+type Group = 'chassi' | 'casa' | 'lanca' | 'braco' | 'cacamba' | 'esteira_esq' | 'esteira_dir'
 
 type FR = { result: ArrayBuffer | null; onloadend: (() => void) | null; readAsArrayBuffer(b: Blob): void }
 const g = globalThis as unknown as { FileReader?: unknown }
@@ -287,8 +294,14 @@ const pathDist = (z: number, y: number, path: Array<[number, number]>) => {
 
 const R_ARM = 0.3
 const R_BUCKET = 0.42
+// esteiras: faixas laterais abaixo do topo do trem de rodagem (unidades do arquivo)
+const BELT_X = Number(process.env.BELT_X ?? 0.145)
+const BELT_Y = Number(process.env.BELT_Y ?? 0.233)
+const BELT_Z = Number(process.env.BELT_Z ?? 0.12)
 
-const classify = (z: number, y: number): Group => {
+const classify = (x: number, z: number, y: number): Group => {
+  // as duas esteiras saem antes de tudo: são as faixas laterais do trem
+  if (y < BELT_Y && Math.abs(x) > BELT_X && z < BELT_Z) return x < 0 ? 'esteira_esq' : 'esteira_dir'
   // caçamba: esfera em volta do pino J2, para baixo
   if (y < J2.y + 0.02 && Math.hypot(z - J2.z, y - J2.y) < R_BUCKET) return 'cacamba'
   const db = pathDist(z, y, BOOM_PATH)
@@ -297,12 +310,28 @@ const classify = (z: number, y: number): Group => {
   return ds < db ? 'braco' : 'lanca'
 }
 
-const groups: Group[] = ['chassi', 'casa', 'lanca', 'braco', 'cacamba']
-const trisOf: Record<Group, number[]> = { chassi: [], casa: [], lanca: [], braco: [], cacamba: [] }
+const groups: Group[] = ['chassi', 'casa', 'lanca', 'braco', 'cacamba', 'esteira_esq', 'esteira_dir']
+const trisOf: Record<Group, number[]> = {
+  chassi: [],
+  casa: [],
+  lanca: [],
+  braco: [],
+  cacamba: [],
+  esteira_esq: [],
+  esteira_dir: [],
+}
 // triângulos de emenda (copiados para o vizinho): ficam recuados para dentro
 // do volume para não brigar com a superfície do dono do lugar (era isso que
 // virava chuvisco de pixels na máquina)
-const dupOf: Record<Group, boolean[]> = { chassi: [], casa: [], lanca: [], braco: [], cacamba: [] }
+const dupOf: Record<Group, boolean[]> = {
+  chassi: [],
+  casa: [],
+  lanca: [],
+  braco: [],
+  cacamba: [],
+  esteira_esq: [],
+  esteira_dir: [],
+}
 /** recuo dos triângulos de emenda, em metros do jogo */
 const RECUO = Number(process.env.RECUO ?? 0.012)
 
@@ -324,16 +353,19 @@ const neighbours = (z: number, y: number, db: number, ds: number, g0: Group): Gr
 }
 
 for (let t = 0; t < newIdx.length; t += 3) {
+  let cx = 0
   let cz = 0
   let cy = 0
   for (let k = 0; k < 3; k++) {
     const v = newIdx[t + k]
+    cx += pos[v * 3]
     cz += pos[v * 3 + 2]
     cy += pos[v * 3 + 1]
   }
+  cx /= 3
   cz /= 3
   cy /= 3
-  const g0 = classify(cz, cy)
+  const g0 = classify(cx, cz, cy)
   trisOf[g0].push(newIdx[t], newIdx[t + 1], newIdx[t + 2])
   dupOf[g0].push(false)
   const nb = neighbours(cz, cy, pathDist(cz, cy, BOOM_PATH), pathDist(cz, cy, STICK_PATH), g0)
@@ -360,6 +392,8 @@ const MATS: Record<Group, THREE.Material> = {
   lanca: mat('#e8ba39'),
   braco: mat('#e8ba39'),
   cacamba: mat('#4b4642'),
+  esteira_esq: mat('#211f1c'),
+  esteira_dir: mat('#211f1c'),
 }
 
 const pivotWorld: Record<Group, THREE.Vector3> = {
@@ -368,8 +402,46 @@ const pivotWorld: Record<Group, THREE.Vector3> = {
   lanca: new THREE.Vector3(tx(0), ty(J0.y), tz(J0.z)),
   braco: new THREE.Vector3(tx(0), ty(J1.y), tz(J1.z)),
   cacamba: new THREE.Vector3(tx(0), ty(J2.y), tz(J2.z)),
+  // preenchido depois: o pivô de cada esteira é o centro do próprio circuito
+  esteira_esq: new THREE.Vector3(),
+  esteira_dir: new THREE.Vector3(),
 }
-const parentOf: Record<Group, Group | null> = { chassi: null, casa: 'chassi', lanca: 'casa', braco: 'lanca', cacamba: 'braco' }
+const parentOf: Record<Group, Group | null> = {
+  chassi: null,
+  casa: 'chassi',
+  lanca: 'casa',
+  braco: 'lanca',
+  cacamba: 'braco',
+  esteira_esq: 'chassi',
+  esteira_dir: 'chassi',
+}
+
+// pivô das esteiras = centro do circuito; guarda o raio e o meio-comprimento
+// para o jogo poder rolar a esteira em volta dele
+type Circuito = { r: number; halfZ: number }
+const circuito: Partial<Record<Group, Circuito>> = {}
+for (const g0 of ['esteira_esq', 'esteira_dir'] as Group[]) {
+  const tri = trisOf[g0]
+  if (!tri.length) continue
+  let mnY = Infinity
+  let mxY = -Infinity
+  let mnZ = Infinity
+  let mxZ = -Infinity
+  let mnX = Infinity
+  let mxX = -Infinity
+  for (const v of tri) {
+    const x = tx(pos[v * 3])
+    const y = ty(pos[v * 3 + 1])
+    const z = tz(pos[v * 3 + 2])
+    mnX = Math.min(mnX, x); mxX = Math.max(mxX, x)
+    mnY = Math.min(mnY, y); mxY = Math.max(mxY, y)
+    mnZ = Math.min(mnZ, z); mxZ = Math.max(mxZ, z)
+  }
+  pivotWorld[g0].set((mnX + mxX) / 2, (mnY + mxY) / 2, (mnZ + mxZ) / 2)
+  circuito[g0] = { r: (mxY - mnY) / 2, halfZ: (mxZ - mnZ) / 2 }
+  console.log(`  ${g0}: circuito r ${circuito[g0]!.r.toFixed(2)} m, ${(circuito[g0]!.halfZ * 2).toFixed(2)} m de comprimento`)
+}
+
 
 function geometryOf(g0: Group) {
   const tri = trisOf[g0]
@@ -429,6 +501,12 @@ for (const g0 of groups) {
   // malha densa: contorno de tinta por EdgesGeometry custaria caro demais
   mesh.userData.noOutline = true
   node.add(mesh)
+  const c = circuito[g0]
+  if (c) {
+    // o jogo lê isto para fazer a esteira rolar em volta do circuito
+    node.userData = { belt: { r: c.r, halfZ: c.halfZ } }
+    mesh.userData.belt = { r: c.r, halfZ: c.halfZ }
+  }
   nodes[g0] = node
 }
 for (const g0 of groups) {
