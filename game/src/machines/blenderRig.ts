@@ -129,19 +129,38 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
   }
 
   // material: o jogo é todo Lambert flat; o PBR do Blender deixa a máquina
-  // escura demais no sol da tarde
+  // escura demais no sol da tarde. A TEXTURA que ele pintar no Blender vem
+  // junto: o arquivo traz a imagem embutida, então ela é mantida — antes o mapa
+  // era jogado fora e a peça pintada aparecia lisa, de uma cor só.
+  let mapa: THREE.Texture | null = null
   root.traverse((o) => {
     const m = o as THREE.Mesh
     if (!(m as unknown as { isMesh?: boolean }).isMesh) return
     m.castShadow = true
     m.receiveShadow = false
-    const src = m.material as THREE.MeshStandardMaterial
-    if (src && (src as unknown as { isMeshStandardMaterial?: boolean }).isMeshStandardMaterial) {
-      m.material = new THREE.MeshLambertMaterial({
+    const one = (mat: THREE.Material): THREE.Material => {
+      const src = mat as THREE.MeshStandardMaterial
+      if (!(src as unknown as { isMeshStandardMaterial?: boolean }).isMeshStandardMaterial) return mat
+      const map = src.map ?? null
+      if (map) {
+        map.colorSpace = THREE.SRGBColorSpace
+        map.anisotropy = 4
+        map.needsUpdate = true
+        mapa = map
+      }
+      const out = new THREE.MeshLambertMaterial({
+        // no glTF a cor base é fator × textura: mantendo o fator, se a imagem
+        // não carregar a peça ainda sai na cor certa em vez de branca
         color: src.color ? src.color.clone() : new THREE.Color('#c8c8c8'),
+        map,
+        transparent: (src.opacity ?? 1) < 1,
+        opacity: src.opacity ?? 1,
       })
+      return out
     }
+    m.material = Array.isArray(m.material) ? m.material.map(one) : one(m.material)
   })
+  if (mapa) console.info('[blender-rig] modelo com textura: a imagem do arquivo é usada')
 
 
   // medidas do trem de rodagem, tiradas do próprio modelo
