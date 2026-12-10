@@ -17854,11 +17854,11 @@ for (let t = 0; t < newIdx.length; t += 3) {
 for (const k of groups) console.log(`  ${k}: ${trisOf[k].length / 3} tri\xE2ngulos`);
 var mat = (hex) => new MeshStandardMaterial({ color: new Color(hex), metalness: 0.1, roughness: 0.85 });
 var MATS = {
-  chassi: mat("#3a3d42"),
-  casa: mat("#e8ae19"),
-  lanca: mat("#e8ae19"),
-  braco: mat("#d9a216"),
-  cacamba: mat("#7d838a")
+  chassi: mat("#211f1c"),
+  casa: mat("#e8ba39"),
+  lanca: mat("#e8ba39"),
+  braco: mat("#e8ba39"),
+  cacamba: mat("#4b4642")
 };
 var pivotWorld = {
   chassi: new Vector3(0, 0, 0),
