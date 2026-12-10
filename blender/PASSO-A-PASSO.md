@@ -104,6 +104,26 @@ Se você pular o passo 3, a peça fica no lugar quando você gira a casa — e
 4. Para usar um material que já existe: clique no seletor ao lado de *New* e
    escolha, por exemplo, `pintura` (o amarelo) ou `chassi` (o cinza escuro).
 
+### 8b. Textura (imagem pintada na peça)
+
+Se em vez de cor lisa você quiser **textura** (ferrugem, sujeira, letras), o
+caminho é este — o jogo já aceita, a imagem vai embutida no `.glb`:
+
+1. Selecione a **malha** (ex.: `casa_cabine`), não o pivô.
+2. **Tab** para entrar no Edit Mode, **A** para selecionar tudo.
+3. **U** → **Smart UV Project** → **OK** (isso "desembrulha" a peça; sem isso
+   a textura escorrega).
+4. **Tab** para voltar. Na aba **Material**, em **Base Color** clique na
+   bolinha à esquerda do nome da cor e escolha **Image Texture**.
+5. Clique em **New** para criar a imagem: **1024 × 1024** já basta. Depois
+   **Open** para usar uma imagem que você já tenha pintado.
+6. Para pintar dentro do Blender: no menu de modos (canto esquerdo), escolha
+   **Texture Paint** e pinte direto na peça.
+7. Antes de exportar: **Image → Save As** (salve o `.png`), senão a pintura
+   fica só na memória e some.
+8. Exporte como sempre — o `.glb` guarda a imagem dentro dele, não precisa me
+   mandar o `.png` separado.
+
 ## 9. Exportar de volta
 
 1. **File → Export → glTF 2.0 (.glb/.gltf)**.
