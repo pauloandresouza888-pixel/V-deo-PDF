@@ -69,7 +69,7 @@ function pin(x: number, y: number, z: number, r: number, len: number, mat: THREE
  * por um circuito em estádio. Bem mais detalhada que a `trackBelt` genérica —
  * é o que dá a leitura de "máquina de verdade" vista de perto.
  */
-function heavyBelt(len: number, width: number, radius: number, shoeMat: THREE.Material, grouserMat: THREE.Material): TrackBelt {
+export function heavyBelt(len: number, width: number, radius: number, shoeMat: THREE.Material, grouserMat: THREE.Material): TrackBelt {
   const straight = Math.max(0.2, len - radius * 2)
   const perim = straight * 2 + Math.PI * 2 * radius
   const shoes = 46
