@@ -225,7 +225,9 @@ export class Excavator {
     this.outlines = addOutlines(this.root, 0.5)
     this.root.rotation.order = 'YXZ'
     this.placeOnGround(true)
-    this.calibratePose()
+    // com a caçamba do modelo, a pose de repouso já vem calibrada no arquivo:
+    // recalibrar aqui ele assume a caçamba procedural e estica o braço errado
+    if (!this.rig?.bucket) this.calibratePose()
   }
 
   // --------------------------------------------------------------- modelo
@@ -336,7 +338,8 @@ export class Excavator {
     this.trackHalfW = rig.trackHalfW
     this.boomOff = rig.boomRest
     this.stickOff = rig.stickRest
-    this.bucketOff = -(rig.boomRest + rig.stickRest)
+    // com caçamba do modelo, o repouso é o ângulo que ele já tem no arquivo
+    this.bucketOff = rig.bucket ? rig.bucket.rotation.x : -(rig.boomRest + rig.stickRest)
     this.stickTip.copy(rig.stickTip)
 
     this.house = rig.house
@@ -1430,9 +1433,16 @@ export class Excavator {
    */
   private buildGear() {
     // ============================================ 7. CAÇAMBA
-    this.bucketPivot.position.copy(this.stickTip)
-    this.stickPivot.add(this.bucketPivot)
-    this.bucketPivot.add(bucketShell(1.3, M.bucket, M.steel, 5, M.steel))
+    // a caçamba do modelo tem prioridade: é ela que tem a boca virada para o
+    // motorista, do jeito que o modelo foi desenhado
+    const doModelo = this.rig?.bucket
+    if (doModelo) {
+      this.bucketPivot = doModelo as THREE.Group
+    } else {
+      this.bucketPivot.position.copy(this.stickTip)
+      this.stickPivot.add(this.bucketPivot)
+      this.bucketPivot.add(bucketShell(1.3, M.bucket, M.steel, 5, M.steel))
+    }
 
 
     // ================================= 7b. LIGAÇÃO DE 4 BARRAS (H-LINK)
@@ -1441,8 +1451,9 @@ export class Excavator {
     // dois tirantes (dog bone) levam o movimento ao olhal da caçamba.
     // Sem isso a caçamba parece pendurada por um cabo.
     this.buildBucketLinkage()
-    // olhal (duas orelhas) onde os tirantes pegam a caçamba
-    for (const dx of [-0.13, 0.13]) {
+    // olhal (duas orelhas) onde os tirantes pegam a caçamba — só na caçamba
+    // procedural; a do modelo já tem as orelhas dela
+    for (const dx of this.rig?.bucket ? [] : [-0.13, 0.13]) {
       const lug = plate(0.05, 0.34, 0.3, M.paintDark)
       lug.position.set(dx, 0.36, -0.3)
       lug.rotation.x = 0.5
@@ -1452,10 +1463,12 @@ export class Excavator {
       boss.position.set(dx, 0.47, -0.34)
       this.bucketPivot.add(boss)
     }
-    const lugPin = cylinder(0.045, 0.045, 0.3, M.steelLight, 8)
-    lugPin.rotation.z = Math.PI / 2
-    lugPin.position.set(0, 0.47, -0.34)
-    this.bucketPivot.add(lugPin)
+    if (!this.rig?.bucket) {
+      const lugPin = cylinder(0.045, 0.045, 0.3, M.steelLight, 8)
+      lugPin.rotation.z = Math.PI / 2
+      lugPin.position.set(0, 0.47, -0.34)
+      this.bucketPivot.add(lugPin)
+    }
     this.tipObj.position.set(0, -1.04, 0.94)
     this.bucketPivot.add(this.tipObj)
 

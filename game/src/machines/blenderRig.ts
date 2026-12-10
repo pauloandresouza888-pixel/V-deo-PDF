@@ -23,10 +23,11 @@ import type { ExcavatorRig } from './excavatorRig'
  * A esteira que rola é desenhada aqui: o jogo sempre rolou sapata por sapata
  * com a `trackBelt`, então é ela que entra, no lugar da malha parada do arquivo.
  */
-export async function loadBlenderRig(url: string): Promise<ExcavatorRig | null> {
+export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<ExcavatorRig | null> {
   let gltf: { scene: THREE.Group }
   try {
-    gltf = await new GLTFLoader().loadAsync(url)
+    const loader = new GLTFLoader()
+    gltf = data ? await loader.parseAsync(data, '') : await loader.loadAsync(url)
   } catch {
     return null
   }
@@ -60,9 +61,6 @@ export async function loadBlenderRig(url: string): Promise<ExcavatorRig | null> 
     }
   })
 
-  // a caçamba do arquivo sai de cena: o jogo usa a dele, com boca e fundo de
-  // verdade, porque é ela que segura a terra e encosta no terreno
-  if (cacamba) cacamba.visible = false
 
   // medidas do trem de rodagem, tiradas do próprio modelo
   let trackLen = 4.9
@@ -145,6 +143,7 @@ export async function loadBlenderRig(url: string): Promise<ExcavatorRig | null> 
     seat: new THREE.Vector3(-0.72, 1.85, 0.66),
     lamp: new THREE.Vector3(-0.9, 1.9, 1.3),
     cylinders,
+    bucket: cacamba,
     belts: [belts[0], belts[1]],
   }
 }
