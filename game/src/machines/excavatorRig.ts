@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import type { TrackBelt } from './parts'
 
 /**
  * Escavadeira do GLB (`public/models/escavadeira.glb`) — modelo de 138 peças
@@ -68,9 +69,9 @@ export interface ExcavatorRig {
   seat: THREE.Vector3
   /** farol de trabalho (posição no frame da casa) */
   lamp: THREE.Vector3
+  /** esteiras que rolam sozinhas (sapata por sapata), se o modelo já as traz */
+  belts?: [TrackBelt, TrackBelt]
   cylinders: RigCylinder[]
-  /** animação própria do modelo (esteira rolando), chamada a cada quadro */
-  tick?: (dt: number, vLeft: number, vRight: number) => void
 }
 
 function lambert(m: THREE.Material): THREE.MeshLambertMaterial {
