@@ -346,10 +346,21 @@ scene.add(buildSkirt(terrain))
 const querAntigo = /(?:^|[?&])modelo=antigo/.test(location.search)
 const querLeve = /(?:^|[?&])modelo=leve/.test(location.search)
 const querBlender = /(?:^|[?&])modelo=blender/.test(location.search)
+const querIa = /(?:^|[?&])modelo=ia/.test(location.search)
 const querTripo = /(?:^|[?&])modelo=tripo/.test(location.search)
 const querGlb = /(?:^|[?&])modelo=glb/.test(location.search)
 const querPro = /(?:^|[?&])modelo=pro/.test(location.search)
 const leveUrl = new URL('models/escavadeira.glb', document.baseURI).href
+/** modelo de peças feito à mão no Blender (o que o usuário edita) */
+const doBlender = () =>
+  loadBlenderRig(new URL('models/escavadeira-modelada.glb', document.baseURI).href).then(
+    (rig) => rig ?? Promise.resolve(buildEscavadeiraModelada()),
+  )
+/** malha detalhada (IA) já cortada em peças com pivô; se faltar, cai no do Blender */
+const doIa = () =>
+  loadBlenderRig(new URL('models/escavadeira-ia-partes.glb', document.baseURI).href).then(
+    (rig) => rig ?? doBlender(),
+  )
 const tripoRig = () =>
   loadTripoRig(new URL('models/escavador-tripo.glb', document.baseURI).href).then(
     (rig) => rig ?? loadExcavatorRig(leveUrl),
@@ -360,18 +371,15 @@ const excRig = querAntigo
   : querLeve
     ? loadExcavatorRig(leveUrl)
     : querBlender
-      ? loadBlenderRig(new URL('models/escavadeira-blender.glb', document.baseURI).href).then(
-          (rig) => rig ?? Promise.resolve(buildEscavadeiraModelada()),
-        )
+      ? doBlender()
       : querTripo
         ? tripoRig()
         : querPro
           ? Promise.resolve(buildEscavadeiraModelada())
-          : // padrão: o GLB que o usuário edita no Blender (cai no modelo de
-            // código se o arquivo faltar ou perder um pivô)
-            loadBlenderRig(new URL('models/escavadeira-modelada.glb', document.baseURI).href).then(
-              (rig) => rig ?? Promise.resolve(buildEscavadeiraModelada()),
-            )
+          : // padrão: o modelo detalhado (malha de IA, cortada em peças com
+            // pivô); `?modelo=blender` volta para o modelo de peças editado no
+            // Blender e `?modelo=pro` para o de código
+            doIa()
 const excavator = new Excavator(terrain, spawn)
 
 // a pá fica estacionada perto, em chão plano e seco

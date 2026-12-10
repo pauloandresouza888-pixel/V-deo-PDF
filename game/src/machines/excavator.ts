@@ -418,7 +418,8 @@ export class Excavator {
     this.outlines = addOutlines(this.root, 0.5)
     this.root.rotation.order = 'YXZ'
     this.placeOnGround(true)
-    this.calibratePose()
+    // com a caçamba do modelo, a pose do arquivo é a pose de partida
+    if (!this.rig?.bucket) this.calibratePose()
     this.root.updateMatrixWorld(true)
   }
 

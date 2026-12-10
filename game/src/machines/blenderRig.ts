@@ -198,10 +198,36 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
   let trackLen = 4.9
   let trackHalfW = 1.24
   let trackY = 0.46
+  const meta = chassi.userData as { trackLen?: number; trackHalfW?: number; trackY?: number }
+  if (typeof meta.trackLen === 'number' && typeof meta.trackHalfW === 'number') {
+    // medida declarada pelo próprio arquivo (nos `extras` do nó chassi)
+    trackLen = meta.trackLen
+    trackHalfW = meta.trackHalfW
+    trackY = meta.trackY ?? trackY
+  } else {
+    // modelo sem nós de esteira (por exemplo o cortado de uma malha só):
+    // o chassi é o próprio trem de rodagem, então mede pelas malhas DELE
+    // (setFromObject(chassi) pegaria a casa e o braço, que são filhos)
+    const box = new THREE.Box3()
+    const tmpBox = new THREE.Box3()
+    for (const filho of chassi.children) {
+      const m = filho as THREE.Mesh
+      if (!(m as unknown as { isMesh?: boolean }).isMesh) continue
+      box.union(tmpBox.setFromObject(m))
+    }
+    if (!box.isEmpty()) {
+      const size = box.getSize(new THREE.Vector3())
+      trackLen = Math.max(1.5, size.z)
+      trackHalfW = Math.max(0.5, size.x / 2)
+      trackY = size.y / 2
+    }
+  }
   const gizmos: THREE.Object3D[] = []
+  let temEsteira = false
   for (const name of ['esteira_esq', 'esteira_dir']) {
     const b = get(name)
     if (!b) continue
+    temEsteira = true
     const box = new THREE.Box3().setFromObject(b)
     if (!box.isEmpty()) {
       trackLen = Math.max(1.5, box.max.z - box.min.z)
@@ -217,7 +243,8 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
   const grouserMat = new THREE.MeshLambertMaterial({ color: 0x3d434a, flatShading: true })
   const beltRadius = Math.max(0.3, Math.min(0.55, trackLen * 0.085))
   const belts: TrackBelt[] = []
-  for (const side of [-1, 1]) {
+  // sem nós de esteira o modelo já traz a esteira desenhada: não põe a do jogo
+  for (const side of temEsteira ? [-1, 1] : []) {
     // a esteira detalhada (sapata com talões, elos e pino), a mesma do modelo vivo
     const belt = heavyBelt(trackLen, 0.68, beltRadius, beltMat, grouserMat)
     belt.group.position.set(side * trackHalfW, trackY, 0)
@@ -243,8 +270,13 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
     )
   }
 
-  // hidráulica: a camisa fica na peça de cima, a haste na de baixo
-  const cylinders: ExcavatorRig['cylinders'] = [
+  // hidráulica: a camisa fica na peça de cima, a haste na de baixo.
+  // Modelo que já traz os cilindros modelados (marcador `cilindros_proprios`)
+  // não recebe os do jogo — senão aparece cilindro dobrado.
+  const temCilindros = !!get('cilindros_proprios')
+  const cylinders: ExcavatorRig['cylinders'] = temCilindros
+    ? []
+    : [
     {
       a: casa,
       pa: new THREE.Vector3(0, 0.18, 0.5),
@@ -289,6 +321,6 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
     tip: bucketInfo?.tip,
     pocket: bucketInfo?.pocket,
     limits: JOINT_TRAVEL,
-    belts: [belts[0], belts[1]],
+    belts: belts.length === 2 ? [belts[0], belts[1]] : undefined,
   }
 }
