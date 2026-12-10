@@ -3,7 +3,7 @@ import type { Terrain } from '../world/terrain'
 import type { GranularLoad } from '../fx/granular'
 import { SoilPile } from '../fx/soilPile'
 import type { Input } from '../core/input'
-import type { ExcavatorRig } from './excavatorRig'
+import type { JointLimits, ExcavatorRig } from './excavatorRig'
 import {
   HydraulicCylinder,
   boltRing,
@@ -132,6 +132,13 @@ export class Excavator {
   private boomPivot = new THREE.Group()
   private stickPivot = new THREE.Group()
   bucketPivot = new THREE.Group()
+  /**
+   * Curso de cada junta, em relação à pose salva no arquivo (0 = como está no
+   * Blender). O modelo de código usa os valores antigos; o GLB traz o dele.
+   */
+  private limits: JointLimits = { boom: [-0.45, 0.95], stick: [-2.15, 0.15], bucket: [-1.5, 1.4] }
+  /** pontos do FUNDO da caçamba que mordem o chão (frame do pivô) */
+  private bitePoints: THREE.Vector3[] = []
 
   /** terra granular (ligada pelo main) */
   grains: GranularLoad | null = null
@@ -341,6 +348,16 @@ export class Excavator {
     // com caçamba do modelo, o repouso é o ângulo que ele já tem no arquivo
     this.bucketOff = rig.bucket ? rig.bucket.rotation.x : -(rig.boomRest + rig.stickRest)
     this.stickTip.copy(rig.stickTip)
+
+    // curso das juntas do próprio modelo: 0 = pose salva no Blender
+    if (rig.limits) this.limits = rig.limits
+    // a máquina começa exatamente na pose do arquivo (nada de "puxar" o braço
+    // para uma pose de outro modelo)
+    if (rig.bucket) {
+      this.boom = 0
+      this.stick = 0
+      this.bucket = 0
+    }
 
     this.house = rig.house
     this.boomPivot = rig.boom
@@ -1432,6 +1449,8 @@ export class Excavator {
    * terra granular, então ela não vem de fora.
    */
   private buildGear() {
+    // pontos de mordida da pá de código; o GLB substitui pelos medidos da malha
+    this.bitePoints = Excavator.BOTTOM.map(([x, y, z]) => new THREE.Vector3(x, y, z))
     // ============================================ 7. CAÇAMBA
     // a caçamba do modelo tem prioridade: é ela que tem a boca virada para o
     // motorista, do jeito que o modelo foi desenhado
@@ -1469,7 +1488,21 @@ export class Excavator {
       lugPin.position.set(0, 0.47, -0.34)
       this.bucketPivot.add(lugPin)
     }
-    this.tipObj.position.set(0, -1.04, 0.94)
+    // onde a pá encosta no chão: no modelo de código, o ponto fixo; no GLB, o
+    // centro do fundo da caçamba medido da malha dele
+    if (this.rig?.tip) {
+      this.tipObj.position.copy(this.rig.tip)
+      if (this.rig.bite?.length) this.bitePoints = this.rig.bite
+      const pk = this.rig.pocket
+      if (pk) {
+        this.pocket.c.copy(pk.c)
+        this.pocket.r.copy(pk.r)
+        this.pocket.n.copy(pk.n)
+        this.pocket.o.copy(pk.o)
+      }
+    } else {
+      this.tipObj.position.set(0, -1.04, 0.94)
+    }
     this.bucketPivot.add(this.tipObj)
 
     this.root.updateMatrixWorld(true)
@@ -1585,9 +1618,12 @@ export class Excavator {
     const flow = 1 / (1 + 0.42 * Math.max(0, active - 1))
     const bite = Math.min(1, this.bottomPen / 0.3)
     const rate = loadFactor * stall * flow * (1 - 0.88 * bite)
-    this.boom = this.moveJoint(this.boom, input.arm.y, 0.36, dt, -0.45, 0.95, rate)
-    this.stick = this.moveJoint(this.stick, -input.arm.x, 0.48, dt, -2.15, 0.15, rate)
-    this.bucket = this.moveJoint(this.bucket, input.bucketCmd, 1.25, dt, -1.5, 1.4, rate)
+    const [bMin, bMax] = this.limits.boom
+    const [sMin, sMax] = this.limits.stick
+    const [kMin, kMax] = this.limits.bucket
+    this.boom = this.moveJoint(this.boom, input.arm.y, 0.36, dt, bMin, bMax, rate)
+    this.stick = this.moveJoint(this.stick, -input.arm.x, 0.48, dt, sMin, sMax, rate)
+    this.bucket = this.moveJoint(this.bucket, input.bucketCmd, 1.25, dt, kMin, kMax, rate)
     this.jointActivity =
       (Math.abs(this.boom + this.stick + this.bucket - before) / Math.max(dt, 1e-4)) * 1.6 +
       Math.abs(input.swing) * 0.5
@@ -1728,8 +1764,8 @@ export class Excavator {
     return THREE.MathUtils.clamp(current + delta, min, max)
   }
 
-  /** pontos do FUNDO da caçamba (frame do pino): é o corpo dela que morde */
-  private static readonly BOTTOM: Array<[number, number, number]> = [
+  /** pontos do FUNDO da caçamba de código (frame do pino): o corpo dela morde */
+  static readonly BOTTOM: Array<[number, number, number]> = [
     [-0.18, -0.88, 0.1],
     [0.18, -0.88, 0.1],
     [-0.42, -1.0, 0.44],
@@ -1753,8 +1789,8 @@ export class Excavator {
     const intent = (this.cmdBucket > 0.1 || this.cmdArm.x > 0.1) && !rising
     // a caçamba morde com o CORPO: basta o fundo entrar no chão
     let deep = 0
-    for (const [lx, ly, lz] of Excavator.BOTTOM) {
-      this.sTmp.set(lx, ly, lz).applyMatrix4(this.bucketPivot.matrixWorld)
+    for (const p of this.bitePoints) {
+      this.sTmp.copy(p).applyMatrix4(this.bucketPivot.matrixWorld)
       const pen = this.terrain.heightAt(this.sTmp.x, this.sTmp.z) - this.sTmp.y
       if (pen > deep) deep = pen
     }
@@ -1775,8 +1811,8 @@ export class Excavator {
       // o fundo da caçamba abre o chão exatamente onde ele encosta: a terra sai
       // do caminho e a pá NUNCA aparece enterrada
       let removed = 0
-      for (const [lx, ly, lz] of Excavator.BOTTOM) {
-        this.sTmp.set(lx, ly, lz).applyMatrix4(this.bucketPivot.matrixWorld)
+      for (const p of this.bitePoints) {
+        this.sTmp.copy(p).applyMatrix4(this.bucketPivot.matrixWorld)
         const pen = this.terrain.heightAt(this.sTmp.x, this.sTmp.z) - this.sTmp.y
         if (pen > 0.015) {
           // a terra sai alguns centímetros por quadro: dá para ver a pá
