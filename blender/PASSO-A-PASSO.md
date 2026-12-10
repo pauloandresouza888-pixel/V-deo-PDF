@@ -34,7 +34,9 @@ Guarde o arquivo numa pasta fácil de achar (por exemplo `Documentos/garimpo/`).
 
 1. No Blender: menu **File → Import → glTF 2.0 (.glb/.gltf)**.
 2. Escolha o `escavadeira-modelada.glb` e clique em **Import glTF 2.0**.
-3. A máquina aparece na tela.
+3. A máquina aparece na tela — ela vem em **6 objetos** (`chassi`, `casa`,
+   `lanca`, `braco`, `cacamba` e os vidros da cabine). Se você tinha aberto
+   uma versão antiga, apague tudo antes de importar de novo.
 4. Aperte **Home** (ou `View → Frame All`) para enquadrar.
 5. Se você abriu o Blender e já tinha o cubo padrão, apague ele antes:
    clique no cubo e aperte **X → Delete**.
@@ -138,6 +140,7 @@ conversa que eu coloco no repositório e publico. Eu confiro os pivôs antes.
 | Máquina gigante/minúscula | a cena está em outra unidade: `Scene → Units → Scale = 1.0` |
 | Braço torto | você girou a **malha** em vez de girar o **pivô**; a rotação tem que ficar no Empty |
 | Não sei onde cliquei errado | **Ctrl+Z** desfaz; **Ctrl+Shift+Z** refaz |
+| A caçamba está virada | clique no Empty `cacamba` → **R** **Y** **180** (vira de lado) ou **R** **X** **180** (vira de cabeça) — teste os dois e fique com o que parecer certo |
 
 ---
 

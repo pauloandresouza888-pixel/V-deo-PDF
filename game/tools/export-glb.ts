@@ -39,6 +39,27 @@ const { M } = await import('../src/machines/excavator')
 
 const rig = buildEscavadeiraModelada()
 
+// --- pose de repouso igual à do jogo: o `Excavator` calibra a caçamba no chão
+// e a gente copia os ângulos. Depois tira tudo que o jogo injeta na cena
+// (caçamba procedural, cilindros, ligação de 4 barras), senão o GLB sai dobrado.
+const keep = new Map<THREE.Object3D, Set<THREE.Object3D>>()
+for (const g of [rig.body, rig.house, rig.boom, rig.stick]) keep.set(g, new Set(g.children))
+let poseBoom = rig.boom.rotation.x
+let poseStick = rig.stick.rotation.x
+let poseBucket = 0
+{
+  const { Terrain } = await import('../src/world/terrain')
+  const { Excavator } = await import('../src/machines/excavator')
+  const ex = new Excavator(new Terrain(1), { x: 0, z: 0 }, rig)
+  poseBoom = rig.boom.rotation.x
+  poseStick = rig.stick.rotation.x
+  poseBucket = (ex as unknown as { bucketPivot: THREE.Group }).bucketPivot.rotation.x
+  for (const [g, before] of keep) {
+    for (const child of [...g.children]) if (!before.has(child)) g.remove(child)
+  }
+  console.log('[glb] pose calibrada: lança', poseBoom.toFixed(3), '| braço', poseStick.toFixed(3), '| caçamba', poseBucket.toFixed(3))
+}
+
 // --- esteiras: instanced -> geometria assada (Blender abre sem extensão)
 rig.body.traverse((o) => {
   const im = o as THREE.InstancedMesh
@@ -71,9 +92,106 @@ const cacamba = new THREE.Group()
 cacamba.name = 'cacamba'
 cacamba.position.set(0, 0, rig.stickLen)
 // mesma compensação que o jogo usa na caçamba, senão ela sai de cabeça pra baixo
-cacamba.rotation.x = -(rig.boomRest + rig.stickRest)
+cacamba.rotation.x = poseBucket
 cacamba.add(bucketShell(1.3, M.bucket, M.steel, 5, M.steel))
 rig.stick.add(cacamba)
+
+// --- funde cada peça num OBJETO ÚNICO (cor por vértice).
+// O arquivo tinha 300+ malhas soltas: o Blender travava ao importar e ficava
+// impossível de editar. Agora cada peça é um objeto, com a cor assada no
+// vértice — muito mais leve e muito mais fácil de mexer.
+{
+  const parts = [rig.body, rig.house, rig.boom, rig.stick, cacamba]
+  const stop = new Set(parts)
+  const colorOf = (m: THREE.Material) => {
+    const c = (m as THREE.MeshStandardMaterial).color ?? new THREE.Color(0.6, 0.6, 0.6)
+    return c
+  }
+  for (const part of parts) {
+    part.updateMatrixWorld(true)
+    const inv = new THREE.Matrix4().copy(part.matrixWorld).invert()
+    type Bucket = { geos: THREE.BufferGeometry[] }
+    const opaque: Bucket = { geos: [] }
+    const glass: { mat: THREE.Material | null; geos: THREE.BufferGeometry[] } = { mat: null, geos: [] }
+    const meshes: THREE.Mesh[] = []
+    const walk = (o: THREE.Object3D) => {
+      for (const c of o.children) {
+        if (stop.has(c)) continue
+        const m = c as THREE.Mesh
+        if ((m as unknown as { isMesh?: boolean }).isMesh) meshes.push(m)
+        else walk(c)
+      }
+    }
+    walk(part)
+    for (const m of meshes) {
+      const geo = m.geometry.clone()
+      for (const attr of ['uv', 'uv1', 'uv2', 'tangent', 'skinIndex', 'skinWeight']) geo.deleteAttribute(attr)
+      if (!geo.index) {
+        const n = geo.getAttribute('position').count
+        geo.setIndex(Array.from({ length: n }, (_, k) => k))
+      }
+      geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld))
+      const mat = m.material as THREE.MeshStandardMaterial
+      if (mat?.transparent) {
+        glass.mat = mat
+        glass.geos.push(geo)
+        continue
+      }
+      // cor do material vai para o vértice
+      const c = colorOf(mat)
+      const pos = geo.getAttribute('position')
+      const colors = new Float32Array(pos.count * 3)
+      for (let i = 0; i < pos.count; i++) {
+        colors[i * 3] = c.r
+        colors[i * 3 + 1] = c.g
+        colors[i * 3 + 2] = c.b
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+      geo.deleteAttribute('normal')
+      geo.computeVertexNormals()
+      opaque.geos.push(geo)
+    }
+    // tira as malhas antigas (os pivôs filhos continuam onde estão)
+    for (const m of meshes) m.parent?.remove(m)
+    const made: THREE.Mesh[] = []
+    if (opaque.geos.length) {
+      const merged = mergeGeometries(opaque.geos, false)
+      if (merged) {
+        merged.computeVertexNormals()
+        const mesh = new THREE.Mesh(
+          merged,
+          new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.62, metalness: 0.1 }),
+        )
+        made.push(mesh)
+      }
+    }
+    if (glass.geos.length) {
+      const mergedG = mergeGeometries(glass.geos, false)
+      if (mergedG) {
+        const src = glass.mat as THREE.MeshStandardMaterial
+        made.push(
+          new THREE.Mesh(
+            mergedG,
+            new THREE.MeshStandardMaterial({
+              color: src?.color?.clone() ?? new THREE.Color('#3a6a86'),
+              transparent: true,
+              opacity: src?.opacity ?? 0.8,
+              roughness: 0.15,
+              metalness: 0.2,
+            }),
+          ),
+        )
+      }
+    }
+    const tag = part.name || 'peca'
+    made.forEach((mesh, i) => {
+      mesh.name = `${tag}_malha${i ? `_${i}` : ''}`
+      mesh.castShadow = true
+      part.add(mesh)
+    })
+    console.log(`[glb] ${tag}: ${meshes.length} malhas -> ${made.length} objeto(s)`)
+  }
+}
 
 // --- material padrão (Lambert sai sem cor no glTF) e nome em cada malha
 let counter = 0
