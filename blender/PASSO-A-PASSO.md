@@ -135,6 +135,13 @@ caminho é este — o jogo já aceita, a imagem vai embutida no `.glb`:
    - **Animation**: desligado
 3. Salve com o nome **`escavadeira-modelada.glb`** (pode sobrescrever) na
    mesma pasta do arquivo original.
+4. **Se o arquivo ficar grande** (o envio pelo navegador aceita até 25 MB):
+   - **Data → Compression → Draco** ligado (o jogo já sabe abrir; o arquivo cai
+     para uma fração do tamanho);
+   - a imagem da textura em **1024 × 1024** e salva como `.png` — 4K não
+     aparece diferente no jogo, só pesa;
+   - se ainda passar de 25 MB, no Edit Mode: **A** → **M** → *Merge by Distance*
+     e, nas peças muito detalhadas, um **Decimate** em 0.5.
 
 > **A pose que ficar salva é a pose de partida no jogo.** Deixe a máquina numa
 > pose natural (braço para a frente, caçamba encostada no chão) — é assim que
