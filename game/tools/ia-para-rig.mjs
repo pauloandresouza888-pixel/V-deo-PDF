@@ -17595,7 +17595,7 @@ if (!g.FileReader) {
 }
 var { GLTFExporter: GLTFExporter2 } = await Promise.resolve().then(() => (init_GLTFExporter(), GLTFExporter_exports));
 var P = new URL("../public/models/escavadeira-ia.glb", import.meta.url).pathname;
-var SAIDA = new URL("../public/models/escavadeira-ia-partes.glb", import.meta.url).pathname;
+var SAIDA = process.env.SAIDA ?? new URL("../public/models/escavadeira-ia-partes.glb", import.meta.url).pathname;
 var buf = readFileSync(P);
 var jsonLen = buf.readUInt32LE(12);
 var json = JSON.parse(buf.subarray(20, 20 + jsonLen).toString("utf8"));
@@ -17636,7 +17636,7 @@ m._free(iptr);
 console.log(`lido: ${nv0} v\xE9rtices, ${nt0} tri\xE2ngulos`);
 await MeshoptSimplifier.ready;
 var TARGET = Number(process.env.ALVO ?? 11e4);
-var [simpIdx, err] = MeshoptSimplifier.simplifySloppy(idx0, pos0, 3, null, TARGET * 3, 0.5);
+var [simpIdx, err] = TARGET ? MeshoptSimplifier.simplifySloppy(idx0, pos0, 3, null, TARGET * 3, 0.5) : [idx0, 0];
 console.log(`reduzido: ${simpIdx.length / 3} tri\xE2ngulos (erro ${err.toFixed(4)})`);
 var remap = new Int32Array(nv0).fill(-1);
 var nv = 0;
@@ -17659,6 +17659,101 @@ for (let v = 0; v < nv0; v++) {
   if (uv && uv0) for (let k = 0; k < 2; k++) uv[t * 2 + k] = uv0[v * 2 + k];
 }
 console.log("v\xE9rtices finais:", nv);
+var limpa = (p0, i0, n02) => {
+  const KEY = 4e3;
+  const mapa = /* @__PURE__ */ new Map();
+  const remap2 = new Int32Array(n02).fill(-1);
+  const pw = [];
+  for (let v = 0; v < n02; v++) {
+    const k = `${Math.round(p0[v * 3] * KEY)},${Math.round(p0[v * 3 + 1] * KEY)},${Math.round(p0[v * 3 + 2] * KEY)}`;
+    let t = mapa.get(k);
+    if (t === void 0) {
+      t = pw.length / 3;
+      mapa.set(k, t);
+      pw.push(p0[v * 3], p0[v * 3 + 1], p0[v * 3 + 2]);
+    }
+    remap2[v] = t;
+  }
+  const nvw = pw.length / 3;
+  const iw = [];
+  for (let i = 0; i < i0.length; i += 3) {
+    const a = remap2[i0[i]];
+    const b = remap2[i0[i + 1]];
+    const c = remap2[i0[i + 2]];
+    if (a === b || b === c || a === c) continue;
+    iw.push(a, b, c);
+  }
+  const nb = Array.from({ length: nvw }, () => []);
+  for (let i = 0; i < iw.length; i += 3) {
+    const t = [iw[i], iw[i + 1], iw[i + 2]];
+    for (let k = 0; k < 3; k++) {
+      const a = t[k];
+      const b = t[(k + 1) % 3];
+      if (!nb[a].includes(b)) nb[a].push(b);
+      if (!nb[b].includes(a)) nb[b].push(a);
+    }
+  }
+  let P2 = Float32Array.from(pw);
+  const PASSO = Number(process.env.SUAVIZA ?? 4);
+  for (let it = 0; it < PASSO; it++) {
+    for (const f of [0.5, -0.53]) {
+      const Q = new Float32Array(P2);
+      for (let v = 0; v < nvw; v++) {
+        const L = nb[v];
+        if (L.length < 3) continue;
+        let sx = 0;
+        let sy = 0;
+        let sz = 0;
+        for (const j of L) {
+          sx += P2[j * 3];
+          sy += P2[j * 3 + 1];
+          sz += P2[j * 3 + 2];
+        }
+        const n = L.length;
+        Q[v * 3] = P2[v * 3] + f * (sx / n - P2[v * 3]);
+        Q[v * 3 + 1] = P2[v * 3 + 1] + f * (sy / n - P2[v * 3 + 1]);
+        Q[v * 3 + 2] = P2[v * 3 + 2] + f * (sz / n - P2[v * 3 + 2]);
+      }
+      P2 = Q;
+    }
+  }
+  const N = new Float32Array(nvw * 3);
+  for (let i = 0; i < iw.length; i += 3) {
+    const a = iw[i] * 3;
+    const b = iw[i + 1] * 3;
+    const c = iw[i + 2] * 3;
+    const ux = P2[b] - P2[a];
+    const uy = P2[b + 1] - P2[a + 1];
+    const uz = P2[b + 2] - P2[a + 2];
+    const vx = P2[c] - P2[a];
+    const vy = P2[c + 1] - P2[a + 1];
+    const vz = P2[c + 2] - P2[a + 2];
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    for (const t of [a, b, c]) {
+      N[t] += nx;
+      N[t + 1] += ny;
+      N[t + 2] += nz;
+    }
+  }
+  for (let v = 0; v < nvw; v++) {
+    const l = Math.hypot(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]) || 1;
+    N[v * 3] /= l;
+    N[v * 3 + 1] /= l;
+    N[v * 3 + 2] /= l;
+  }
+  const idx = Uint32Array.from(iw);
+  console.log(`soldado: ${nvw} v\xE9rtices, ${idx.length / 3} tri\xE2ngulos, suaviza\xE7\xE3o ${PASSO}`);
+  return { pos: P2, idx, nv: nvw, nrm: N };
+};
+{
+  const limpo = limpa(pos, newIdx, nv);
+  pos = limpo.pos;
+  newIdx = limpo.idx;
+  nv = limpo.nv;
+  nrm = limpo.nrm;
+}
 var S = Number(process.env.ESCALA ?? 4.3);
 var SQUASH = Number(process.env.APERTO ?? 0.88);
 var J0 = { z: -0.02, y: 0.44 };
@@ -17720,6 +17815,8 @@ var classify = (z, y) => {
 };
 var groups = ["chassi", "casa", "lanca", "braco", "cacamba"];
 var trisOf = { chassi: [], casa: [], lanca: [], braco: [], cacamba: [] };
+var dupOf = { chassi: [], casa: [], lanca: [], braco: [], cacamba: [] };
+var RECUO = Number(process.env.RECUO ?? 0.012);
 var neighbours = (z, y, db2, ds, g0) => {
   if (Math.hypot(z - J1.z, y - J1.y) < 0.07) return ["lanca", "braco"];
   if (Math.hypot(z - J2.z, y - J2.y) < 0.07) return ["braco", "cacamba"];
@@ -17744,14 +17841,18 @@ for (let t = 0; t < newIdx.length; t += 3) {
   cy /= 3;
   const g0 = classify(cz, cy);
   trisOf[g0].push(newIdx[t], newIdx[t + 1], newIdx[t + 2]);
+  dupOf[g0].push(false);
   const nb = neighbours(cz, cy, pathDist(cz, cy, BOOM_PATH), pathDist(cz, cy, STICK_PATH), g0);
   if (!nb) continue;
   for (const g1 of nb) {
-    if (g1 !== g0) trisOf[g1].push(newIdx[t], newIdx[t + 1], newIdx[t + 2]);
+    if (g1 !== g0) {
+      trisOf[g1].push(newIdx[t], newIdx[t + 1], newIdx[t + 2]);
+      dupOf[g1].push(true);
+    }
   }
 }
 for (const k of groups) console.log(`  ${k}: ${trisOf[k].length / 3} tri\xE2ngulos`);
-var mat = (hex) => new MeshStandardMaterial({ color: new Color(hex), flatShading: true, metalness: 0.1, roughness: 0.85 });
+var mat = (hex) => new MeshStandardMaterial({ color: new Color(hex), metalness: 0.1, roughness: 0.85 });
 var MATS = {
   chassi: mat("#3a3d42"),
   casa: mat("#e8ae19"),
@@ -17781,17 +17882,29 @@ function geometryOf(g0) {
   const p = [];
   const nr = [];
   const uvs = [];
-  for (let i = 0; i < tri.length; i++) {
-    const v = tri[i];
-    let t = used.get(v);
-    if (t === void 0) {
-      t = used.size;
-      used.set(v, t);
-      p.push(local[v * 3], local[v * 3 + 1], local[v * 3 + 2]);
-      if (nrm) nr.push(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]);
-      if (uv) uvs.push(uv[v * 2], uv[v * 2 + 1]);
+  const usedDup = /* @__PURE__ */ new Map();
+  let total = 0;
+  const dup = dupOf[g0];
+  for (let i = 0; i < tri.length; i += 3) {
+    const ehDup = dup[i / 3];
+    const mapa = ehDup ? usedDup : used;
+    for (let k = 0; k < 3; k++) {
+      const v = tri[i + k];
+      let t = mapa.get(v);
+      if (t === void 0) {
+        t = total++;
+        mapa.set(v, t);
+        const f = ehDup ? -RECUO : 0;
+        p.push(
+          local[v * 3] + (nrm ? nrm[v * 3] * f : 0),
+          local[v * 3 + 1] + (nrm ? nrm[v * 3 + 1] * f : 0),
+          local[v * 3 + 2] + (nrm ? nrm[v * 3 + 2] * f : 0)
+        );
+        if (nrm) nr.push(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]);
+        if (uv) uvs.push(uv[v * 2], uv[v * 2 + 1]);
+      }
+      outIdx[i + k] = t;
     }
-    outIdx[i] = t;
   }
   const geo = new BufferGeometry();
   geo.setAttribute("position", new Float32BufferAttribute(p, 3));
