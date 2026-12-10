@@ -52,7 +52,7 @@ const LAYERS: Layer[] = [
   { name: 'argila', density: 1.9, friction: 0.62, cohesion: 0.85 },
 ]
 
-const M = {
+export const M = {
   paint: new THREE.MeshLambertMaterial({ color: '#f0b016', flatShading: true }),
   paintDark: new THREE.MeshLambertMaterial({ color: '#bd8410', flatShading: true }),
   accent: new THREE.MeshLambertMaterial({ color: '#2b2b28', flatShading: true }),
