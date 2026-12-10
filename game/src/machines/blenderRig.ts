@@ -2,7 +2,89 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { TrackBelt } from './parts'
 import { heavyBelt } from './escavadeiraModelada'
-import type { ExcavatorRig } from './excavatorRig'
+import { JOINT_TRAVEL, type ExcavatorRig } from './excavatorRig'
+
+/**
+ * Mede a caçamba do arquivo: onde ela morde, onde fica a pá e qual volume ela
+ * carrega. Antes esses números eram os da caçamba feita em código — e no modelo
+ * desenhado à mão eles caíam fora da pá (a terra sumia 1 m à frente dela).
+ *
+ * Tudo sai no frame do pivô (posição 0,0,0 da caçamba), e "para baixo" é o que
+ * era baixo no mundo na pose salva no arquivo — é assim que o modelo enfrenta
+ * o chão quando o braço está encostado nele.
+ */
+function measureBucket(bucket: THREE.Object3D) {
+  const inv = new THREE.Matrix4().copy(bucket.matrixWorld).invert()
+  const box = new THREE.Box3()
+  const pts: THREE.Vector3[] = []
+  const v = new THREE.Vector3()
+  let tris = 0
+  bucket.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (!(m as unknown as { isMesh?: boolean }).isMesh) return
+    const pos = m.geometry.getAttribute('position')
+    tris += pos.count
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(m.matrixWorld).applyMatrix4(inv)
+      box.expandByPoint(v)
+      pts.push(v.clone())
+    }
+  })
+  if (!pts.length) return null
+
+  const size = box.getSize(new THREE.Vector3())
+  const center = box.getCenter(new THREE.Vector3())
+  const down = new THREE.Vector3(0, -1, 0).transformDirection(inv).normalize()
+  const up = down.clone().negate()
+
+  // o eixo comprido da pá: é ao longo dele que os dentes se distribuem
+  const axis: 'x' | 'y' | 'z' = size.x >= size.y && size.x >= size.z ? 'x' : size.y >= size.z ? 'y' : 'z'
+  const lo = box.min[axis]
+  const hi = box.max[axis]
+
+  // 6 fatias ao longo da pá; em cada uma, a crista de baixo (média dos pontos
+  // que estão a menos de 4 cm do mais baixo) é um ponto de mordida
+  const SLICES = 6
+  const bite: THREE.Vector3[] = []
+  for (let s = 0; s < SLICES; s++) {
+    const a = lo + ((hi - lo) * s) / SLICES
+    const b = lo + ((hi - lo) * (s + 1)) / SLICES
+    let low = -Infinity
+    for (const p of pts) {
+      if (p[axis] < a || p[axis] > b) continue
+      const d = p.dot(down)
+      if (d > low) low = d
+    }
+    if (!Number.isFinite(low)) continue
+    const ridge = new THREE.Vector3()
+    let n = 0
+    for (const p of pts) {
+      if (p[axis] < a || p[axis] > b) continue
+      if (p.dot(down) < low - 0.04) continue
+      ridge.add(p)
+      n++
+    }
+    if (n) bite.push(ridge.multiplyScalar(1 / n))
+  }
+
+  // a pá morde no meio do fundo: média dos pontos de contato
+  const tip = new THREE.Vector3()
+  for (const p of bite) tip.add(p)
+  if (bite.length) tip.multiplyScalar(1 / bite.length)
+
+  // volume útil: a meia-caixa da pá, descontada a parede; a boca abre para cima
+  // na pose do arquivo (é assim que o modelo foi salvo)
+  const r = size.clone().multiplyScalar(0.42)
+  const reach = Math.abs(size.x * up.x) + Math.abs(size.y * up.y) + Math.abs(size.z * up.z)
+  const o = center.clone().addScaledVector(up, reach * 0.42)
+
+  return {
+    bite,
+    tip,
+    pocket: { c: center.clone(), r, n: up.clone(), o },
+    tris,
+  }
+}
 
 /**
  * Escavadeira montada no Blender (`blender/escavadeira.py`).
@@ -102,6 +184,15 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
   const boomLen = Math.max(1, stickPos.length())
   const stickLen = Math.max(1, stickTip.length())
 
+  // onde a caçamba do arquivo morde e carrega (medido da malha dela)
+  const bucketInfo = cacamba ? measureBucket(cacamba) : null
+  if (bucketInfo) {
+    console.info(
+      `[blender-rig] caçamba: ${bucketInfo.bite.length} pontos de mordida, ` +
+        `pá em (${bucketInfo.tip.toArray().map((n) => n.toFixed(2)).join(', ')})`,
+    )
+  }
+
   // hidráulica: a camisa fica na peça de cima, a haste na de baixo
   const cylinders: ExcavatorRig['cylinders'] = [
     {
@@ -144,6 +235,10 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
     lamp: new THREE.Vector3(-0.9, 1.9, 1.3),
     cylinders,
     bucket: cacamba,
+    bite: bucketInfo?.bite,
+    tip: bucketInfo?.tip,
+    pocket: bucketInfo?.pocket,
+    limits: JOINT_TRAVEL,
     belts: [belts[0], belts[1]],
   }
 }

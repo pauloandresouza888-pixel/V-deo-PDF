@@ -47,6 +47,31 @@ export interface RigCylinder {
   r: number
 }
 
+/**
+ * Curso de cada junta, medido a partir da pose salva no arquivo.
+ *
+ * O comando do jogo é sempre relativo à pose do arquivo (0 = exatamente como
+ * está no Blender), então o curso é o mesmo para qualquer modelo:
+ *   lança  + levanta / − abaixa
+ *   braço  + estende para a frente / − recolhe
+ *   caçamba + fecha (cava) / − abre (despeja)
+ *
+ * Os números antigos (−2,15…0,15 no braço) eram o curso do modelo feito em
+ * código, cujo braço fica reto em relação à lança — num modelo desenhado à
+ * mão isso cortava metade do alcance e o braço parava no meio do caminho.
+ */
+export const JOINT_TRAVEL: JointLimits = {
+  boom: [-0.55, 1.05],
+  stick: [-0.45, 1.1],
+  bucket: [-1.15, 1.15],
+}
+
+export interface JointLimits {
+  boom: [number, number]
+  stick: [number, number]
+  bucket: [number, number]
+}
+
 export interface ExcavatorRig {
   /** trem de rodagem + casa (o que gira fica em `house`, dentro deste) */
   body: THREE.Group
@@ -74,6 +99,14 @@ export interface ExcavatorRig {
    * fica do jeito que o modelo foi desenhado — e não cria a caçamba procedural.
    */
   bucket?: THREE.Object3D
+  /** onde a caçamba morde (fundo da pá), no frame do pivô — medido da malha */
+  bite?: THREE.Vector3[]
+  /** ponto de referência da pá (centro do fundo), no frame do pivô */
+  tip?: THREE.Vector3
+  /** volume útil da caçamba, no frame do pivô */
+  pocket?: { c: THREE.Vector3; r: THREE.Vector3; n: THREE.Vector3; o: THREE.Vector3 }
+  /** curso das juntas (0 = pose do arquivo) */
+  limits?: JointLimits
   /** esteiras que rolam sozinhas (sapata por sapata), se o modelo já as traz */
   belts?: [TrackBelt, TrackBelt]
   cylinders: RigCylinder[]

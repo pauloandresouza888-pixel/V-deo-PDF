@@ -116,12 +116,24 @@ Se você pular o passo 3, a peça fica no lugar quando você gira a casa — e
 3. Salve com o nome **`escavadeira-modelada.glb`** (pode sobrescrever) na
    mesma pasta do arquivo original.
 
+> **A pose que ficar salva é a pose de partida no jogo.** Deixe a máquina numa
+> pose natural (braço para a frente, caçamba encostada no chão) — é assim que
+> ela aparece quando o jogo abre. Depois, no jogo, cada junta anda cerca de
+> 60° para cada lado a partir dessa pose, então não precisa deixar a caçamba no
+> chão exatamente: só não salve com o braço todo enrolado em cima da máquina.
+
 ## 10. Colocar no jogo
 
 Duas opções:
 
-**A) Me manda o arquivo** — é o caminho mais rápido. Anexe o `.glb` aqui na
-conversa que eu coloco no repositório e publico. Eu confiro os pivôs antes.
+**A) Subir aqui pelo navegador** — é o caminho mais rápido. Abra este link e
+arraste o arquivo (o nome tem que ser exatamente `escavadeira-modelada.glb`):
+
+```
+https://github.com/pauloandresouza888-pixel/V-deo-PDF/upload/main/game/public/models
+```
+
+Depois é só me avisar. Eu confiro os pivôs e publico o jogo.
 
 **B) Você mesmo coloca** (se estiver com o projeto no computador):
 1. Copie o arquivo para `game/public/models/escavadeira-modelada.glb`
