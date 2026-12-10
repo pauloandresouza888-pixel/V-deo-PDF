@@ -32,6 +32,46 @@ erro que deixa a máquina "toda bugada".
 
 ---
 
+## Já tem um modelo pronto para abrir (o mais rápido)
+
+A máquina que está no jogo foi exportada em peças e está no repositório:
+
+```
+game/public/models/escavadeira-modelada.glb
+```
+
+1. Blender → `File > Import > glTF 2.0 (.glb)` → esse arquivo.
+2. No **Outliner** (canto superior direito) você vê a hierarquia pronta:
+
+```
+escavadeira
+└── chassi                 (trem de rodagem, quadro, anel de giro)
+    └── casa               (convés, contrapeso, capô, cabine, tanque…)
+        └── lanca          (pivô em J0, no pé da lança)
+            └── braco      (pivô em J1, na ponta da lança)
+                └── cacamba (pivô em J2, na ponta do braço)
+```
+
+3. Cada pivô é um **Empty** e as malhas são filhas dele. Girar é só selecionar
+   o Empty certo (`lanca`, `braco`…) e apertar `R`, `X`. A peça gira em volta
+   da junta, porque o pivô do Empty está no pino.
+
+**Regra para o que você acrescentar:** malha nova tem que ser **filha do mesmo
+Empty** da peça (arraste no Outliner para dentro do Empty) e o pivô dela na
+junta. Se você criar a peça solta e mover, ela vai girar no lugar errado.
+
+Para exportar de volta: `File > Export > glTF 2.0 (.glb)` com **+Y Up** ligado,
+**Apply Modifiers** ligado e **Animation** desligado. Salve por cima do mesmo
+arquivo (ou com outro nome) e me avise — o jogo lê sozinho pelo nome das peças
+(`?modelo=glb`, ou `?modelo=blender` se você salvar como
+`escavadeira-blender.glb`).
+
+Se você preferir mexer no código em vez do Blender, qualquer peça dessa máquina
+está em `game/src/machines/escavadeiraModelada.ts` — dá para mudar medida, cor e
+detalhe em minutos.
+
+---
+
 ## Caminho 1 — gerar a máquina pelo script (mais rápido)
 
 O arquivo `blender/escavadeira.py` monta uma escavadeira completa em peças, com

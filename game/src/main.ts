@@ -347,6 +347,7 @@ const querAntigo = /(?:^|[?&])modelo=antigo/.test(location.search)
 const querLeve = /(?:^|[?&])modelo=leve/.test(location.search)
 const querBlender = /(?:^|[?&])modelo=blender/.test(location.search)
 const querTripo = /(?:^|[?&])modelo=tripo/.test(location.search)
+const querGlb = /(?:^|[?&])modelo=glb/.test(location.search)
 const leveUrl = new URL('models/escavadeira.glb', document.baseURI).href
 const tripoRig = () =>
   loadTripoRig(new URL('models/escavador-tripo.glb', document.baseURI).href).then(
@@ -361,9 +362,13 @@ const excRig = querAntigo
       ? loadBlenderRig(new URL('models/escavadeira-blender.glb', document.baseURI).href).then(
           (rig) => rig ?? Promise.resolve(buildEscavadeiraModelada()),
         )
-      : querTripo
-        ? tripoRig()
-        : Promise.resolve(buildEscavadeiraModelada())
+      : querGlb
+        ? loadBlenderRig(new URL('models/escavadeira-modelada.glb', document.baseURI).href).then(
+            (rig) => rig ?? Promise.resolve(buildEscavadeiraModelada()),
+          )
+        : querTripo
+          ? tripoRig()
+          : Promise.resolve(buildEscavadeiraModelada())
 const excavator = new Excavator(terrain, spawn)
 
 // a pá fica estacionada perto, em chão plano e seco
