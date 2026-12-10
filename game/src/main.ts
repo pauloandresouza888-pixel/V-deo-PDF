@@ -5,6 +5,7 @@ import { Excavator } from './machines/excavator'
 import { loadExcavatorRig } from './machines/excavatorRig'
 import { loadTripoRig } from './machines/tripoRig'
 import { loadBlenderRig } from './machines/blenderRig'
+import { buildEscavadeiraModelada } from './machines/escavadeiraModelada'
 import { Loader } from './machines/loader'
 import { Dozer } from './machines/dozer'
 import { CameraRig } from './camera/cameraRig'
@@ -345,6 +346,7 @@ scene.add(buildSkirt(terrain))
 const querAntigo = /(?:^|[?&])modelo=antigo/.test(location.search)
 const querLeve = /(?:^|[?&])modelo=leve/.test(location.search)
 const querBlender = /(?:^|[?&])modelo=blender/.test(location.search)
+const querTripo = /(?:^|[?&])modelo=tripo/.test(location.search)
 const leveUrl = new URL('models/escavadeira.glb', document.baseURI).href
 const tripoRig = () =>
   loadTripoRig(new URL('models/escavador-tripo.glb', document.baseURI).href).then(
@@ -357,9 +359,11 @@ const excRig = querAntigo
     ? loadExcavatorRig(leveUrl)
     : querBlender
       ? loadBlenderRig(new URL('models/escavadeira-blender.glb', document.baseURI).href).then(
-          (rig) => rig ?? tripoRig(),
+          (rig) => rig ?? Promise.resolve(buildEscavadeiraModelada()),
         )
-      : tripoRig()
+      : querTripo
+        ? tripoRig()
+        : Promise.resolve(buildEscavadeiraModelada())
 const excavator = new Excavator(terrain, spawn)
 
 // a pá fica estacionada perto, em chão plano e seco
