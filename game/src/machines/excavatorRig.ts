@@ -69,6 +69,11 @@ export interface ExcavatorRig {
   seat: THREE.Vector3
   /** farol de trabalho (posição no frame da casa) */
   lamp: THREE.Vector3
+  /**
+   * Caçamba do próprio modelo (pivô em J2). Se vier, o jogo usa ELA — a boca
+   * fica do jeito que o modelo foi desenhado — e não cria a caçamba procedural.
+   */
+  bucket?: THREE.Object3D
   /** esteiras que rolam sozinhas (sapata por sapata), se o modelo já as traz */
   belts?: [TrackBelt, TrackBelt]
   cylinders: RigCylinder[]
