@@ -2,7 +2,6 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import type { TrackBelt } from './parts'
-import { heavyBelt } from './escavadeiraModelada'
 import { JOINT_TRAVEL, type ExcavatorRig } from './excavatorRig'
 
 /**
@@ -222,36 +221,30 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
       trackY = size.y / 2
     }
   }
-  const gizmos: THREE.Object3D[] = []
-  let temEsteira = false
+  // esteiras: se o arquivo trouxe as duas malhas de esteira, ELAS rolam em
+  // volta do próprio circuito. Sem esse nó o modelo já traz a esteira
+  // desenhada e não entra nada do jogo no lugar.
+  const belts: TrackBelt[] = []
   for (const name of ['esteira_esq', 'esteira_dir']) {
     const b = get(name)
     if (!b) continue
-    temEsteira = true
     const box = new THREE.Box3().setFromObject(b)
     if (!box.isEmpty()) {
       trackLen = Math.max(1.5, box.max.z - box.min.z)
       trackHalfW = (Math.abs(box.min.x) + Math.abs(box.max.x)) / 2
       trackY = (box.min.y + box.max.y) / 2
     }
-    b.visible = false
-    gizmos.push(b)
+    const info = (b.userData?.belt ?? {}) as { r?: number; halfZ?: number }
+    let mesh: THREE.Mesh | null = null
+    b.traverse((o) => {
+      const m = o as THREE.Mesh
+      if ((m as unknown as { isMesh?: boolean }).isMesh && !mesh) mesh = m
+    })
+    if (mesh && typeof info.r === 'number' && typeof info.halfZ === 'number') {
+      belts.push(new MeshBelt(mesh, info.r, info.halfZ))
+    }
   }
-
-  // esteiras que rolam, no lugar das paradas
-  const beltMat = new THREE.MeshLambertMaterial({ color: 0x24272b, flatShading: true })
-  const grouserMat = new THREE.MeshLambertMaterial({ color: 0x3d434a, flatShading: true })
-  const beltRadius = Math.max(0.3, Math.min(0.55, trackLen * 0.085))
-  const belts: TrackBelt[] = []
-  // sem nós de esteira o modelo já traz a esteira desenhada: não põe a do jogo
-  for (const side of temEsteira ? [-1, 1] : []) {
-    // a esteira detalhada (sapata com talões, elos e pino), a mesma do modelo vivo
-    const belt = heavyBelt(trackLen, 0.68, beltRadius, beltMat, grouserMat)
-    belt.group.position.set(side * trackHalfW, trackY, 0)
-    belt.group.userData.noOutline = true
-    chassi.add(belt.group)
-    belts.push(belt)
-  }
+  if (belts.length) console.info('[blender-rig] esteiras do arquivo rolam no circuito')
 
   // juntas e ângulos de repouso vêm do arquivo
   const boomRest = lanca.rotation.x
@@ -322,5 +315,128 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
     pocket: bucketInfo?.pocket,
     limits: JOINT_TRAVEL,
     belts: belts.length === 2 ? [belts[0], belts[1]] : undefined,
+  }
+}
+
+/**
+ * Esteira que veio no GLB. O arquivo traz a esteira como malha pronta (sapatas
+ * e grousers modelados), então "rolar" é deslizar os vértices em volta do
+ * circuito do trem de rodagem — um estádio (dois trechos retos e duas pontas
+ * arredondadas). Cada vértice guarda onde ele cai no circuito e o quanto está
+ * fora dele (a espessura da sapata); a cada quadro ele anda o mesmo tanto.
+ *
+ * Só os vértices perto do circuito andam: o que está no miolo (quadro, roletes)
+ * fica parado, senão a estrutura interna deslizaria junto com a esteira.
+ */
+class MeshBelt implements TrackBelt {
+  group = new THREE.Group()
+  /** instâncias vazias: o jogo só usa estas esteiras pela origem */
+  shoes = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), 0)
+  bars = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), 0)
+
+  private geo: THREE.BufferGeometry
+  private pos: THREE.BufferAttribute
+  private s0: Float32Array
+  private dy: Float32Array
+  private dz: Float32Array
+  private anda: Uint8Array
+  private perim: number
+  private reta: number
+  private raio: number
+  private hz: number
+  private fase = 0
+
+  constructor(
+    mesh: THREE.Mesh,
+    raio: number,
+    halfZ: number,
+    private readonly limite = 0.34,
+  ) {
+    // a malha continua pendurada no nó do arquivo (é ela que desenha); o
+    // `group` existe só para o resto do jogo tratar igual à esteira de código
+    this.geo = mesh.geometry
+    this.pos = this.geo.getAttribute('position') as THREE.BufferAttribute
+    this.raio = Math.max(0.05, raio)
+    this.hz = Math.max(this.raio + 0.02, halfZ)
+    this.reta = 2 * (this.hz - this.raio)
+    this.perim = 2 * this.reta + 2 * Math.PI * this.raio
+    // a esteira nunca sai do envelope de repouso: a caixa de descarte é fixa
+    if (!this.geo.boundingSphere) this.geo.computeBoundingSphere()
+    const n = this.pos.count
+    this.s0 = new Float32Array(n)
+    this.dy = new Float32Array(n)
+    this.dz = new Float32Array(n)
+    this.anda = new Uint8Array(n)
+    for (let i = 0; i < n; i++) {
+      const y = this.pos.getY(i)
+      const z = this.pos.getZ(i)
+      const { s, py, pz } = this.maisPerto(y, z)
+      this.s0[i] = s
+      this.dy[i] = y - py
+      this.dz[i] = z - pz
+      this.anda[i] = Math.hypot(this.dy[i], this.dz[i]) < limite ? 1 : 0
+    }
+  }
+
+  /** ponto do circuito na distância `s` (sentido: fundo para a frente) */
+  private ponto(s: number, out: { y: number; z: number }) {
+    const P = this.perim
+    let q = s % P
+    if (q < 0) q += P
+    const L = this.reta
+    const C = Math.PI * this.raio
+    const h = L / 2
+    if (q < L) {
+      out.y = -this.raio
+      out.z = -h + q
+    } else if (q < L + C) {
+      const a = (q - L) / this.raio
+      out.y = -this.raio * Math.cos(a)
+      out.z = h + this.raio * Math.sin(a)
+    } else if (q < 2 * L + C) {
+      out.y = this.raio
+      out.z = h - (q - L - C)
+    } else {
+      const a = (q - 2 * L - C) / this.raio
+      out.y = this.raio * Math.cos(a)
+      out.z = -h - this.raio * Math.sin(a)
+    }
+  }
+
+  private tmp = { y: 0, z: 0 }
+
+  /** onde o vértice cai no circuito e qual o ponto mais próximo dele */
+  private maisPerto(y: number, z: number) {
+    const h = this.reta / 2
+    const C = Math.PI * this.raio
+    let s: number
+    if (Math.abs(z) <= h) {
+      s = y < 0 ? z + h : this.reta + C + (h - z)
+    } else if (z > h) {
+      const a = Math.atan2(z - h, -y)
+      s = this.reta + (a < 0 ? a + Math.PI * 2 : a) * this.raio
+    } else {
+      const a = Math.atan2(-(z + h), y)
+      s = 2 * this.reta + C + (a < 0 ? a + Math.PI * 2 : a) * this.raio
+    }
+    this.ponto(s, this.tmp)
+    return { s, py: this.tmp.y, pz: this.tmp.z }
+  }
+
+  /** avança a esteira `dist` metros (positivo = máquina indo para a frente) */
+  advance(dist: number) {
+    if (!isFinite(dist) || dist === 0) return
+    this.fase -= dist
+    if (this.fase > this.perim) this.fase -= this.perim
+    if (this.fase < -this.perim) this.fase += this.perim
+    const arr = this.pos.array as Float32Array
+    const p = this.tmp
+    for (let i = 0; i < this.anda.length; i++) {
+      if (!this.anda[i]) continue
+      this.ponto(this.s0[i] + this.fase, p)
+      arr[i * 3 + 1] = p.y + this.dy[i]
+      arr[i * 3 + 2] = p.z + this.dz[i]
+    }
+    this.pos.needsUpdate = true
   }
 }
