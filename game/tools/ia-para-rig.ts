@@ -352,12 +352,14 @@ for (const k of groups) console.log(`  ${k}: ${trisOf[k].length / 3} triângulos
 const mat = (hex: string) =>
   new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), metalness: 0.1, roughness: 0.85 })
 
+// cores tiradas da foto da XE800DK de verdade (foto de catálogo): amarelo
+// XCMG na carroceria e na lança, trem de rodagem quase preto, caçamba chumbo
 const MATS: Record<Group, THREE.Material> = {
-  chassi: mat('#3a3d42'),
-  casa: mat('#e8ae19'),
-  lanca: mat('#e8ae19'),
-  braco: mat('#d9a216'),
-  cacamba: mat('#7d838a'),
+  chassi: mat('#211f1c'),
+  casa: mat('#e8ba39'),
+  lanca: mat('#e8ba39'),
+  braco: mat('#e8ba39'),
+  cacamba: mat('#4b4642'),
 }
 
 const pivotWorld: Record<Group, THREE.Vector3> = {
