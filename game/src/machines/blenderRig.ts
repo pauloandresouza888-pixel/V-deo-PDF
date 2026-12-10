@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import type { TrackBelt } from './parts'
 import { heavyBelt } from './escavadeiraModelada'
 import { JOINT_TRAVEL, type ExcavatorRig } from './excavatorRig'
@@ -105,10 +106,26 @@ function measureBucket(bucket: THREE.Object3D) {
  * A esteira que rola é desenhada aqui: o jogo sempre rolou sapata por sapata
  * com a `trackBelt`, então é ela que entra, no lugar da malha parada do arquivo.
  */
+/** decodificador do Draco: o arquivo comprimido precisa dele para abrir */
+let dracoLoader: DRACOLoader | null = null
+function getDraco(): DRACOLoader | null {
+  // sem DOM (teste em Node) não há como buscar o decodificador
+  if (typeof document === 'undefined') return null
+  if (!dracoLoader) {
+    dracoLoader = new DRACOLoader()
+    dracoLoader.setDecoderPath(new URL('draco/', document.baseURI).href)
+  }
+  return dracoLoader
+}
+
 export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<ExcavatorRig | null> {
   let gltf: { scene: THREE.Group }
   try {
     const loader = new GLTFLoader()
+    // exportar com "Compression → Draco" deixa o arquivo várias vezes menor;
+    // o jogo abre os dois jeitos (comprimido ou não)
+    const draco = getDraco()
+    if (draco) loader.setDRACOLoader(draco)
     gltf = data ? await loader.parseAsync(data, '') : await loader.loadAsync(url)
   } catch {
     return null
@@ -116,6 +133,20 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
 
   const root = gltf.scene
   root.updateMatrixWorld(true)
+
+  // diagnóstico do arquivo: tamanho de malha é o que decide se ele sobe fácil
+  {
+    let tris = 0
+    let meshes = 0
+    root.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!(m as unknown as { isMesh?: boolean }).isMesh) return
+      meshes++
+      const g = m.geometry
+      tris += (g.getIndex()?.count ?? g.getAttribute('position').count) / 3
+    })
+    console.info(`[blender-rig] ${meshes} malhas, ${Math.round(tris).toLocaleString('pt-BR')} triângulos`)
+  }
   const get = (name: string) => root.getObjectByName(name)
 
   const chassi = get('chassi') as THREE.Group | undefined
