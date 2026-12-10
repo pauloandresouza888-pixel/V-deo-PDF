@@ -12,7 +12,15 @@
  *     --external:draco3d --outfile=tools/ia-para-rig.mjs
  *   node tools/ia-para-rig.mjs      # gera public/models/escavadeira-ia-partes.glb
  *
- * Variáveis de ambiente: ALVO (triângulos, 110000), ESCALA (4.3), APERTO (0.88).
+ * Depois da redução a malha passa por uma limpeza: solda, suavização leve
+ * (Taubin, padrão 4 passadas) e normais novas por vértice — sem isso as
+ * microimperfeições do modelo de IA viram chuvisco de pixels na tela. Os
+ * triângulos copiados para a emenda das juntas ficam recuados (RECUO) para
+ * dentro do volume, senão brigam com a superfície do vizinho e a emenda
+ * aparece como pontos piscando.
+ *
+ * Variáveis de ambiente: ALVO (triângulos, 110000; 0 = não reduz), ESCALA (4.3),
+ * APERTO (0.88), SUAVIZA (4), RECUO (0.012 m), SAIDA (caminho do GLB gerado).
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createDecoderModule } from 'draco3d'
@@ -38,7 +46,8 @@ const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter
 
 // ---------------------------------------------------------------- decode
 const P = new URL('../public/models/escavadeira-ia.glb', import.meta.url).pathname
-const SAIDA = new URL('../public/models/escavadeira-ia-partes.glb', import.meta.url).pathname
+const SAIDA =
+  process.env.SAIDA ?? new URL('../public/models/escavadeira-ia-partes.glb', import.meta.url).pathname
 const buf = readFileSync(P)
 const jsonLen = buf.readUInt32LE(12)
 const json = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8'))
@@ -84,20 +93,23 @@ await MeshoptSimplifier.ready
 const TARGET = Number(process.env.ALVO ?? 110_000)
 // "sloppy": o simplify normal não passa de 275 mil (o modelo tem muitas cascas
 // soltas); o sloppy chega no alvo sem estragar o desenho
-const [simpIdx, err] = MeshoptSimplifier.simplifySloppy(idx0, pos0, 3, null, TARGET * 3, 0.5)
+// ALVO=0 pula a redução (serve para conferir o arquivo original)
+const [simpIdx, err] = TARGET
+  ? MeshoptSimplifier.simplifySloppy(idx0, pos0, 3, null, TARGET * 3, 0.5)
+  : [idx0, 0]
 console.log(`reduzido: ${simpIdx.length / 3} triângulos (erro ${err.toFixed(4)})`)
 
 // compacta vértices usados, guardando pos/normal/uv
 const remap = new Int32Array(nv0).fill(-1)
 let nv = 0
-const newIdx = new Uint32Array(simpIdx.length)
+let newIdx = new Uint32Array(simpIdx.length)
 for (let i = 0; i < simpIdx.length; i++) {
   const v = simpIdx[i]
   if (remap[v] < 0) remap[v] = nv++
   newIdx[i] = remap[v]
 }
-const pos = new Float32Array(nv * 3)
-const nrm = nrm0 ? new Float32Array(nv * 3) : null
+let pos = new Float32Array(nv * 3)
+let nrm = nrm0 ? new Float32Array(nv * 3) : null
 const uv = uv0 ? new Float32Array(nv * 2) : null
 for (let v = 0; v < nv0; v++) {
   const t = remap[v]
@@ -109,6 +121,112 @@ for (let v = 0; v < nv0; v++) {
   if (uv && uv0) for (let k = 0; k < 2; k++) uv[t * 2 + k] = uv0[v * 2 + k]
 }
 console.log('vértices finais:', nv)
+
+// ---------------------------------------------------------------- limpeza
+// O modelo de IA vem com a superfície amassada (ruído de poucos milímetros).
+// Com sombreamento suave isso vira um chuvisco de pixels escuros na máquina,
+// então a malha passa por: solda por posição, suavização leve (Taubin, que não
+// encolhe o volume) e normais recalculadas por vértice.
+type Malha = { pos: Float32Array; idx: Uint32Array; nv: number; nrm: Float32Array }
+const limpa = (p0: Float32Array, i0: Uint32Array, n0: number): Malha => {
+  // solda: o simplifySloppy deixa vários vértices empilhados no mesmo ponto
+  const KEY = 4000
+  const mapa = new Map<string, number>()
+  const remap2 = new Int32Array(n0).fill(-1)
+  const pw: number[] = []
+  for (let v = 0; v < n0; v++) {
+    const k = `${Math.round(p0[v * 3] * KEY)},${Math.round(p0[v * 3 + 1] * KEY)},${Math.round(p0[v * 3 + 2] * KEY)}`
+    let t = mapa.get(k)
+    if (t === undefined) {
+      t = pw.length / 3
+      mapa.set(k, t)
+      pw.push(p0[v * 3], p0[v * 3 + 1], p0[v * 3 + 2])
+    }
+    remap2[v] = t
+  }
+  const nvw = pw.length / 3
+  const iw: number[] = []
+  for (let i = 0; i < i0.length; i += 3) {
+    const a = remap2[i0[i]]
+    const b = remap2[i0[i + 1]]
+    const c = remap2[i0[i + 2]]
+    if (a === b || b === c || a === c) continue
+    iw.push(a, b, c)
+  }
+  // vizinhança
+  const nb: number[][] = Array.from({ length: nvw }, () => [])
+  for (let i = 0; i < iw.length; i += 3) {
+    const t = [iw[i], iw[i + 1], iw[i + 2]]
+    for (let k = 0; k < 3; k++) {
+      const a = t[k]
+      const b = t[(k + 1) % 3]
+      if (!nb[a].includes(b)) nb[a].push(b)
+      if (!nb[b].includes(a)) nb[b].push(a)
+    }
+  }
+  // Taubin (λ/μ): tira o ruído sem murchar as formas
+  let P = Float32Array.from(pw)
+  const PASSO = Number(process.env.SUAVIZA ?? 4)
+  for (let it = 0; it < PASSO; it++) {
+    for (const f of [0.5, -0.53]) {
+      const Q = new Float32Array(P)
+      for (let v = 0; v < nvw; v++) {
+        const L = nb[v]
+        if (L.length < 3) continue
+        let sx = 0
+        let sy = 0
+        let sz = 0
+        for (const j of L) {
+          sx += P[j * 3]
+          sy += P[j * 3 + 1]
+          sz += P[j * 3 + 2]
+        }
+        const n = L.length
+        Q[v * 3] = P[v * 3] + f * (sx / n - P[v * 3])
+        Q[v * 3 + 1] = P[v * 3 + 1] + f * (sy / n - P[v * 3 + 1])
+        Q[v * 3 + 2] = P[v * 3 + 2] + f * (sz / n - P[v * 3 + 2])
+      }
+      P = Q
+    }
+  }
+  // normais por vértice (média das faces)
+  const N = new Float32Array(nvw * 3)
+  for (let i = 0; i < iw.length; i += 3) {
+    const a = iw[i] * 3
+    const b = iw[i + 1] * 3
+    const c = iw[i + 2] * 3
+    const ux = P[b] - P[a]
+    const uy = P[b + 1] - P[a + 1]
+    const uz = P[b + 2] - P[a + 2]
+    const vx = P[c] - P[a]
+    const vy = P[c + 1] - P[a + 1]
+    const vz = P[c + 2] - P[a + 2]
+    const nx = uy * vz - uz * vy
+    const ny = uz * vx - ux * vz
+    const nz = ux * vy - uy * vx
+    for (const t of [a, b, c]) {
+      N[t] += nx
+      N[t + 1] += ny
+      N[t + 2] += nz
+    }
+  }
+  for (let v = 0; v < nvw; v++) {
+    const l = Math.hypot(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]) || 1
+    N[v * 3] /= l
+    N[v * 3 + 1] /= l
+    N[v * 3 + 2] /= l
+  }
+  const idx = Uint32Array.from(iw)
+  console.log(`soldado: ${nvw} vértices, ${idx.length / 3} triângulos, suavização ${PASSO}`)
+  return { pos: P, idx, nv: nvw, nrm: N }
+}
+{
+  const limpo = limpa(pos, newIdx, nv)
+  pos = limpo.pos
+  newIdx = limpo.idx
+  nv = limpo.nv
+  nrm = limpo.nrm
+}
 
 // ---------------------------------------------------------------- juntas (unidades do arquivo)
 const S = Number(process.env.ESCALA ?? 4.3)
@@ -181,6 +299,12 @@ const classify = (z: number, y: number): Group => {
 
 const groups: Group[] = ['chassi', 'casa', 'lanca', 'braco', 'cacamba']
 const trisOf: Record<Group, number[]> = { chassi: [], casa: [], lanca: [], braco: [], cacamba: [] }
+// triângulos de emenda (copiados para o vizinho): ficam recuados para dentro
+// do volume para não brigar com a superfície do dono do lugar (era isso que
+// virava chuvisco de pixels na máquina)
+const dupOf: Record<Group, boolean[]> = { chassi: [], casa: [], lanca: [], braco: [], cacamba: [] }
+/** recuo dos triângulos de emenda, em metros do jogo */
+const RECUO = Number(process.env.RECUO ?? 0.012)
 
 /** em cima de uma junta: o triângulo entra nas duas peças vizinhas */
 const neighbours = (z: number, y: number, db: number, ds: number, g0: Group): Group[] | null => {
@@ -211,10 +335,14 @@ for (let t = 0; t < newIdx.length; t += 3) {
   cy /= 3
   const g0 = classify(cz, cy)
   trisOf[g0].push(newIdx[t], newIdx[t + 1], newIdx[t + 2])
+  dupOf[g0].push(false)
   const nb = neighbours(cz, cy, pathDist(cz, cy, BOOM_PATH), pathDist(cz, cy, STICK_PATH), g0)
   if (!nb) continue
   for (const g1 of nb) {
-    if (g1 !== g0) trisOf[g1].push(newIdx[t], newIdx[t + 1], newIdx[t + 2])
+    if (g1 !== g0) {
+      trisOf[g1].push(newIdx[t], newIdx[t + 1], newIdx[t + 2])
+      dupOf[g1].push(true)
+    }
   }
 }
 
@@ -222,7 +350,7 @@ for (const k of groups) console.log(`  ${k}: ${trisOf[k].length / 3} triângulos
 
 // ---------------------------------------------------------------- monta o rig
 const mat = (hex: string) =>
-  new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), flatShading: true, metalness: 0.1, roughness: 0.85 })
+  new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), metalness: 0.1, roughness: 0.85 })
 
 const MATS: Record<Group, THREE.Material> = {
   chassi: mat('#3a3d42'),
@@ -255,17 +383,30 @@ function geometryOf(g0: Group) {
   const p: number[] = []
   const nr: number[] = []
   const uvs: number[] = []
-  for (let i = 0; i < tri.length; i++) {
-    const v = tri[i]
-    let t = used.get(v)
-    if (t === undefined) {
-      t = used.size
-      used.set(v, t)
-      p.push(local[v * 3], local[v * 3 + 1], local[v * 3 + 2])
-      if (nrm) nr.push(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2])
-      if (uv) uvs.push(uv[v * 2], uv[v * 2 + 1])
+  const usedDup = new Map<number, number>()
+  let total = 0
+  const dup = dupOf[g0]
+  for (let i = 0; i < tri.length; i += 3) {
+    const ehDup = dup[i / 3]
+    const mapa = ehDup ? usedDup : used
+    for (let k = 0; k < 3; k++) {
+      const v = tri[i + k]
+      let t = mapa.get(v)
+      if (t === undefined) {
+        t = total++
+        mapa.set(v, t)
+        // emenda recuada: some por dentro da superfície do vizinho
+        const f = ehDup ? -RECUO : 0
+        p.push(
+          local[v * 3] + (nrm ? nrm[v * 3] * f : 0),
+          local[v * 3 + 1] + (nrm ? nrm[v * 3 + 1] * f : 0),
+          local[v * 3 + 2] + (nrm ? nrm[v * 3 + 2] * f : 0),
+        )
+        if (nrm) nr.push(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2])
+        if (uv) uvs.push(uv[v * 2], uv[v * 2 + 1])
+      }
+      outIdx[i + k] = t
     }
-    outIdx[i] = t
   }
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3))
