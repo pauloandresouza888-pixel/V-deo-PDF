@@ -385,14 +385,16 @@ const BELT_X = Number(process.env.BELT_X ?? 0.145)
 const BELT_Y = Number(process.env.BELT_Y ?? 0.233)
 const BELT_Z = Number(process.env.BELT_Z ?? 0.12)
 
-// dentes da caçamba: cinco faixas na borda da boca. DESLIGADO por padrão
-// (DENTE_Z fora de alcance): a caixa ainda não caiu em cima da boca de
-// verdade — falta acertar o plano do corte com a boca da pá.
-const DENTE_Z = Number(process.env.DENTE_Z ?? 9)
-const DENTE_Y = Number(process.env.DENTE_Y ?? 0.3)
+// dentes da caçamba: cinco faixas na borda cortante (a boca deste modelo olha
+// para trás, então a borda fica no z menor e embaixo)
+const DENTE_Z = Number(process.env.DENTE_Z ?? 0.62)
+const DENTE_ZMIN = Number(process.env.DENTE_ZMIN ?? 0.5)
+const DENTE_Y = Number(process.env.DENTE_Y ?? 0.12)
 const DENTE_PASSO = Number(process.env.DENTE_PASSO ?? 0.103)
 const denteDe = (x: number, y: number, z: number): Group | null => {
-  if (z <= DENTE_Z || y >= DENTE_Y) return null
+  // a boca deste modelo olha para trás (para o motorista), então a borda
+  // cortante fica do lado do z menor
+  if (z >= DENTE_Z || z <= DENTE_ZMIN || y >= DENTE_Y) return null
   const k = Math.round(x / DENTE_PASSO)
   if (k < -2 || k > 2) return null
   if (Math.abs(x - k * DENTE_PASSO) > DENTE_PASSO * 0.46) return null
@@ -523,12 +525,13 @@ const MATS: Record<Group, THREE.Material> = {
   esteira_dir: mat('#211f1c'),
   // vidro escuro da cabine, como na foto da XE800DK
   cabine: mat('#2b3a44'),
-  // dentes: aço mais escuro e polido que a chapa da caçamba
-  dente1: mat('#6a7079'),
-  dente2: mat('#6a7079'),
-  dente3: mat('#6a7079'),
-  dente4: mat('#6a7079'),
-  dente5: mat('#6a7079'),
+  // dentes: mesma chapa da caçamba (no repouso o desenho não muda; o
+  // desgaste de cada dente é que vai aparecer no jogo)
+  dente1: mat('#4b4642'),
+  dente2: mat('#4b4642'),
+  dente3: mat('#4b4642'),
+  dente4: mat('#4b4642'),
+  dente5: mat('#4b4642'),
 }
 
 const pivotWorld: Record<Group, THREE.Vector3> = {
