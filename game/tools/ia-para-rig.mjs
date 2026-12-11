@@ -17865,6 +17865,16 @@ var R_BUCKET = 0.42;
 var BELT_X = Number(process.env.BELT_X ?? 0.145);
 var BELT_Y = Number(process.env.BELT_Y ?? 0.233);
 var BELT_Z = Number(process.env.BELT_Z ?? 0.12);
+var DENTE_Z = Number(process.env.DENTE_Z ?? 9);
+var DENTE_Y = Number(process.env.DENTE_Y ?? 0.3);
+var DENTE_PASSO = Number(process.env.DENTE_PASSO ?? 0.103);
+var denteDe = (x, y, z) => {
+  if (z <= DENTE_Z || y >= DENTE_Y) return null;
+  const k = Math.round(x / DENTE_PASSO);
+  if (k < -2 || k > 2) return null;
+  if (Math.abs(x - k * DENTE_PASSO) > DENTE_PASSO * 0.46) return null;
+  return `dente${k + 3}`;
+};
 var classify = (x, z, y) => {
   if (y < BELT_Y && Math.abs(x) > BELT_X && z < BELT_Z) return x < 0 ? "esteira_esq" : "esteira_dir";
   if (y < J2.y + 0.02 && Math.hypot(z - J2.z, y - J2.y) < R_BUCKET) return "cacamba";
@@ -17881,7 +17891,12 @@ var groups = [
   "cacamba",
   "esteira_esq",
   "esteira_dir",
-  "cabine"
+  "cabine",
+  "dente1",
+  "dente2",
+  "dente3",
+  "dente4",
+  "dente5"
 ];
 var trisOf = {
   chassi: [],
@@ -17891,7 +17906,12 @@ var trisOf = {
   cacamba: [],
   esteira_esq: [],
   esteira_dir: [],
-  cabine: []
+  cabine: [],
+  dente1: [],
+  dente2: [],
+  dente3: [],
+  dente4: [],
+  dente5: []
 };
 var dupOf = {
   chassi: [],
@@ -17901,7 +17921,12 @@ var dupOf = {
   cacamba: [],
   esteira_esq: [],
   esteira_dir: [],
-  cabine: []
+  cabine: [],
+  dente1: [],
+  dente2: [],
+  dente3: [],
+  dente4: [],
+  dente5: []
 };
 var RECUO = Number(process.env.RECUO ?? 0.012);
 var neighbours = (z, y, db2, ds, g0) => {
@@ -17929,7 +17954,8 @@ for (let t = 0; t < newIdx.length; t += 3) {
   cx /= 3;
   cz /= 3;
   cy /= 3;
-  const g0 = ehCabine(cx, cy, cz) ? "cabine" : classify(cx, cz, cy);
+  const dente = denteDe(cx, cy, cz);
+  const g0 = dente ?? (ehCabine(cx, cy, cz) ? "cabine" : classify(cx, cz, cy));
   trisOf[g0].push(newIdx[t], newIdx[t + 1], newIdx[t + 2]);
   dupOf[g0].push(false);
   const nb = neighbours(cz, cy, pathDist(cz, cy, BOOM_PATH), pathDist(cz, cy, STICK_PATH), g0);
@@ -17952,7 +17978,13 @@ var MATS = {
   esteira_esq: mat("#211f1c"),
   esteira_dir: mat("#211f1c"),
   // vidro escuro da cabine, como na foto da XE800DK
-  cabine: mat("#2b3a44")
+  cabine: mat("#2b3a44"),
+  // dentes: aço mais escuro e polido que a chapa da caçamba
+  dente1: mat("#6a7079"),
+  dente2: mat("#6a7079"),
+  dente3: mat("#6a7079"),
+  dente4: mat("#6a7079"),
+  dente5: mat("#6a7079")
 };
 var pivotWorld = {
   chassi: new Vector3(0, 0, 0),
@@ -17963,8 +17995,13 @@ var pivotWorld = {
   // preenchido depois: o pivô de cada esteira é o centro do próprio circuito
   esteira_esq: new Vector3(),
   esteira_dir: new Vector3(),
-  cabine: new Vector3()
+  cabine: new Vector3(),
   // preenchido com o centro da casca da cabine
+  dente1: new Vector3(),
+  dente2: new Vector3(),
+  dente3: new Vector3(),
+  dente4: new Vector3(),
+  dente5: new Vector3()
 };
 var parentOf = {
   chassi: null,
@@ -17974,8 +18011,38 @@ var parentOf = {
   cacamba: "braco",
   esteira_esq: "chassi",
   esteira_dir: "chassi",
-  cabine: "casa"
+  cabine: "casa",
+  dente1: "cacamba",
+  dente2: "cacamba",
+  dente3: "cacamba",
+  dente4: "cacamba",
+  dente5: "cacamba"
 };
+for (const g2 of ["cabine", "dente1", "dente2", "dente3", "dente4", "dente5"]) {
+  const tri = trisOf[g2];
+  if (!tri.length) continue;
+  let mnY = Infinity;
+  let mxY = -Infinity;
+  let mnZ = Infinity;
+  let mxZ = -Infinity;
+  let mnX = Infinity;
+  let mxX = -Infinity;
+  for (const v of tri) {
+    const x = tx(pos[v * 3]);
+    const y = ty(pos[v * 3 + 1]);
+    const z = tz(pos[v * 3 + 2]);
+    mnX = Math.min(mnX, x);
+    mxX = Math.max(mxX, x);
+    mnY = Math.min(mnY, y);
+    mxY = Math.max(mxY, y);
+    mnZ = Math.min(mnZ, z);
+    mxZ = Math.max(mxZ, z);
+  }
+  pivotWorld[g2].set((mnX + mxX) / 2, (mnY + mxY) / 2, (mnZ + mxZ) / 2);
+  console.log(
+    `  ${g2}: ${(tri.length / 3).toFixed(0)} tris, ${(mxX - mnX).toFixed(2)} x ${(mxY - mnY).toFixed(2)} x ${(mxZ - mnZ).toFixed(2)} m em (${pivotWorld[g2].x.toFixed(2)}; ${pivotWorld[g2].y.toFixed(2)}; ${pivotWorld[g2].z.toFixed(2)})`
+  );
+}
 var circuito = {};
 for (const g0 of ["esteira_esq", "esteira_dir"]) {
   const tri = trisOf[g0];
