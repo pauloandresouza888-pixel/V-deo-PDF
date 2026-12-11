@@ -17865,11 +17865,12 @@ var R_BUCKET = 0.42;
 var BELT_X = Number(process.env.BELT_X ?? 0.145);
 var BELT_Y = Number(process.env.BELT_Y ?? 0.233);
 var BELT_Z = Number(process.env.BELT_Z ?? 0.12);
-var DENTE_Z = Number(process.env.DENTE_Z ?? 9);
-var DENTE_Y = Number(process.env.DENTE_Y ?? 0.3);
+var DENTE_Z = Number(process.env.DENTE_Z ?? 0.62);
+var DENTE_ZMIN = Number(process.env.DENTE_ZMIN ?? 0.5);
+var DENTE_Y = Number(process.env.DENTE_Y ?? 0.12);
 var DENTE_PASSO = Number(process.env.DENTE_PASSO ?? 0.103);
 var denteDe = (x, y, z) => {
-  if (z <= DENTE_Z || y >= DENTE_Y) return null;
+  if (z >= DENTE_Z || z <= DENTE_ZMIN || y >= DENTE_Y) return null;
   const k = Math.round(x / DENTE_PASSO);
   if (k < -2 || k > 2) return null;
   if (Math.abs(x - k * DENTE_PASSO) > DENTE_PASSO * 0.46) return null;
@@ -17979,12 +17980,13 @@ var MATS = {
   esteira_dir: mat("#211f1c"),
   // vidro escuro da cabine, como na foto da XE800DK
   cabine: mat("#2b3a44"),
-  // dentes: aço mais escuro e polido que a chapa da caçamba
-  dente1: mat("#6a7079"),
-  dente2: mat("#6a7079"),
-  dente3: mat("#6a7079"),
-  dente4: mat("#6a7079"),
-  dente5: mat("#6a7079")
+  // dentes: mesma chapa da caçamba (no repouso o desenho não muda; o
+  // desgaste de cada dente é que vai aparecer no jogo)
+  dente1: mat("#4b4642"),
+  dente2: mat("#4b4642"),
+  dente3: mat("#4b4642"),
+  dente4: mat("#4b4642"),
+  dente5: mat("#4b4642")
 };
 var pivotWorld = {
   chassi: new Vector3(0, 0, 0),
