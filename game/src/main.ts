@@ -446,9 +446,15 @@ if (/(?:^|[?&])pedras=0/.test(location.search)) {
       })
       sistema.preparaChao()
       sistema.popular()
-      sistema.registraFerramenta(excavator.bucketPivot)
-      sistema.registraFerramenta(loader.bucketPivot)
-      sistema.registraFerramenta(dozer.ferramentaColisao)
+      const detalhe = !/pecas=0/.test(location.search)
+      const reg = (obj: THREE.Object3D, nome: string) => {
+        const n = detalhe ? sistema.registraFerramentaDetalhada(obj) : (sistema.registraFerramenta(obj) ? 1 : 0)
+        console.info(`[objetos] ${nome}: ${n} colisores`)
+        return n
+      }
+      reg(excavator.bucketPivot, 'caçamba da escavadeira')
+      reg(loader.bucketPivot, 'concha da pá-carregadeira')
+      reg(dozer.ferramentaColisao, 'lâmina do trator')
       objetos = sistema
       console.info('[objetos] pedras e toras com física:', sistema.resumo)
     } catch (err) {
