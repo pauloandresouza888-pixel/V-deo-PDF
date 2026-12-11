@@ -122,3 +122,22 @@ O pedido sugere Rapier. Minha recomendação técnica, com o código na mão:
 | 8 Solos diferentes | falta (etapa 2) |
 | 9 Chuva mudando o solo | falta (etapa 2) |
 | 10 Desempenho em celular | passa hoje; medir de novo depois de cada etapa |
+
+## 7. Decisões tomadas (respostas do usuário) e o que cada uma implica
+
+| Pergunta | Resposta | Consequência técnica |
+|---|---|---|
+| Escopo do terreno volumétrico | **mapa inteiro em chunks** | 0,5 m em 520 m = 1040³ amostras. Guardar densidade só onde foi tocado (chunk alocado sob demanda, 1 byte/amostra + RLE). "Mapa inteiro" passa a ser uma promessa lógica: qualquer ponto pode ser escavado, a memória cresce só onde se cava. |
+| Física dos torrões | **Rapier para os torrões** | Rapier entra como solver dos torrões; o solver próprio continua para o que ele faz melhor (dormir, compactar, fundir monte). |
+| Colisor dos veículos | **malha completa por peça** | Em engine de corpos rígidos a malha só pode ser colisor estático. Tradução fiel: **cascas convexas geradas da própria malha** (convex hull / decomposição) — a silhueta que a terra sente é a do desenho. |
+| Orçamento | **30 fps com ~4.000 torrões** | Medido: Rapier faz 4.000 corpos a ~34 ms/quadro, 2.000 a ~18 ms, 1.000 a ~9 ms (CPU de desktop, Node). Em celular, ~1.000 acordados já estoura o quadro. Solução: **4.000 torrões no mundo, poucos centenas acordados por vez** (quem dorme custa ~0). |
+| Persistência | **automático no aparelho (IndexedDB)** | Salvar só chunks tocados, densidade 8 bits + RLE + base64, com teto de tamanho e versão do save. |
+| Prioridade do "toque" | **empurrar objetos rígidos** | Pedras, toras e troncos como corpos Rapier; a pá empurra de verdade, com atrito e tombamento. É o caso em que o Rapier paga o seu custo. |
+
+### Ordem de implementação revisada
+1. **Base Rapier** (feita): `src/fx/fisica.ts` + `tools/bench-fisica.ts`. Mundo com passo fixo, colisor de altura do terreno, corpos convexos e peças cinemáticas de veículo.
+2. **Torrões no Rapier** com pool e sono: 4.000 corpos, ativação por proximidade; medir de novo no celular.
+3. **Veículo como compound de cascas convexas** geradas das malhas das peças (caçamba, braço, lâmina, concha, esteira) e presas a um corpo cinemático.
+4. **Objetos rígidos** (pedra/tora) — a prioridade escolhida: caem, rolam, são empurrados.
+5. **Terreno volumétrico** por chunks + marching cubes, com o campo de altura atual como camada barata por cima.
+6. **IndexedDB** salvando chunks tocados.
