@@ -27,6 +27,8 @@ type Torrao = {
   corpo: RAPIER.RigidBody
   raio: number
   ativo: boolean
+  /** atrito herdado da mistura de solo do lugar (para rastro e som) */
+  mu: number
 }
 
 export class PoolTorroes {
@@ -95,16 +97,20 @@ export class PoolTorroes {
       const x = centro.x + Math.cos(a) * d
       const z = centro.z + Math.sin(a) * d
       const y = this.terrain.heightAt(x, z) + r0 + Math.random() * 0.3
+      // mistura de camadas: o torrão nasce da terra em volta dele, não só do
+      // ponto exato — quem é arrancado na divisa barro/areia é mistura, e a
+      // física dele é a média ponderada (barro agarra, areia escorrega).
+      const m = this.misturaDeSolo(x, z)
       const corpo = this.fisica.corpoConvexo(pts, { x, y, z }, {
-        atrito: 1.4,
-        restituicao: 0.05,
-        densidade: 1650,
+        atrito: m.mu,
+        restituicao: m.restituicao,
+        densidade: m.densidade,
         linearDamping: 0.2,
         angularDamping: 0.6,
       })
       if (!corpo) continue
       corpo.sleep()
-      this.itens.push({ corpo, raio: r0, ativo: false })
+      this.itens.push({ corpo, raio: r0, ativo: false, mu: m.mu })
     }
     this.malha.count = this.itens.length
     this.escreverTodos()
@@ -186,6 +192,36 @@ export class PoolTorroes {
       b.setAngvel({ x: 0, y: 0, z: 0 }, true)
     }
     this.seguros = []
+  }
+
+  /**
+   * Mistura de solo numa posição: amostra o centro e quatro vizinhos a 0,6 m e
+   * pondera `mu`, restituição e densidade. A umidade da célula corrige o
+   * atrito (molhado agarra mais), como já acontece no `granular.ts`.
+   */
+  misturaDeSolo(x: number, z: number) {
+    const solo = this.terrain.solo
+    const amostras: [number, number][] = [
+      [0, 0],
+      [0.6, 0],
+      [-0.6, 0],
+      [0, 0.6],
+      [0, -0.6],
+    ]
+    let mu = 0
+    let rest = 0
+    let dens = 0
+    let pesoTotal = 0
+    for (let i = 0; i < amostras.length; i++) {
+      const [ox, oz] = amostras[i]
+      const peso = i === 0 ? 2 : 1 // o centro manda mais
+      const { def, umidade } = solo.defAt(x + ox, z + oz)
+      mu += peso * def.mu * (1 + 0.45 * umidade)
+      rest += peso * def.restituicao * (1 - 0.5 * umidade)
+      dens += peso * (def.densidade ?? 1600)
+      pesoTotal += peso
+    }
+    return { mu: mu / pesoTotal, restituicao: rest / pesoTotal, densidade: dens / pesoTotal }
   }
 
   get total() {
