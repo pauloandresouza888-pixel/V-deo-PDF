@@ -97,6 +97,11 @@ export interface ExcavatorRig {
   /** boca do escapamento (posição no frame da casa): de onde sai a fumaça */
   smoke?: THREE.Vector3
   /**
+   * A caçamba do arquivo está montada de boca para trás? Então o comando de
+   * cavar/despejar tem que ser invertido, senão o botão faz o contrário.
+   */
+  bucketFlip?: boolean
+  /**
    * Caçamba do próprio modelo (pivô em J2). Se vier, o jogo usa ELA — a boca
    * fica do jeito que o modelo foi desenhado — e não cria a caçamba procedural.
    */

@@ -26,7 +26,7 @@
  * aparece como pontos piscando.
  *
  * Variáveis de ambiente: ALVO (triângulos, 110000; 0 = não reduz), ESCALA (4.3),
- * APERTO (0.88), SUAVIZA (4), RECUO (0.012 m), BELT_X/BELT_Y/BELT_Z (limites da
+ * APERTO (0.88), SUAVIZA (8), RECUO (0.012 m), BELT_X/BELT_Y/BELT_Z (limites da
  * faixa das esteiras), CAB_* (limites da cabine), SAIDA (caminho do GLB gerado).
  */
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -188,7 +188,7 @@ const limpa = (p0: Float32Array, i0: Uint32Array, n0: number): Malha => {
   }
   // Taubin (λ/μ): tira o ruído sem murchar as formas
   let P = Float32Array.from(pw)
-  const PASSO = Number(process.env.SUAVIZA ?? 4)
+  const PASSO = Number(process.env.SUAVIZA ?? 8)
   for (let it = 0; it < PASSO; it++) {
     for (const f of [0.5, -0.53]) {
       const Q = new Float32Array(P)
@@ -666,11 +666,58 @@ function geometryOf(g0: Group) {
   return geo
 }
 
+/**
+ * Deixa todas as faces do lado de fora.
+ *
+ * A malha de IA veio com ~8% dos triângulos com o sentido de giro ao contrário
+ * da normal: no Blender passa, mas no jogo (que descarta a face de trás) isso
+ * vira buraco preto — a máquina parecia papel amassado. O conserto é comparar
+ * a normal geométrica da face com as normais dos vértices e, quando apontam
+ * para lados opostos, inverter o giro da face. As normais não mudam, então o
+ * sombreado fica igual e só a face de trás para de aparecer.
+ */
+function consertaWinding(geo: THREE.BufferGeometry) {
+  const pos = geo.attributes.position as THREE.BufferAttribute
+  const nor = geo.attributes.normal as THREE.BufferAttribute | undefined
+  const idx = geo.index as THREE.BufferAttribute
+  if (!nor || !idx) return
+  const a = new THREE.Vector3()
+  const b = new THREE.Vector3()
+  const c = new THREE.Vector3()
+  const gn = new THREE.Vector3()
+  const vn = new THREE.Vector3()
+  let virados = 0
+  for (let i = 0; i < idx.count; i += 3) {
+    const i0 = idx.getX(i)
+    const i1 = idx.getX(i + 1)
+    const i2 = idx.getX(i + 2)
+    a.fromBufferAttribute(pos, i0)
+    b.fromBufferAttribute(pos, i1)
+    c.fromBufferAttribute(pos, i2)
+    gn.crossVectors(b.sub(a), c.sub(a))
+    if (gn.lengthSq() < 1e-14) continue
+    gn.normalize()
+    vn.set(0, 0, 0)
+    vn.add(new THREE.Vector3().fromBufferAttribute(nor, i0))
+    vn.add(new THREE.Vector3().fromBufferAttribute(nor, i1))
+    vn.add(new THREE.Vector3().fromBufferAttribute(nor, i2))
+    if (vn.lengthSq() < 1e-14) continue
+    vn.normalize()
+    if (gn.dot(vn) < 0) {
+      idx.setX(i + 1, i2)
+      idx.setX(i + 2, i1)
+      virados++
+    }
+  }
+  if (virados) console.log(`  faces com giro invertido consertadas: ${virados}`)
+}
+
 const nodes: Record<Group, THREE.Group> = {} as Record<Group, THREE.Group>
 for (const g0 of groups) {
   const node = new THREE.Group()
   node.name = g0
   const geo = geometryOf(g0)
+  consertaWinding(geo)
   const mesh = new THREE.Mesh(geo, MATS[g0])
   mesh.name = `${g0}_malha`
   // malha densa: contorno de tinta por EdgesGeometry custaria caro demais
@@ -770,6 +817,20 @@ nodes.chassi.userData = {
   trackLen: (Math.abs(-0.88 - 0.06) * S),
   trackHalfW: ((0.7 * S * SQUASH) / 2),
   trackY: 0.095 * S,
+}
+
+// para onde a boca da caçamba olha (do pivô até o dente do meio), no frame
+// dela: o jogo usa isso para saber o sentido do comando de cavar/despejar
+{
+  const boca = pivotWorld.dente3.clone().sub(pivotWorld.cacamba)
+  const d = boca.length() || 1
+  nodes.cacamba.userData = {
+    ...(nodes.cacamba.userData ?? {}),
+    boca: { x: boca.x / d, y: boca.y / d, z: boca.z / d },
+  }
+  console.log(
+    `  boca da caçamba: (${(boca.x / d).toFixed(2)}; ${(boca.y / d).toFixed(2)}; ${(boca.z / d).toFixed(2)})`,
+  )
 }
 
 const root = new THREE.Group()

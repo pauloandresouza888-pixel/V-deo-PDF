@@ -185,6 +185,12 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
         map,
         transparent: (src.opacity ?? 1) < 1,
         opacity: src.opacity ?? 1,
+        // A malha de IA é uma casca aberta: as bordas de cada peça são
+        // recortadas por triângulo inteiro, então sobra beirada serrilhada.
+        // Descartando a face de trás (padrão), essas beiradas viram buraco
+        // preto e a máquina parece papel amassado. Com os dois lados, a
+        // costura aparece como chapa dobrada e some no desenho.
+        side: THREE.DoubleSide,
       })
       return out
     }
@@ -245,6 +251,10 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
     }
   }
   if (belts.length) console.info('[blender-rig] esteiras do arquivo rolam no circuito')
+
+  // sentido da caçamba: o arquivo marca para onde a boca olha
+  const bocaMarca = (cacamba?.userData as { boca?: { z?: number } } | undefined)?.boca
+  const bucketFlip = typeof bocaMarca?.z === 'number' ? bocaMarca.z < 0 : undefined
 
   // boca do escapamento: o arquivo marca a posição no nó `escapamento`
   let smoke: THREE.Vector3 | undefined
@@ -318,6 +328,7 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
     seat: new THREE.Vector3(-0.72, 1.85, 0.66),
     lamp: new THREE.Vector3(-0.9, 1.9, 1.3),
     smoke,
+    bucketFlip,
     cylinders,
     bucket: cacamba,
     bite: bucketInfo?.bite,

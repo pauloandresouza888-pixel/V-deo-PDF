@@ -21485,6 +21485,15 @@ for (let t = 0; t < tris; t++) {
     const nd = Math.abs(N[i * 3] * luz.x + N[i * 3 + 1] * luz.y + N[i * 3 + 2] * luz.z);
     ss[k] = 0.28 + 0.72 * nd;
   }
+  if (process.env.CULL === "1") {
+    const i0 = I[t * 3], i1 = I[t * 3 + 1], i2 = I[t * 3 + 2];
+    const e1x = P[i1 * 3] - P[i0 * 3], e1y = P[i1 * 3 + 1] - P[i0 * 3 + 1], e1z = P[i1 * 3 + 2] - P[i0 * 3 + 2];
+    const e2x = P[i2 * 3] - P[i0 * 3], e2y = P[i2 * 3 + 1] - P[i0 * 3 + 1], e2z = P[i2 * 3 + 2] - P[i0 * 3 + 2];
+    const gx = e1y * e2z - e1z * e2y;
+    const gy = e1z * e2x - e1x * e2z;
+    const gz = e1x * e2y - e1y * e2x;
+    if (gx * dir.x + gy * dir.y + gz * dir.z <= 0) continue;
+  }
   const x0 = sx[0], y0 = sy[0], x1 = sx[1], y1 = sy[1], x2 = sx[2], y2 = sy[2];
   const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
   if (Math.abs(area) < 1e-9) continue;
