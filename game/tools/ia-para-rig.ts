@@ -12,8 +12,9 @@
  *     --external:draco3d --outfile=tools/ia-para-rig.mjs
  *   node tools/ia-para-rig.mjs      # gera public/models/escavadeira-ia-partes.glb
  *
- * Peças geradas: chassi, casa, cabine, lanca, braco, cacamba, esteira_esq,
- * esteira_dir. As esteiras levam nos `extras` o raio e o meio-comprimento do
+ * Peças geradas: chassi, casa, cabine, lanca, braco, cacamba, dente1..dente5,
+ * esteira_esq, esteira_dir, mais os detalhes `escapamento` (com a posição da
+ * fumaça nos `extras`) e `escada`. As esteiras levam nos `extras` o raio e o meio-comprimento do
  * circuito, que é o que faz o jogo rolá-las; a cabine é a faixa de vidro do
  * lado direito da frente da casa (limites em CAB_X/Y0/Y1/Z0/Z1).
  *
@@ -688,6 +689,52 @@ for (const g0 of groups) {
   if (!par) continue
   nodes[g0].position.copy(pivotWorld[g0]).sub(pivotWorld[par])
   nodes[par].add(nodes[g0])
+}
+
+// ------------------------------------------------- detalhes (bloco 4)
+// O modelo de IA não trouxe escapamento nem escada de acesso. São geometria
+// simples, desenhada em coordenadas de mundo e presa no nó da peça: o
+// deslocamento do pivô é descontado, então o detalhe cai onde foi desenhado e
+// ainda assim anda junto com a casa (ou com o chassi) quando ela gira.
+const acoEscuro = mat('#3a3d42')
+const acoClaro = mat('#6a7079')
+const detalhe = (nome: string, pai: Group): THREE.Group => {
+  const g = new THREE.Group()
+  g.name = nome
+  g.position.copy(pivotWorld[pai]).negate()
+  nodes[pai].add(g)
+  return g
+}
+{
+  // escapamento em pé no teto da casa, do lado esquerdo, atrás da cabine
+  const esc = detalhe('escapamento', 'casa')
+  const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.125, 0.06, 14), acoEscuro)
+  flange.position.set(-0.55, 2.63, 0.2)
+  esc.add(flange)
+  const cano = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.068, 0.64, 14), acoEscuro)
+  cano.position.set(-0.55, 2.98, 0.2)
+  esc.add(cano)
+  // chapéu de chuva na boca do cano
+  const chapeu = new THREE.Mesh(new THREE.ConeGeometry(0.105, 0.07, 14), acoEscuro)
+  chapeu.position.set(-0.55, 3.34, 0.2)
+  esc.add(chapeu)
+  // o jogo lê isto para soltar a fumaça na boca do cano
+  esc.userData = { fumaca: { x: -0.55, y: 3.3, z: 0.2 } }
+}
+{
+  // escada de acesso na lateral esquerda da casa: os trilhos ficam separados
+  // no comprimento (z), então de lado ela aparece como escada de verdade
+  const escada = detalhe('escada', 'casa')
+  for (const z of [1.15, 1.45]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.98, 0.035), acoClaro)
+    rail.position.set(-1.28, 0.84, z)
+    escada.add(rail)
+  }
+  for (const y of [0.5, 0.7, 0.9, 1.1]) {
+    const degrau = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.3), acoClaro)
+    degrau.position.set(-1.28, y, 1.3)
+    escada.add(degrau)
+  }
 }
 
 // medidas do trem de rodagem (nos extras do chassi): o jogo usa para as

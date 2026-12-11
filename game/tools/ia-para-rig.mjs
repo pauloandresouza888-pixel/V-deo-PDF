@@ -492,7 +492,7 @@ function scaleTangentTimes(tangents, timeScale) {
     tangents[i] *= timeScale;
   }
 }
-var REVISION, PCFShadowMap, VSMShadowMap, FrontSide, BackSide, DoubleSide, NormalBlending, AddEquation, SrcAlphaFactor, OneMinusSrcAlphaFactor, NeverDepth, AlwaysDepth, LessDepth, LessEqualDepth, EqualDepth, GreaterEqualDepth, GreaterDepth, NotEqualDepth, MultiplyOperation, MixOperation, AddOperation, LinearToneMapping, ReinhardToneMapping, CineonToneMapping, ACESFilmicToneMapping, CustomToneMapping, AgXToneMapping, NeutralToneMapping, UVMapping, CubeRefractionMapping, RepeatWrapping, ClampToEdgeWrapping, MirroredRepeatWrapping, NearestFilter, NearestMipmapNearestFilter, NearestMipmapLinearFilter, LinearFilter, LinearMipmapNearestFilter, LinearMipmapLinearFilter, UnsignedByteType, FloatType, RGBAFormat, InterpolateDiscrete, InterpolateLinear, InterpolateSmooth, InterpolateBezier, ZeroCurvatureEnding, ZeroSlopeEnding, WrapAroundEnding, TangentSpaceNormalMap, NoColorSpace, SRGBColorSpace, LinearSRGBColorSpace, LinearTransfer, SRGBTransfer, KeepStencilOp, AlwaysStencilFunc, StaticDrawUsage, WebGLCoordinateSystem, WebGPUCoordinateSystem, _cache, _setConsoleFunction, ReversedDepthFuncs, EventDispatcher, _lut, _seed, DEG2RAD, RAD2DEG, MathUtils, Vector2, Quaternion, Vector3, _vector$c, _quaternion$5, Matrix3, _m3, LINEAR_REC709_TO_XYZ, XYZ_TO_LINEAR_REC709, ColorManagement, _canvas, ImageUtils, _sourceId, TextureSource, _textureId, _tempVec3, Texture, Vector4, Matrix4, _v1$7, _m1$2, _zero, _one, _x, _y, _z, _matrix$2, _quaternion$4, Euler, Layers, _object3DId, _v1$6, _q1, _m1$1, _target, _position$4, _scale$3, _quaternion$3, _xAxis, _yAxis, _zAxis, _addedEvent, _removedEvent, _childaddedEvent, _childremovedEvent, Object3D, Group, _colorKeywords, _hslA, _hslB, Color, _color, Scene, _v0$2, _v1$5, _v2$4, _v3$2, _vab, _vac, _vbc, _vap, _vbp, _vcp, _v40, _v41, _v42, Triangle, Box3, _points, _vector$b, _box$4, _v0$1, _v1$4, _v2$3, _f0, _f1, _f2, _center, _extents, _triangleNormal, _testAxis, _vector$a, _vector2$1, _id$2, BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute, Float32BufferAttribute, _box$3, _v1$3, _v2$2, Sphere, _id$1, _m1, _obj, _offset, _box$2, _boxMorphTargets, _vector$9, BufferGeometry, _vector1, _vector2, _normalMatrix, Plane, _materialId, Material, _vector$7, _segCenter, _segDir, _diff, Ray, MeshBasicMaterial, _inverseMatrix$3, _ray$3, _sphere$6, _sphereHitAt, _vA, _vB, _vC, _tempA, _morphA, _intersectionPoint, _intersectionPointWorld, Mesh, CompressedTexture, MeshStandardMaterial, Interpolant, CubicInterpolant, LinearInterpolant, DiscreteInterpolant, BezierInterpolant, KeyframeTrack, BooleanKeyframeTrack, ColorKeyframeTrack, NumberKeyframeTrack, QuaternionLinearInterpolant, QuaternionKeyframeTrack, StringKeyframeTrack, VectorKeyframeTrack, LoadingManager, DefaultLoadingManager, Loader, _RESERVED_CHARS_RE, _reservedRe, _wordChar, _wordCharOrDot, _directoryRe, _nodeRe, _objectRe, _propertyRe, _trackRe, _supportedObjectNames, Composite, PropertyBinding, _controlInterpolantsResultBuffer, Matrix2;
+var REVISION, PCFShadowMap, VSMShadowMap, FrontSide, BackSide, DoubleSide, NormalBlending, AddEquation, SrcAlphaFactor, OneMinusSrcAlphaFactor, NeverDepth, AlwaysDepth, LessDepth, LessEqualDepth, EqualDepth, GreaterEqualDepth, GreaterDepth, NotEqualDepth, MultiplyOperation, MixOperation, AddOperation, LinearToneMapping, ReinhardToneMapping, CineonToneMapping, ACESFilmicToneMapping, CustomToneMapping, AgXToneMapping, NeutralToneMapping, UVMapping, CubeRefractionMapping, RepeatWrapping, ClampToEdgeWrapping, MirroredRepeatWrapping, NearestFilter, NearestMipmapNearestFilter, NearestMipmapLinearFilter, LinearFilter, LinearMipmapNearestFilter, LinearMipmapLinearFilter, UnsignedByteType, FloatType, RGBAFormat, InterpolateDiscrete, InterpolateLinear, InterpolateSmooth, InterpolateBezier, ZeroCurvatureEnding, ZeroSlopeEnding, WrapAroundEnding, TangentSpaceNormalMap, NoColorSpace, SRGBColorSpace, LinearSRGBColorSpace, LinearTransfer, SRGBTransfer, KeepStencilOp, AlwaysStencilFunc, StaticDrawUsage, WebGLCoordinateSystem, WebGPUCoordinateSystem, _cache, _setConsoleFunction, ReversedDepthFuncs, EventDispatcher, _lut, _seed, DEG2RAD, RAD2DEG, MathUtils, Vector2, Quaternion, Vector3, _vector$c, _quaternion$5, Matrix3, _m3, LINEAR_REC709_TO_XYZ, XYZ_TO_LINEAR_REC709, ColorManagement, _canvas, ImageUtils, _sourceId, TextureSource, _textureId, _tempVec3, Texture, Vector4, Matrix4, _v1$7, _m1$2, _zero, _one, _x, _y, _z, _matrix$2, _quaternion$4, Euler, Layers, _object3DId, _v1$6, _q1, _m1$1, _target, _position$4, _scale$3, _quaternion$3, _xAxis, _yAxis, _zAxis, _addedEvent, _removedEvent, _childaddedEvent, _childremovedEvent, Object3D, Group, _colorKeywords, _hslA, _hslB, Color, _color, Scene, _v0$2, _v1$5, _v2$4, _v3$2, _vab, _vac, _vbc, _vap, _vbp, _vcp, _v40, _v41, _v42, Triangle, Box3, _points, _vector$b, _box$4, _v0$1, _v1$4, _v2$3, _f0, _f1, _f2, _center, _extents, _triangleNormal, _testAxis, _vector$a, _vector2$1, _id$2, BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute, Float32BufferAttribute, _box$3, _v1$3, _v2$2, Sphere, _id$1, _m1, _obj, _offset, _box$2, _boxMorphTargets, _vector$9, BufferGeometry, _vector1, _vector2, _normalMatrix, Plane, _materialId, Material, _vector$7, _segCenter, _segDir, _diff, Ray, MeshBasicMaterial, _inverseMatrix$3, _ray$3, _sphere$6, _sphereHitAt, _vA, _vB, _vC, _tempA, _morphA, _intersectionPoint, _intersectionPointWorld, Mesh, CompressedTexture, BoxGeometry, CylinderGeometry, ConeGeometry, MeshStandardMaterial, Interpolant, CubicInterpolant, LinearInterpolant, DiscreteInterpolant, BezierInterpolant, KeyframeTrack, BooleanKeyframeTrack, ColorKeyframeTrack, NumberKeyframeTrack, QuaternionLinearInterpolant, QuaternionKeyframeTrack, StringKeyframeTrack, VectorKeyframeTrack, LoadingManager, DefaultLoadingManager, Loader, _RESERVED_CHARS_RE, _reservedRe, _wordChar, _wordCharOrDot, _directoryRe, _nodeRe, _objectRe, _propertyRe, _trackRe, _supportedObjectNames, Composite, PropertyBinding, _controlInterpolantsResultBuffer, Matrix2;
 var init_three_core = __esm({
   "node_modules/three/build/three.core.js"() {
     REVISION = "187";
@@ -12019,6 +12019,295 @@ var init_three_core = __esm({
         this.generateMipmaps = false;
       }
     };
+    BoxGeometry = class _BoxGeometry extends BufferGeometry {
+      /**
+       * Constructs a new box geometry.
+       *
+       * @param {number} [width=1] - The width. That is, the length of the edges parallel to the X axis.
+       * @param {number} [height=1] - The height. That is, the length of the edges parallel to the Y axis.
+       * @param {number} [depth=1] - The depth. That is, the length of the edges parallel to the Z axis.
+       * @param {number} [widthSegments=1] - Number of segmented rectangular faces along the width of the sides.
+       * @param {number} [heightSegments=1] - Number of segmented rectangular faces along the height of the sides.
+       * @param {number} [depthSegments=1] - Number of segmented rectangular faces along the depth of the sides.
+       */
+      constructor(width = 1, height = 1, depth = 1, widthSegments = 1, heightSegments = 1, depthSegments = 1) {
+        super();
+        this.type = "BoxGeometry";
+        this.parameters = {
+          width,
+          height,
+          depth,
+          widthSegments,
+          heightSegments,
+          depthSegments
+        };
+        const scope = this;
+        widthSegments = Math.floor(widthSegments);
+        heightSegments = Math.floor(heightSegments);
+        depthSegments = Math.floor(depthSegments);
+        const indices = [];
+        const vertices = [];
+        const normals = [];
+        const uvs = [];
+        let numberOfVertices = 0;
+        let groupStart = 0;
+        buildPlane("z", "y", "x", -1, -1, depth, height, width, depthSegments, heightSegments, 0);
+        buildPlane("z", "y", "x", 1, -1, depth, height, -width, depthSegments, heightSegments, 1);
+        buildPlane("x", "z", "y", 1, 1, width, depth, height, widthSegments, depthSegments, 2);
+        buildPlane("x", "z", "y", 1, -1, width, depth, -height, widthSegments, depthSegments, 3);
+        buildPlane("x", "y", "z", 1, -1, width, height, depth, widthSegments, heightSegments, 4);
+        buildPlane("x", "y", "z", -1, -1, width, height, -depth, widthSegments, heightSegments, 5);
+        this.setIndex(indices);
+        this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+        this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+        this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+        function buildPlane(u, v, w, udir, vdir, width2, height2, depth2, gridX, gridY, materialIndex) {
+          const segmentWidth = width2 / gridX;
+          const segmentHeight = height2 / gridY;
+          const widthHalf = width2 / 2;
+          const heightHalf = height2 / 2;
+          const depthHalf = depth2 / 2;
+          const gridX1 = gridX + 1;
+          const gridY1 = gridY + 1;
+          let vertexCounter = 0;
+          let groupCount = 0;
+          const vector = new Vector3();
+          for (let iy = 0; iy < gridY1; iy++) {
+            const y = iy * segmentHeight - heightHalf;
+            for (let ix = 0; ix < gridX1; ix++) {
+              const x = ix * segmentWidth - widthHalf;
+              vector[u] = x * udir;
+              vector[v] = y * vdir;
+              vector[w] = depthHalf;
+              vertices.push(vector.x, vector.y, vector.z);
+              vector[u] = 0;
+              vector[v] = 0;
+              vector[w] = depth2 > 0 ? 1 : -1;
+              normals.push(vector.x, vector.y, vector.z);
+              uvs.push(ix / gridX);
+              uvs.push(1 - iy / gridY);
+              vertexCounter += 1;
+            }
+          }
+          for (let iy = 0; iy < gridY; iy++) {
+            for (let ix = 0; ix < gridX; ix++) {
+              const a = numberOfVertices + ix + gridX1 * iy;
+              const b = numberOfVertices + ix + gridX1 * (iy + 1);
+              const c = numberOfVertices + (ix + 1) + gridX1 * (iy + 1);
+              const d = numberOfVertices + (ix + 1) + gridX1 * iy;
+              indices.push(a, b, d);
+              indices.push(b, c, d);
+              groupCount += 6;
+            }
+          }
+          scope.addGroup(groupStart, groupCount, materialIndex);
+          groupStart += groupCount;
+          numberOfVertices += vertexCounter;
+        }
+      }
+      copy(source) {
+        super.copy(source);
+        this.parameters = Object.assign({}, source.parameters);
+        return this;
+      }
+      /**
+       * Factory method for creating an instance of this class from the given
+       * JSON object.
+       *
+       * @param {Object} data - A JSON object representing the serialized geometry.
+       * @return {BoxGeometry} A new instance.
+       */
+      static fromJSON(data) {
+        return new _BoxGeometry(data.width, data.height, data.depth, data.widthSegments, data.heightSegments, data.depthSegments);
+      }
+    };
+    CylinderGeometry = class _CylinderGeometry extends BufferGeometry {
+      /**
+       * Constructs a new cylinder geometry.
+       *
+       * @param {number} [radiusTop=1] - Radius of the cylinder at the top.
+       * @param {number} [radiusBottom=1] - Radius of the cylinder at the bottom.
+       * @param {number} [height=1] - Height of the cylinder.
+       * @param {number} [radialSegments=32] - Number of segmented faces around the circumference of the cylinder.
+       * @param {number} [heightSegments=1] - Number of rows of faces along the height of the cylinder.
+       * @param {boolean} [openEnded=false] - Whether the base of the cylinder is open or capped.
+       * @param {number} [thetaStart=0] - Start angle for first segment, in radians.
+       * @param {number} [thetaLength=Math.PI*2] - The central angle, often called theta, of the circular sector, in radians.
+       * The default value results in a complete cylinder.
+       */
+      constructor(radiusTop = 1, radiusBottom = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = Math.PI * 2) {
+        super();
+        this.type = "CylinderGeometry";
+        this.parameters = {
+          radiusTop,
+          radiusBottom,
+          height,
+          radialSegments,
+          heightSegments,
+          openEnded,
+          thetaStart,
+          thetaLength
+        };
+        const scope = this;
+        radialSegments = Math.floor(radialSegments);
+        heightSegments = Math.floor(heightSegments);
+        const indices = [];
+        const vertices = [];
+        const normals = [];
+        const uvs = [];
+        let index = 0;
+        const indexArray = [];
+        const halfHeight = height / 2;
+        let groupStart = 0;
+        generateTorso();
+        if (openEnded === false) {
+          if (radiusTop > 0) generateCap(true);
+          if (radiusBottom > 0) generateCap(false);
+        }
+        this.setIndex(indices);
+        this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+        this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+        this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+        function generateTorso() {
+          const normal = new Vector3();
+          const vertex = new Vector3();
+          let groupCount = 0;
+          const slope = (radiusBottom - radiusTop) / height;
+          for (let y = 0; y <= heightSegments; y++) {
+            const indexRow = [];
+            const v = y / heightSegments;
+            const radius = v * (radiusBottom - radiusTop) + radiusTop;
+            for (let x = 0; x <= radialSegments; x++) {
+              const u = x / radialSegments;
+              const theta = u * thetaLength + thetaStart;
+              const sinTheta = Math.sin(theta);
+              const cosTheta = Math.cos(theta);
+              vertex.x = radius * sinTheta;
+              vertex.y = -v * height + halfHeight;
+              vertex.z = radius * cosTheta;
+              vertices.push(vertex.x, vertex.y, vertex.z);
+              normal.set(sinTheta, slope, cosTheta).normalize();
+              normals.push(normal.x, normal.y, normal.z);
+              uvs.push(u, 1 - v);
+              indexRow.push(index++);
+            }
+            indexArray.push(indexRow);
+          }
+          for (let x = 0; x < radialSegments; x++) {
+            for (let y = 0; y < heightSegments; y++) {
+              const a = indexArray[y][x];
+              const b = indexArray[y + 1][x];
+              const c = indexArray[y + 1][x + 1];
+              const d = indexArray[y][x + 1];
+              if (radiusTop > 0 || y !== 0) {
+                indices.push(a, b, d);
+                groupCount += 3;
+              }
+              if (radiusBottom > 0 || y !== heightSegments - 1) {
+                indices.push(b, c, d);
+                groupCount += 3;
+              }
+            }
+          }
+          scope.addGroup(groupStart, groupCount, 0);
+          groupStart += groupCount;
+        }
+        function generateCap(top) {
+          const centerIndexStart = index;
+          const uv2 = new Vector2();
+          const vertex = new Vector3();
+          let groupCount = 0;
+          const radius = top === true ? radiusTop : radiusBottom;
+          const sign = top === true ? 1 : -1;
+          for (let x = 1; x <= radialSegments; x++) {
+            vertices.push(0, halfHeight * sign, 0);
+            normals.push(0, sign, 0);
+            uvs.push(0.5, 0.5);
+            index++;
+          }
+          const centerIndexEnd = index;
+          for (let x = 0; x <= radialSegments; x++) {
+            const u = x / radialSegments;
+            const theta = u * thetaLength + thetaStart;
+            const cosTheta = Math.cos(theta);
+            const sinTheta = Math.sin(theta);
+            vertex.x = radius * sinTheta;
+            vertex.y = halfHeight * sign;
+            vertex.z = radius * cosTheta;
+            vertices.push(vertex.x, vertex.y, vertex.z);
+            normals.push(0, sign, 0);
+            uv2.x = cosTheta * 0.5 + 0.5;
+            uv2.y = sinTheta * 0.5 * sign + 0.5;
+            uvs.push(uv2.x, uv2.y);
+            index++;
+          }
+          for (let x = 0; x < radialSegments; x++) {
+            const c = centerIndexStart + x;
+            const i = centerIndexEnd + x;
+            if (top === true) {
+              indices.push(i, i + 1, c);
+            } else {
+              indices.push(i + 1, i, c);
+            }
+            groupCount += 3;
+          }
+          scope.addGroup(groupStart, groupCount, top === true ? 1 : 2);
+          groupStart += groupCount;
+        }
+      }
+      copy(source) {
+        super.copy(source);
+        this.parameters = Object.assign({}, source.parameters);
+        return this;
+      }
+      /**
+       * Factory method for creating an instance of this class from the given
+       * JSON object.
+       *
+       * @param {Object} data - A JSON object representing the serialized geometry.
+       * @return {CylinderGeometry} A new instance.
+       */
+      static fromJSON(data) {
+        return new _CylinderGeometry(data.radiusTop, data.radiusBottom, data.height, data.radialSegments, data.heightSegments, data.openEnded, data.thetaStart, data.thetaLength);
+      }
+    };
+    ConeGeometry = class _ConeGeometry extends CylinderGeometry {
+      /**
+       * Constructs a new cone geometry.
+       *
+       * @param {number} [radius=1] - Radius of the cone base.
+       * @param {number} [height=1] - Height of the cone.
+       * @param {number} [radialSegments=32] - Number of segmented faces around the circumference of the cone.
+       * @param {number} [heightSegments=1] - Number of rows of faces along the height of the cone.
+       * @param {boolean} [openEnded=false] - Whether the base of the cone is open or capped.
+       * @param {number} [thetaStart=0] - Start angle for first segment, in radians.
+       * @param {number} [thetaLength=Math.PI*2] - The central angle, often called theta, of the circular sector, in radians.
+       * The default value results in a complete cone.
+       */
+      constructor(radius = 1, height = 1, radialSegments = 32, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = Math.PI * 2) {
+        super(0, radius, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength);
+        this.type = "ConeGeometry";
+        this.parameters = {
+          radius,
+          height,
+          radialSegments,
+          heightSegments,
+          openEnded,
+          thetaStart,
+          thetaLength
+        };
+      }
+      /**
+       * Factory method for creating an instance of this class from the given
+       * JSON object.
+       *
+       * @param {Object} data - A JSON object representing the serialized geometry.
+       * @return {ConeGeometry} A new instance.
+       */
+      static fromJSON(data) {
+        return new _ConeGeometry(data.radius, data.height, data.radialSegments, data.heightSegments, data.openEnded, data.thetaStart, data.thetaLength);
+      }
+    };
     MeshStandardMaterial = class extends Material {
       /**
        * Constructs a new mesh standard material.
@@ -18137,6 +18426,41 @@ for (const g0 of groups) {
   if (!par) continue;
   nodes[g0].position.copy(pivotWorld[g0]).sub(pivotWorld[par]);
   nodes[par].add(nodes[g0]);
+}
+var acoEscuro = mat("#3a3d42");
+var acoClaro = mat("#6a7079");
+var detalhe = (nome, pai) => {
+  const g2 = new Group();
+  g2.name = nome;
+  g2.position.copy(pivotWorld[pai]).negate();
+  nodes[pai].add(g2);
+  return g2;
+};
+{
+  const esc = detalhe("escapamento", "casa");
+  const flange = new Mesh(new CylinderGeometry(0.105, 0.125, 0.06, 14), acoEscuro);
+  flange.position.set(-0.55, 2.63, 0.2);
+  esc.add(flange);
+  const cano = new Mesh(new CylinderGeometry(0.058, 0.068, 0.64, 14), acoEscuro);
+  cano.position.set(-0.55, 2.98, 0.2);
+  esc.add(cano);
+  const chapeu = new Mesh(new ConeGeometry(0.105, 0.07, 14), acoEscuro);
+  chapeu.position.set(-0.55, 3.34, 0.2);
+  esc.add(chapeu);
+  esc.userData = { fumaca: { x: -0.55, y: 3.3, z: 0.2 } };
+}
+{
+  const escada = detalhe("escada", "casa");
+  for (const z of [1.15, 1.45]) {
+    const rail = new Mesh(new BoxGeometry(0.035, 0.98, 0.035), acoClaro);
+    rail.position.set(-1.28, 0.84, z);
+    escada.add(rail);
+  }
+  for (const y of [0.5, 0.7, 0.9, 1.1]) {
+    const degrau = new Mesh(new BoxGeometry(0.03, 0.03, 0.3), acoClaro);
+    degrau.position.set(-1.28, y, 1.3);
+    escada.add(degrau);
+  }
 }
 nodes.chassi.userData = {
   trackLen: Math.abs(-0.88 - 0.06) * S,
