@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { Terrain } from './world/terrain'
+import { SOLOS } from './world/solo'
 import { fbm } from './world/noise'
 import { Excavator } from './machines/excavator'
 import { loadExcavatorRig } from './machines/excavatorRig'
@@ -855,10 +856,19 @@ function tick() {
   // ---- efeitos de terra
   const tip = machine.tipWorld
   cutFx -= dt
+  /**
+   * Poeira depende do solo do lugar: areia levanta nuvem mesmo úmida, barro não
+   * levanta nenhuma. Antes era só o "molhado global" do mapa.
+   */
+  const poeiraEm = (x: number, z: number) => {
+    const solo = terrain.solo.defAt(x, z)
+    if (solo.umidade > 0.45) return false
+    return Math.random() < solo.def.poeira * (1 - solo.umidade)
+  }
   if (machine.events.cut > 0.0004 && cutFx <= 0) {
     cutFx = 0.07
     debris.spawn(tip.x, tip.y + 0.1, tip.z, isMobile ? 1 : 3, 0, 0, 0.75)
-    if (terrain.wetness < 0.35) dust.spawn(tip.x, tip.y + 0.2, tip.z, 1, 0.8)
+    if (poeiraEm(tip.x, tip.z)) dust.spawn(tip.x, tip.y + 0.2, tip.z, 1, 0.8)
   }
   if (machine.events.dump > 0.002 && impactFx <= 0) {
     impactFx = 0.3
@@ -867,7 +877,7 @@ function tick() {
   if (machine.events.cut > 0.002 && Math.random() < 0.06) audio.scrape(0.7)
   if (machine.events.dump > 0.0004 && Math.random() < 0.95) {
     debris.spawn(tip.x, tip.y - 0.15, tip.z, isMobile ? 2 : 3, 0, 0, 0.6, true)
-    if (Math.random() < 0.5 && terrain.wetness < 0.35) dust.spawn(tip.x, tip.y - 0.2, tip.z, 2, 1.2)
+    if (Math.random() < 0.5 && poeiraEm(tip.x, tip.z)) dust.spawn(tip.x, tip.y - 0.2, tip.z, 2, 1.2)
   }
   if (machine.events.spill > 0.0002 && Math.random() < 0.5) {
     debris.spawn(tip.x, tip.y, tip.z, 1, 0, 0, 0.5)
@@ -875,11 +885,11 @@ function tick() {
 
   // poeira da esteira em solo seco
   dustFx -= dt
-  if (dustFx <= 0 && Math.abs(machine.speed) > 1.1 && terrain.wetness < 0.35) {
+  if (dustFx <= 0 && Math.abs(machine.speed) > 1.1) {
     dustFx = 0.22
     const bx = machine.x - Math.sin(machine.yaw) * 2.2
     const bz = machine.z - Math.cos(machine.yaw) * 2.2
-    dust.spawn(bx, terrain.heightAt(bx, bz) + 0.25, bz, 1, 0.9)
+    if (poeiraEm(bx, bz)) dust.spawn(bx, terrain.heightAt(bx, bz) + 0.25, bz, 1, 0.9)
   }
 
   // ---- guincho: puxa a máquina na direção da âncora
@@ -935,6 +945,7 @@ function tick() {
   // sol/lua acompanham a máquina para a sombra dinâmica caber no mapa
   weather.update(dt, machine.position)
   terrain.wetness = weather.wetness
+  terrain.solo.molhar(dt, weather.rainIntensity, terrain.wetness)
   machine.setLights(weather.isNight, weather.raining)
   sun.target.position.set(sx, machine.position.y, sz)
   sun.position.set(

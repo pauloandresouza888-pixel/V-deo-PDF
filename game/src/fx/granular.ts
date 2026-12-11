@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { Terrain } from '../world/terrain'
+import { SOLOS } from '../world/solo'
 
 /**
  * Terra granular de verdade: **cada torrão é um corpo independente** com
@@ -27,6 +28,7 @@ const _sc = new THREE.Vector3()
 const _v = new THREE.Vector3()
 const _n = new THREE.Vector3()
 const _t = new THREE.Vector3()
+const _cor = new THREE.Color()
 
 const SOIL = [0x7d4a32, 0x86513a, 0x74432c, 0x8f5a3f, 0x6e4029, 0x8a563c, 0x7a4530, 0x94603f]
 
@@ -57,6 +59,10 @@ type Clod = {
   /** qual dos cinco formatos ele usa (e em que vaga daquele InstancedMesh) */
   mv: number
   sv: number
+  /** tipo de solo de onde ele nasceu (0..4) */
+  tipo: number
+  /** quique dele no chão (vem do tipo) */
+  rest: number
   on: boolean
   held: boolean
   slot: number
@@ -155,6 +161,8 @@ export class GranularLoad {
         idx: i,
         mv: i % VARIANTES,
         sv: Math.floor(i / VARIANTES),
+        tipo: 0,
+        rest: 0.1,
         on: false,
         held: false,
         slot: -1,
@@ -261,13 +269,8 @@ export class GranularLoad {
     c.life = 0
     c.squeeze = 0
     c.grounded = false
-    // tamanho sai SEMPRE do volume real da caçamba
+    // tamanho sai SEMPRE do volume real da caçamba (o tipo de solo só ajusta)
     c.r = this.clodR * (0.86 + Math.random() * 0.3)
-    c.mu = 0.92 + Math.random() * 0.5
-    const solid = (4 / 3) * Math.PI * c.r * c.r * c.r
-    c.vol = solid * 1.5
-    c.invMass = 1 / (c.vol * DENSITY)
-    c.s.set(c.r * (0.96 + Math.random() * 0.2), c.r * (0.78 + Math.random() * 0.2), c.r * (0.96 + Math.random() * 0.2))
     c.q.setFromEuler(new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3))
     // nasce no fundo do leito, espalhado
     const { c: pc, r } = this.pocket
@@ -282,14 +285,31 @@ export class GranularLoad {
     }
     _p.set(pc.x + lx * r.x * 0.85, pc.y + ly * r.y * 0.9, pc.z + lz * r.z * 0.85)
     c.p.copy(_p).applyMatrix4(this.bucket!.matrixWorld)
-    {
-      const mesh = this.meshes[c.mv]
-      if (mesh?.instanceColor) {
-        const col = new THREE.Color(SOIL[(Math.random() * SOIL.length) | 0])
-        col.offsetHSL(0, (Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.04)
-        mesh.setColorAt(c.sv, col)
-        mesh.instanceColor.needsUpdate = true
-      }
+    this.aplicaSolo(c)
+  }
+
+  /**
+   * Aplica o solo do lugar onde o torrão nasceu: tamanho, atrito, quique,
+   * massa (densidade do tipo) e cor. É o que faz areia ser leve e clara,
+   * barro pesado e escuro, cascalho grande e bicudo.
+   */
+  private aplicaSolo(c: Clod) {
+    const { def, umidade } = this.terrain.solo.defAt(c.p.x, c.p.z)
+    c.tipo = SOLOS.indexOf(def)
+    // molhado pesa e agarra mais que seco
+    c.mu = def.mu * (1 + 0.45 * umidade)
+    c.rest = def.restituicao * (1 - 0.5 * umidade)
+    c.r *= def.escala
+    const dens = def.densidade * (1 + 0.08 * umidade)
+    c.vol = (4 / 3) * Math.PI * c.r * c.r * c.r * 1.5
+    c.invMass = 1 / (c.vol * dens)
+    const achatado = 0.74 + 0.1 * def.coesao
+    c.s.set(c.r * (0.96 + Math.random() * 0.2), c.r * achatado, c.r * (0.96 + Math.random() * 0.2))
+    const mesh = this.meshes[c.mv]
+    if (mesh?.instanceColor) {
+      this.terrain.solo.cor(c.p.x, c.p.z, _cor)
+      mesh.setColorAt(c.sv, _cor)
+      mesh.instanceColor.needsUpdate = true
     }
   }
 
@@ -386,12 +406,9 @@ export class GranularLoad {
       c.life = 0
       c.squeeze = 0
       c.r = this.clodR * (0.86 + Math.random() * 0.3)
-      c.mu = 0.92 + Math.random() * 0.5
-      c.vol = (4 / 3) * Math.PI * c.r * c.r * c.r * 1.5
-      c.invMass = 1 / (c.vol * DENSITY)
-      c.s.set(c.r, c.r * 0.84, c.r)
       c.q.setFromEuler(new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3))
       this.scatterOut(c, at, 0.34, 0.2)
+      this.aplicaSolo(c)
       c.v.set(Math.random() - 0.5, 0.3 + Math.random(), Math.random() - 0.5).multiplyScalar(power)
       c.w.set((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12)
     }
@@ -596,7 +613,7 @@ export class GranularLoad {
         // quique baixinho e atrito forte: terra não pula
         _v.copy(_n).multiplyScalar(vn)
         c.v.sub(_v) // agora só tangencial
-        c.v.addScaledVector(_n, -vn * 0.12)
+        c.v.addScaledVector(_n, -vn * c.rest)
         // atrito de Coulomb na superfície
         c.v.multiplyScalar(1 - Math.min(0.9, 3.4 * h))
         // rolagem: velocidade angular do deslizamento
