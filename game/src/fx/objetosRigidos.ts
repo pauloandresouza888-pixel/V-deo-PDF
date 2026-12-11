@@ -268,6 +268,52 @@ export class ObjetosRigidos {
     return true
   }
 
+  /**
+   * Versão detalhada: um colisor convexo por MALHA da ferramenta (cada dente da
+   * caçamba, cada chapa da lâmina, cada sapata), em vez de um hull único da
+   * peça inteira. É o que deixa a terra entrar entre os dentes.
+   */
+  registraFerramentaDetalhada(obj: THREE.Object3D, minPontos = 8): number {
+    obj.updateWorldMatrix(true, true)
+    const corpo = this.fisica.corpoCinemático({ x: 0, y: 0, z: 0 })
+    const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert()
+    const m = new THREE.Matrix4()
+    const v = new THREE.Vector3()
+    let colisores = 0
+    obj.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      if (!(mesh as unknown as { isMesh?: boolean }).isMesh) return
+      const attr = mesh.geometry.getAttribute('position')
+      if (!attr) return
+      m.multiplyMatrices(inv, mesh.matrixWorld)
+      const passo = Math.max(1, Math.floor(attr.count / 200))
+      const pts: number[] = []
+      for (let i = 0; i < attr.count; i += passo) {
+        v.fromBufferAttribute(attr as THREE.BufferAttribute, i).applyMatrix4(m)
+        pts.push(v.x, v.y, v.z)
+      }
+      if (pts.length < 12) return
+      const col = this.fisica.pecaConvexa(corpo, new Float32Array(pts), {
+        atrito: 1.35,
+        restituicao: 0.02,
+      })
+      if (col) colisores++
+    })
+    void minPontos
+    if (colisores === 0) {
+      this.fisica.mundo.removeRigidBody(corpo)
+      return 0
+    }
+    this.ferramentas.push({
+      corpo,
+      obj,
+      pos: new THREE.Vector3(),
+      qua: new THREE.Quaternion(),
+      escala: new THREE.Vector3(),
+    })
+    return colisores
+  }
+
   /** número de pedras/toras vivas e de ferramentas registradas */
   get resumo() {
     return { objetos: this.itens.length, ferramentas: this.ferramentas.length }
