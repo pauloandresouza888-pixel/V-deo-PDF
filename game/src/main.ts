@@ -400,6 +400,35 @@ const dozerSpot = findNearby({ x: spawn.x + 15, z: spawn.z + 9 })
 // não deixa o trator nascer em cima da pá
 if (Math.hypot(dozerSpot.x - loader.x, dozerSpot.z - loader.z) < 10) dozerSpot.x += 11
 const dozer = new Dozer(terrain, dozerSpot)
+
+// ---- objetos rígidos (pedras e toras) com Rapier: a pá empurra de verdade
+let objetos: import('./fx/objetosRigidos').ObjetosRigidos | null = null
+if (/(?:^|[?&])pedras=0/.test(location.search)) {
+  // desligado a pedido (diagnóstico)
+} else {
+  void (async () => {
+    try {
+      const { Fisica } = await import('./fx/fisica')
+      const { ObjetosRigidos } = await import('./fx/objetosRigidos')
+      await Fisica.iniciar()
+      const fisica = new Fisica({ gravidade: 13 })
+      const sistema = new ObjetosRigidos(fisica, terrain, scene, {
+        pedras: isMobile ? 16 : 30,
+        toras: isMobile ? 3 : 6,
+        centro: new THREE.Vector3(loader.x, 0, loader.z),
+        raioArea: 26,
+      })
+      sistema.preparaChao()
+      sistema.popular()
+      sistema.registraFerramenta(excavator.bucketPivot)
+      sistema.registraFerramenta(loader.bucketPivot)
+      objetos = sistema
+      console.info('[objetos] pedras e toras com física:', sistema.resumo)
+    } catch (err) {
+      console.warn('[objetos] física desligada:', err)
+    }
+  })()
+}
 scene.add(excavator.root, loader.root, dozer.root)
 let machine: Excavator | Loader | Dozer = excavator
 
@@ -837,6 +866,7 @@ let impactFx = 0
 
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05)
+  objetos?.update(dt)
 
   machine.update(dt, input)
   grains.update(dt)
