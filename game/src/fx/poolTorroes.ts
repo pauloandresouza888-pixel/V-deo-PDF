@@ -134,6 +134,49 @@ export class PoolTorroes {
     return this.seguros.length
   }
 
+  /** volume (m³) preso na ferramenta */
+  get volumePreso() {
+    let v = 0
+    for (const sg of this.seguros) v += (4 / 3) * Math.PI * Math.pow(sg.it.raio, 3)
+    return v
+  }
+
+  /**
+   * Enche a ferramenta por VOLUME, não por "quantos couberam na caixa".
+   * `pedido` é o volume que a máquina acabou de arrancar do terreno (m³);
+   * para no teto da caçamba (`capacidade`) — o mesmo `CAPACITY_M3` do
+   * `excavator.ts`. Devolve o volume realmente preso.
+   *
+   * Isto é o elo com o `granular.ts`: o monte continua sendo dele, mas o que a
+   * pá arranca vira torrão físico aqui, e o que não cabe fica para trás.
+   */
+  enchePorVolume(pedido: number, capacidade = 2.2): number {
+    const f = this.ferramenta
+    if (!f || pedido <= 0) return 0
+    const alvo = Math.min(pedido, capacidade)
+    const vol = (r: number) => (4 / 3) * Math.PI * r * r * r
+    // ordena por distância à ferramenta: pega o que está mais à mão
+    const livres = this.itens
+      .filter((it) => it.ativo && !this.seguros.some((s) => s.it === it))
+      .map((it) => {
+        const t = it.corpo.translation()
+        const d = Math.hypot(t.x - f.pos.x, t.y - f.pos.y, t.z - f.pos.z)
+        return { it, d }
+      })
+      .sort((a, b) => a.d - b.d)
+    for (const { it } of livres) {
+      if (this.volumePreso + vol(it.raio) > alvo) break
+      const t = it.corpo.translation()
+      const local = new THREE.Vector3(t.x, t.y, t.z).applyMatrix4(f.inv)
+      // espalha dentro da caixa para não empilhar tudo no mesmo ponto
+      local.x = THREE.MathUtils.clamp(local.x, -f.caixa.x * 0.8, f.caixa.x * 0.8)
+      local.z = THREE.MathUtils.clamp(local.z, -f.caixa.z * 0.8, f.caixa.z * 0.8)
+      it.corpo.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false)
+      this.seguros.push({ it, local })
+    }
+    return this.volumePreso
+  }
+
   /** solta tudo (despejo): volta a ser corpo dinâmico com a velocidade da máquina */
   liberaTudo() {
     for (const sg of this.seguros) {
