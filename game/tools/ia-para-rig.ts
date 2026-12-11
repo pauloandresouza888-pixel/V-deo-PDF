@@ -737,6 +737,33 @@ const detalhe = (nome: string, pai: Group): THREE.Group => {
   }
 }
 
+{
+  // mangueiras hidráulicas: o modelo de IA trouxe só o vinco na chapa, sem
+  // tubo. Aqui vão três mangueiras encostadas na aresta de cima da lança, da
+  // casa até a ponta (pontos medidos na vista de lado).
+  const mangueira = (pts: [number, number, number][], r: number) => {
+    const curva = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)))
+    return new THREE.Mesh(new THREE.TubeGeometry(curva, 64, r, 7, false), acoEscuro)
+  }
+  const lanca = detalhe('mangueiras_lanca', 'lanca')
+  const caminho: [number, number, number][] = [
+    [0.3, 2.86, 0.72],
+    [0.32, 3.2, 1.02],
+    [0.32, 3.55, 1.72],
+    [0.32, 3.86, 2.55],
+    [0.31, 4.12, 3.35],
+    [0.26, 4.3, 4.05],
+  ]
+  for (const [dx, dy] of [[-0.07, 0.02], [0, 0], [0.07, 0.03]] as const) {
+    lanca.add(
+      mangueira(
+        caminho.map(([x, y, z]) => [x + dx, y + dy, z] as [number, number, number]),
+        0.042,
+      ),
+    )
+  }
+}
+
 // medidas do trem de rodagem (nos extras do chassi): o jogo usa para as
 // marcas de esteira no chão e para apoiar a máquina
 nodes.chassi.userData = {

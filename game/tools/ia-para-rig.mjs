@@ -410,6 +410,69 @@ function checkGeometryIntersection(object, material, raycaster, ray, uv2, uv1, n
   }
   return intersection;
 }
+function CubicPoly() {
+  let c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+  function init(x0, x1, t0, t1) {
+    c0 = x0;
+    c1 = t0;
+    c2 = -3 * x0 + 3 * x1 - 2 * t0 - t1;
+    c3 = 2 * x0 - 2 * x1 + t0 + t1;
+  }
+  return {
+    initCatmullRom: function(x0, x1, x2, x3, tension) {
+      init(x1, x2, tension * (x2 - x0), tension * (x3 - x1));
+    },
+    initNonuniformCatmullRom: function(x0, x1, x2, x3, dt0, dt1, dt2) {
+      let t1 = (x1 - x0) / dt0 - (x2 - x0) / (dt0 + dt1) + (x2 - x1) / dt1;
+      let t2 = (x2 - x1) / dt1 - (x3 - x1) / (dt1 + dt2) + (x3 - x2) / dt2;
+      t1 *= dt1;
+      t2 *= dt1;
+      init(x1, x2, t1, t2);
+    },
+    calc: function(t) {
+      const t2 = t * t;
+      const t3 = t2 * t;
+      return c0 + c1 * t + c2 * t2 + c3 * t3;
+    }
+  };
+}
+function CatmullRom(t, p0, p1, p2, p3) {
+  const v0 = (p2 - p0) * 0.5;
+  const v1 = (p3 - p1) * 0.5;
+  const t2 = t * t;
+  const t3 = t * t2;
+  return (2 * p1 - 2 * p2 + v0 + v1) * t3 + (-3 * p1 + 3 * p2 - 2 * v0 - v1) * t2 + v0 * t + p1;
+}
+function QuadraticBezierP0(t, p) {
+  const k = 1 - t;
+  return k * k * p;
+}
+function QuadraticBezierP1(t, p) {
+  return 2 * (1 - t) * t * p;
+}
+function QuadraticBezierP2(t, p) {
+  return t * t * p;
+}
+function QuadraticBezier(t, p0, p1, p2) {
+  return QuadraticBezierP0(t, p0) + QuadraticBezierP1(t, p1) + QuadraticBezierP2(t, p2);
+}
+function CubicBezierP0(t, p) {
+  const k = 1 - t;
+  return k * k * k * p;
+}
+function CubicBezierP1(t, p) {
+  const k = 1 - t;
+  return 3 * k * k * t * p;
+}
+function CubicBezierP2(t, p) {
+  return 3 * (1 - t) * t * t * p;
+}
+function CubicBezierP3(t, p) {
+  return t * t * t * p;
+}
+function CubicBezier(t, p0, p1, p2, p3) {
+  return CubicBezierP0(t, p0) + CubicBezierP1(t, p1) + CubicBezierP2(t, p2) + CubicBezierP3(t, p3);
+}
 function cloneUniforms(src) {
   const dst = {};
   for (const u in src) {
@@ -443,9 +506,9 @@ function cloneUniforms(src) {
 function mergeUniforms(uniforms) {
   const merged = {};
   for (let u = 0; u < uniforms.length; u++) {
-    const tmp = cloneUniforms(uniforms[u]);
-    for (const p in tmp) {
-      merged[p] = tmp[p];
+    const tmp3 = cloneUniforms(uniforms[u]);
+    for (const p in tmp3) {
+      merged[p] = tmp3[p];
     }
   }
   return merged;
@@ -492,7 +555,7 @@ function scaleTangentTimes(tangents, timeScale) {
     tangents[i] *= timeScale;
   }
 }
-var REVISION, PCFShadowMap, VSMShadowMap, FrontSide, BackSide, DoubleSide, NormalBlending, AddEquation, SrcAlphaFactor, OneMinusSrcAlphaFactor, NeverDepth, AlwaysDepth, LessDepth, LessEqualDepth, EqualDepth, GreaterEqualDepth, GreaterDepth, NotEqualDepth, MultiplyOperation, MixOperation, AddOperation, LinearToneMapping, ReinhardToneMapping, CineonToneMapping, ACESFilmicToneMapping, CustomToneMapping, AgXToneMapping, NeutralToneMapping, UVMapping, CubeRefractionMapping, RepeatWrapping, ClampToEdgeWrapping, MirroredRepeatWrapping, NearestFilter, NearestMipmapNearestFilter, NearestMipmapLinearFilter, LinearFilter, LinearMipmapNearestFilter, LinearMipmapLinearFilter, UnsignedByteType, FloatType, RGBAFormat, InterpolateDiscrete, InterpolateLinear, InterpolateSmooth, InterpolateBezier, ZeroCurvatureEnding, ZeroSlopeEnding, WrapAroundEnding, TangentSpaceNormalMap, NoColorSpace, SRGBColorSpace, LinearSRGBColorSpace, LinearTransfer, SRGBTransfer, KeepStencilOp, AlwaysStencilFunc, StaticDrawUsage, WebGLCoordinateSystem, WebGPUCoordinateSystem, _cache, _setConsoleFunction, ReversedDepthFuncs, EventDispatcher, _lut, _seed, DEG2RAD, RAD2DEG, MathUtils, Vector2, Quaternion, Vector3, _vector$c, _quaternion$5, Matrix3, _m3, LINEAR_REC709_TO_XYZ, XYZ_TO_LINEAR_REC709, ColorManagement, _canvas, ImageUtils, _sourceId, TextureSource, _textureId, _tempVec3, Texture, Vector4, Matrix4, _v1$7, _m1$2, _zero, _one, _x, _y, _z, _matrix$2, _quaternion$4, Euler, Layers, _object3DId, _v1$6, _q1, _m1$1, _target, _position$4, _scale$3, _quaternion$3, _xAxis, _yAxis, _zAxis, _addedEvent, _removedEvent, _childaddedEvent, _childremovedEvent, Object3D, Group, _colorKeywords, _hslA, _hslB, Color, _color, Scene, _v0$2, _v1$5, _v2$4, _v3$2, _vab, _vac, _vbc, _vap, _vbp, _vcp, _v40, _v41, _v42, Triangle, Box3, _points, _vector$b, _box$4, _v0$1, _v1$4, _v2$3, _f0, _f1, _f2, _center, _extents, _triangleNormal, _testAxis, _vector$a, _vector2$1, _id$2, BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute, Float32BufferAttribute, _box$3, _v1$3, _v2$2, Sphere, _id$1, _m1, _obj, _offset, _box$2, _boxMorphTargets, _vector$9, BufferGeometry, _vector1, _vector2, _normalMatrix, Plane, _materialId, Material, _vector$7, _segCenter, _segDir, _diff, Ray, MeshBasicMaterial, _inverseMatrix$3, _ray$3, _sphere$6, _sphereHitAt, _vA, _vB, _vC, _tempA, _morphA, _intersectionPoint, _intersectionPointWorld, Mesh, CompressedTexture, BoxGeometry, CylinderGeometry, ConeGeometry, MeshStandardMaterial, Interpolant, CubicInterpolant, LinearInterpolant, DiscreteInterpolant, BezierInterpolant, KeyframeTrack, BooleanKeyframeTrack, ColorKeyframeTrack, NumberKeyframeTrack, QuaternionLinearInterpolant, QuaternionKeyframeTrack, StringKeyframeTrack, VectorKeyframeTrack, LoadingManager, DefaultLoadingManager, Loader, _RESERVED_CHARS_RE, _reservedRe, _wordChar, _wordCharOrDot, _directoryRe, _nodeRe, _objectRe, _propertyRe, _trackRe, _supportedObjectNames, Composite, PropertyBinding, _controlInterpolantsResultBuffer, Matrix2;
+var REVISION, PCFShadowMap, VSMShadowMap, FrontSide, BackSide, DoubleSide, NormalBlending, AddEquation, SrcAlphaFactor, OneMinusSrcAlphaFactor, NeverDepth, AlwaysDepth, LessDepth, LessEqualDepth, EqualDepth, GreaterEqualDepth, GreaterDepth, NotEqualDepth, MultiplyOperation, MixOperation, AddOperation, LinearToneMapping, ReinhardToneMapping, CineonToneMapping, ACESFilmicToneMapping, CustomToneMapping, AgXToneMapping, NeutralToneMapping, UVMapping, CubeRefractionMapping, RepeatWrapping, ClampToEdgeWrapping, MirroredRepeatWrapping, NearestFilter, NearestMipmapNearestFilter, NearestMipmapLinearFilter, LinearFilter, LinearMipmapNearestFilter, LinearMipmapLinearFilter, UnsignedByteType, FloatType, RGBAFormat, InterpolateDiscrete, InterpolateLinear, InterpolateSmooth, InterpolateBezier, ZeroCurvatureEnding, ZeroSlopeEnding, WrapAroundEnding, TangentSpaceNormalMap, NoColorSpace, SRGBColorSpace, LinearSRGBColorSpace, LinearTransfer, SRGBTransfer, KeepStencilOp, AlwaysStencilFunc, StaticDrawUsage, WebGLCoordinateSystem, WebGPUCoordinateSystem, _cache, _setConsoleFunction, ReversedDepthFuncs, EventDispatcher, _lut, _seed, DEG2RAD, RAD2DEG, MathUtils, Vector2, Quaternion, Vector3, _vector$c, _quaternion$5, Matrix3, _m3, LINEAR_REC709_TO_XYZ, XYZ_TO_LINEAR_REC709, ColorManagement, _canvas, ImageUtils, _sourceId, TextureSource, _textureId, _tempVec3, Texture, Vector4, Matrix4, _v1$7, _m1$2, _zero, _one, _x, _y, _z, _matrix$2, _quaternion$4, Euler, Layers, _object3DId, _v1$6, _q1, _m1$1, _target, _position$4, _scale$3, _quaternion$3, _xAxis, _yAxis, _zAxis, _addedEvent, _removedEvent, _childaddedEvent, _childremovedEvent, Object3D, Group, _colorKeywords, _hslA, _hslB, Color, _color, Scene, _v0$2, _v1$5, _v2$4, _v3$2, _vab, _vac, _vbc, _vap, _vbp, _vcp, _v40, _v41, _v42, Triangle, Box3, _points, _vector$b, _box$4, _v0$1, _v1$4, _v2$3, _f0, _f1, _f2, _center, _extents, _triangleNormal, _testAxis, _vector$a, _vector2$1, _id$2, BufferAttribute, Uint16BufferAttribute, Uint32BufferAttribute, Float32BufferAttribute, _box$3, _v1$3, _v2$2, Sphere, _id$1, _m1, _obj, _offset, _box$2, _boxMorphTargets, _vector$9, BufferGeometry, _vector1, _vector2, _normalMatrix, Plane, _materialId, Material, _vector$7, _segCenter, _segDir, _diff, Ray, MeshBasicMaterial, _inverseMatrix$3, _ray$3, _sphere$6, _sphereHitAt, _vA, _vB, _vC, _tempA, _morphA, _intersectionPoint, _intersectionPointWorld, Mesh, CompressedTexture, BoxGeometry, CylinderGeometry, ConeGeometry, Curve, EllipseCurve, ArcCurve, tmp, tmp2, px, py, pz, CatmullRomCurve3, CubicBezierCurve, CubicBezierCurve3, LineCurve, LineCurve3, QuadraticBezierCurve, QuadraticBezierCurve3, SplineCurve, Curves, TubeGeometry, MeshStandardMaterial, Interpolant, CubicInterpolant, LinearInterpolant, DiscreteInterpolant, BezierInterpolant, KeyframeTrack, BooleanKeyframeTrack, ColorKeyframeTrack, NumberKeyframeTrack, QuaternionLinearInterpolant, QuaternionKeyframeTrack, StringKeyframeTrack, VectorKeyframeTrack, LoadingManager, DefaultLoadingManager, Loader, _RESERVED_CHARS_RE, _reservedRe, _wordChar, _wordCharOrDot, _directoryRe, _nodeRe, _objectRe, _propertyRe, _trackRe, _supportedObjectNames, Composite, PropertyBinding, _controlInterpolantsResultBuffer, Matrix2;
 var init_three_core = __esm({
   "node_modules/three/build/three.core.js"() {
     REVISION = "187";
@@ -3256,17 +3319,17 @@ var init_three_core = __esm({
        * @return {Matrix3} A reference to this matrix.
        */
       transpose() {
-        let tmp;
+        let tmp3;
         const m2 = this.elements;
-        tmp = m2[1];
+        tmp3 = m2[1];
         m2[1] = m2[3];
-        m2[3] = tmp;
-        tmp = m2[2];
+        m2[3] = tmp3;
+        tmp3 = m2[2];
         m2[2] = m2[6];
-        m2[6] = tmp;
-        tmp = m2[5];
+        m2[6] = tmp3;
+        tmp3 = m2[5];
         m2[5] = m2[7];
-        m2[7] = tmp;
+        m2[7] = tmp3;
         return this;
       }
       /**
@@ -5286,25 +5349,25 @@ var init_three_core = __esm({
        */
       transpose() {
         const te = this.elements;
-        let tmp;
-        tmp = te[1];
+        let tmp3;
+        tmp3 = te[1];
         te[1] = te[4];
-        te[4] = tmp;
-        tmp = te[2];
+        te[4] = tmp3;
+        tmp3 = te[2];
         te[2] = te[8];
-        te[8] = tmp;
-        tmp = te[6];
+        te[8] = tmp3;
+        tmp3 = te[6];
         te[6] = te[9];
-        te[9] = tmp;
-        tmp = te[3];
+        te[9] = tmp3;
+        tmp3 = te[3];
         te[3] = te[12];
-        te[12] = tmp;
-        tmp = te[7];
+        te[12] = tmp3;
+        tmp3 = te[7];
         te[7] = te[13];
-        te[13] = tmp;
-        tmp = te[11];
+        te[13] = tmp3;
+        tmp3 = te[11];
         te[11] = te[14];
-        te[14] = tmp;
+        te[14] = tmp3;
         return this;
       }
       /**
@@ -6888,11 +6951,11 @@ var init_three_core = __esm({
         this.matrix.compose(this.position, this.quaternion, this.scale);
         const pivot = this.pivot;
         if (pivot !== null) {
-          const px = pivot.x, py = pivot.y, pz = pivot.z;
+          const px2 = pivot.x, py2 = pivot.y, pz2 = pivot.z;
           const te = this.matrix.elements;
-          te[12] += px - te[0] * px - te[4] * py - te[8] * pz;
-          te[13] += py - te[1] * px - te[5] * py - te[9] * pz;
-          te[14] += pz - te[2] * px - te[6] * py - te[10] * pz;
+          te[12] += px2 - te[0] * px2 - te[4] * py2 - te[8] * pz2;
+          te[13] += py2 - te[1] * px2 - te[5] * py2 - te[9] * pz2;
+          te[14] += pz2 - te[2] * px2 - te[6] * py2 - te[10] * pz2;
         }
         this.matrixWorldNeedsUpdate = true;
       }
@@ -10136,18 +10199,18 @@ var init_three_core = __esm({
             );
           }
         }
-        const tmp = new Vector3(), tmp2 = new Vector3();
+        const tmp3 = new Vector3(), tmp22 = new Vector3();
         const n = new Vector3(), n2 = new Vector3();
         function handleVertex(v) {
           n.fromBufferAttribute(normalAttribute, v);
           n2.copy(n);
           const t = tan1[v];
-          tmp.copy(t);
-          tmp.sub(n.multiplyScalar(n.dot(t))).normalize();
-          tmp2.crossVectors(n2, t);
-          const test = tmp2.dot(tan2[v]);
+          tmp3.copy(t);
+          tmp3.sub(n.multiplyScalar(n.dot(t))).normalize();
+          tmp22.crossVectors(n2, t);
+          const test = tmp22.dot(tan2[v]);
           const w = test < 0 ? -1 : 1;
-          tangentAttribute.setXYZW(v, tmp.x, tmp.y, tmp.z, w);
+          tangentAttribute.setXYZW(v, tmp3.x, tmp3.y, tmp3.z, w);
         }
         for (let i = 0, il = positionAttribute.count; i < il; ++i) {
           if (used[i]) handleVertex(i);
@@ -12306,6 +12369,1083 @@ var init_three_core = __esm({
        */
       static fromJSON(data) {
         return new _ConeGeometry(data.radius, data.height, data.radialSegments, data.heightSegments, data.openEnded, data.thetaStart, data.thetaLength);
+      }
+    };
+    Curve = class {
+      /**
+       * Constructs a new curve.
+       */
+      constructor() {
+        this.type = "Curve";
+        this.arcLengthDivisions = 200;
+        this.needsUpdate = false;
+        this.cacheArcLengths = null;
+      }
+      /**
+       * This method returns a vector in 2D or 3D space (depending on the curve definition)
+       * for the given interpolation factor.
+       *
+       * @abstract
+       * @param {number} t - A interpolation factor representing a position on the curve. Must be in the range `[0,1]`.
+       * @param {(Vector2|Vector3)} [optionalTarget] - The optional target vector the result is written to.
+       * @return {(Vector2|Vector3)} The position on the curve. It can be a 2D or 3D vector depending on the curve definition.
+       */
+      getPoint() {
+        warn("Curve: .getPoint() not implemented.");
+      }
+      /**
+       * This method returns a vector in 2D or 3D space (depending on the curve definition)
+       * for the given interpolation factor. Unlike {@link Curve#getPoint}, this method honors the length
+       * of the curve which equidistant samples.
+       *
+       * @param {number} u - A interpolation factor representing a position on the curve. Must be in the range `[0,1]`.
+       * @param {(Vector2|Vector3)} [optionalTarget] - The optional target vector the result is written to.
+       * @return {(Vector2|Vector3)} The position on the curve. It can be a 2D or 3D vector depending on the curve definition.
+       */
+      getPointAt(u, optionalTarget) {
+        const t = this.getUtoTmapping(u);
+        return this.getPoint(t, optionalTarget);
+      }
+      /**
+       * This method samples the curve via {@link Curve#getPoint} and returns an array of points representing
+       * the curve shape.
+       *
+       * @param {number} [divisions=5] - The number of divisions.
+       * @return {Array<(Vector2|Vector3)>} An array holding the sampled curve values. The number of points is `divisions + 1`.
+       */
+      getPoints(divisions = 5) {
+        const points = [];
+        for (let d = 0; d <= divisions; d++) {
+          points.push(this.getPoint(d / divisions));
+        }
+        return points;
+      }
+      // Get sequence of points using getPointAt( u )
+      /**
+       * This method samples the curve via {@link Curve#getPointAt} and returns an array of points representing
+       * the curve shape. Unlike {@link Curve#getPoints}, this method returns equi-spaced points across the entire
+       * curve.
+       *
+       * @param {number} [divisions=5] - The number of divisions.
+       * @return {Array<(Vector2|Vector3)>} An array holding the sampled curve values. The number of points is `divisions + 1`.
+       */
+      getSpacedPoints(divisions = 5) {
+        const points = [];
+        for (let d = 0; d <= divisions; d++) {
+          points.push(this.getPointAt(d / divisions));
+        }
+        return points;
+      }
+      /**
+       * Returns the total arc length of the curve.
+       *
+       * @return {number} The length of the curve.
+       */
+      getLength() {
+        const lengths = this.getLengths();
+        return lengths[lengths.length - 1];
+      }
+      /**
+       * Returns an array of cumulative segment lengths of the curve.
+       *
+       * @param {number} [divisions=this.arcLengthDivisions] - The number of divisions.
+       * @return {Array<number>} An array holding the cumulative segment lengths.
+       */
+      getLengths(divisions = this.arcLengthDivisions) {
+        if (this.cacheArcLengths && this.cacheArcLengths.length === divisions + 1 && !this.needsUpdate) {
+          return this.cacheArcLengths;
+        }
+        this.needsUpdate = false;
+        const cache = [];
+        let current, last = this.getPoint(0);
+        let sum = 0;
+        cache.push(0);
+        for (let p = 1; p <= divisions; p++) {
+          current = this.getPoint(p / divisions);
+          sum += current.distanceTo(last);
+          cache.push(sum);
+          last = current;
+        }
+        this.cacheArcLengths = cache;
+        return cache;
+      }
+      /**
+       * Update the cumulative segment distance cache. The method must be called
+       * every time curve parameters are changed. If an updated curve is part of a
+       * composed curve like {@link CurvePath}, this method must be called on the
+       * composed curve, too.
+       */
+      updateArcLengths() {
+        this.needsUpdate = true;
+        this.getLengths();
+      }
+      /**
+       * Given an interpolation factor in the range `[0,1]`, this method returns an updated
+       * interpolation factor in the same range that can be ued to sample equidistant points
+       * from a curve.
+       *
+       * @param {number} u - The interpolation factor.
+       * @param {?number} distance - An optional distance on the curve.
+       * @return {number} The updated interpolation factor.
+       */
+      getUtoTmapping(u, distance = null) {
+        const arcLengths = this.getLengths();
+        let i = 0;
+        const il = arcLengths.length;
+        let targetArcLength;
+        if (distance) {
+          targetArcLength = distance;
+        } else {
+          targetArcLength = u * arcLengths[il - 1];
+        }
+        let low = 0, high = il - 1, comparison;
+        while (low <= high) {
+          i = Math.floor(low + (high - low) / 2);
+          comparison = arcLengths[i] - targetArcLength;
+          if (comparison < 0) {
+            low = i + 1;
+          } else if (comparison > 0) {
+            high = i - 1;
+          } else {
+            high = i;
+            break;
+          }
+        }
+        i = high;
+        if (arcLengths[i] === targetArcLength) {
+          return i / (il - 1);
+        }
+        const lengthBefore = arcLengths[i];
+        const lengthAfter = arcLengths[i + 1];
+        const segmentLength = lengthAfter - lengthBefore;
+        const segmentFraction = (targetArcLength - lengthBefore) / segmentLength;
+        const t = (i + segmentFraction) / (il - 1);
+        return t;
+      }
+      /**
+       * Returns a unit vector tangent for the given interpolation factor.
+       * If the derived curve does not implement its tangent derivation,
+       * two points a small delta apart will be used to find its gradient
+       * which seems to give a reasonable approximation.
+       *
+       * @param {number} t - The interpolation factor.
+       * @param {(Vector2|Vector3)} [optionalTarget] - The optional target vector the result is written to.
+       * @return {(Vector2|Vector3)} The tangent vector.
+       */
+      getTangent(t, optionalTarget) {
+        const delta = 1e-4;
+        let t1 = t - delta;
+        let t2 = t + delta;
+        if (t1 < 0) t1 = 0;
+        if (t2 > 1) t2 = 1;
+        const pt1 = this.getPoint(t1);
+        const pt2 = this.getPoint(t2);
+        const tangent = optionalTarget || (pt1.isVector2 ? new Vector2() : new Vector3());
+        tangent.copy(pt2).sub(pt1).normalize();
+        return tangent;
+      }
+      /**
+       * Same as {@link Curve#getTangent} but with equidistant samples.
+       *
+       * @param {number} u - The interpolation factor.
+       * @param {(Vector2|Vector3)} [optionalTarget] - The optional target vector the result is written to.
+       * @return {(Vector2|Vector3)} The tangent vector.
+       * @see {@link Curve#getPointAt}
+       */
+      getTangentAt(u, optionalTarget) {
+        const t = this.getUtoTmapping(u);
+        return this.getTangent(t, optionalTarget);
+      }
+      /**
+       * Generates the Frenet Frames. Requires a curve definition in 3D space. Used
+       * in geometries like {@link TubeGeometry} or {@link ExtrudeGeometry}.
+       *
+       * @param {number} segments - The number of segments.
+       * @param {boolean} [closed=false] - Whether the curve is closed or not.
+       * @return {{tangents: Array<Vector3>, normals: Array<Vector3>, binormals: Array<Vector3>}} The Frenet Frames.
+       */
+      computeFrenetFrames(segments, closed = false) {
+        const normal = new Vector3();
+        const tangents = [];
+        const normals = [];
+        const binormals = [];
+        const vec = new Vector3();
+        const mat2 = new Matrix4();
+        for (let i = 0; i <= segments; i++) {
+          const u = i / segments;
+          tangents[i] = this.getTangentAt(u, new Vector3());
+        }
+        normals[0] = new Vector3();
+        binormals[0] = new Vector3();
+        let min = Number.MAX_VALUE;
+        const tx2 = Math.abs(tangents[0].x);
+        const ty2 = Math.abs(tangents[0].y);
+        const tz2 = Math.abs(tangents[0].z);
+        if (tx2 <= min) {
+          min = tx2;
+          normal.set(1, 0, 0);
+        }
+        if (ty2 <= min) {
+          min = ty2;
+          normal.set(0, 1, 0);
+        }
+        if (tz2 <= min) {
+          normal.set(0, 0, 1);
+        }
+        vec.crossVectors(tangents[0], normal).normalize();
+        normals[0].crossVectors(tangents[0], vec);
+        binormals[0].crossVectors(tangents[0], normals[0]);
+        for (let i = 1; i <= segments; i++) {
+          normals[i] = normals[i - 1].clone();
+          binormals[i] = binormals[i - 1].clone();
+          vec.crossVectors(tangents[i - 1], tangents[i]);
+          if (vec.length() > Number.EPSILON) {
+            vec.normalize();
+            const theta = Math.acos(clamp(tangents[i - 1].dot(tangents[i]), -1, 1));
+            normals[i].applyMatrix4(mat2.makeRotationAxis(vec, theta));
+          }
+          binormals[i].crossVectors(tangents[i], normals[i]);
+        }
+        if (closed === true) {
+          let theta = Math.acos(clamp(normals[0].dot(normals[segments]), -1, 1));
+          theta /= segments;
+          if (tangents[0].dot(vec.crossVectors(normals[0], normals[segments])) > 0) {
+            theta = -theta;
+          }
+          for (let i = 1; i <= segments; i++) {
+            normals[i].applyMatrix4(mat2.makeRotationAxis(tangents[i], theta * i));
+            binormals[i].crossVectors(tangents[i], normals[i]);
+          }
+        }
+        return {
+          tangents,
+          normals,
+          binormals
+        };
+      }
+      /**
+       * Returns a new curve with copied values from this instance.
+       *
+       * @return {Curve} A clone of this instance.
+       */
+      clone() {
+        return new this.constructor().copy(this);
+      }
+      /**
+       * Copies the values of the given curve to this instance.
+       *
+       * @param {Curve} source - The curve to copy.
+       * @return {Curve} A reference to this curve.
+       */
+      copy(source) {
+        this.arcLengthDivisions = source.arcLengthDivisions;
+        this.cacheArcLengths = null;
+        return this;
+      }
+      /**
+       * Serializes the curve into JSON.
+       *
+       * @return {Object} A JSON object representing the serialized curve.
+       * @see {@link ObjectLoader#parse}
+       */
+      toJSON() {
+        const data = {
+          metadata: {
+            version: 4.7,
+            type: "Curve",
+            generator: "Curve.toJSON"
+          }
+        };
+        data.arcLengthDivisions = this.arcLengthDivisions;
+        data.type = this.type;
+        return data;
+      }
+      /**
+       * Deserializes the curve from the given JSON.
+       *
+       * @param {Object} json - The JSON holding the serialized curve.
+       * @return {Curve} A reference to this curve.
+       */
+      fromJSON(json2) {
+        this.arcLengthDivisions = json2.arcLengthDivisions;
+        this.cacheArcLengths = null;
+        return this;
+      }
+    };
+    EllipseCurve = class extends Curve {
+      /**
+       * Constructs a new ellipse curve.
+       *
+       * @param {number} [aX=0] - The X center of the ellipse.
+       * @param {number} [aY=0] - The Y center of the ellipse.
+       * @param {number} [xRadius=1] - The radius of the ellipse in the x direction.
+       * @param {number} [yRadius=1] - The radius of the ellipse in the y direction.
+       * @param {number} [aStartAngle=0] - The start angle of the curve in radians starting from the positive X axis.
+       * @param {number} [aEndAngle=Math.PI*2] - The end angle of the curve in radians starting from the positive X axis.
+       * @param {boolean} [aClockwise=false] - Whether the ellipse is drawn clockwise or not.
+       * @param {number} [aRotation=0] - The rotation angle of the ellipse in radians, counterclockwise from the positive X axis.
+       */
+      constructor(aX = 0, aY = 0, xRadius = 1, yRadius = 1, aStartAngle = 0, aEndAngle = Math.PI * 2, aClockwise = false, aRotation = 0) {
+        super();
+        this.isEllipseCurve = true;
+        this.type = "EllipseCurve";
+        this.aX = aX;
+        this.aY = aY;
+        this.xRadius = xRadius;
+        this.yRadius = yRadius;
+        this.aStartAngle = aStartAngle;
+        this.aEndAngle = aEndAngle;
+        this.aClockwise = aClockwise;
+        this.aRotation = aRotation;
+      }
+      /**
+       * Returns a point on the curve.
+       *
+       * @param {number} t - A interpolation factor representing a position on the curve. Must be in the range `[0,1]`.
+       * @param {Vector2} [optionalTarget] - The optional target vector the result is written to.
+       * @return {Vector2} The position on the curve.
+       */
+      getPoint(t, optionalTarget = new Vector2()) {
+        const point = optionalTarget;
+        const twoPi = Math.PI * 2;
+        let deltaAngle = this.aEndAngle - this.aStartAngle;
+        const samePoints = Math.abs(deltaAngle) < Number.EPSILON;
+        while (deltaAngle < 0) deltaAngle += twoPi;
+        while (deltaAngle > twoPi) deltaAngle -= twoPi;
+        if (deltaAngle < Number.EPSILON) {
+          if (samePoints) {
+            deltaAngle = 0;
+          } else {
+            deltaAngle = twoPi;
+          }
+        }
+        if (this.aClockwise === true && !samePoints) {
+          if (deltaAngle === twoPi) {
+            deltaAngle = -twoPi;
+          } else {
+            deltaAngle = deltaAngle - twoPi;
+          }
+        }
+        const angle = this.aStartAngle + t * deltaAngle;
+        let x = this.aX + this.xRadius * Math.cos(angle);
+        let y = this.aY + this.yRadius * Math.sin(angle);
+        if (this.aRotation !== 0) {
+          const cos = Math.cos(this.aRotation);
+          const sin = Math.sin(this.aRotation);
+          const tx2 = x - this.aX;
+          const ty2 = y - this.aY;
+          x = tx2 * cos - ty2 * sin + this.aX;
+          y = tx2 * sin + ty2 * cos + this.aY;
+        }
+        return point.set(x, y);
+      }
+      copy(source) {
+        super.copy(source);
+        this.aX = source.aX;
+        this.aY = source.aY;
+        this.xRadius = source.xRadius;
+        this.yRadius = source.yRadius;
+        this.aStartAngle = source.aStartAngle;
+        this.aEndAngle = source.aEndAngle;
+        this.aClockwise = source.aClockwise;
+        this.aRotation = source.aRotation;
+        return this;
+      }
+      toJSON() {
+        const data = super.toJSON();
+        data.aX = this.aX;
+        data.aY = this.aY;
+        data.xRadius = this.xRadius;
+        data.yRadius = this.yRadius;
+        data.aStartAngle = this.aStartAngle;
+        data.aEndAngle = this.aEndAngle;
+        data.aClockwise = this.aClockwise;
+        data.aRotation = this.aRotation;
+        return data;
+      }
+      fromJSON(json2) {
+        super.fromJSON(json2);
+        this.aX = json2.aX;
+        this.aY = json2.aY;
+        this.xRadius = json2.xRadius;
+        this.yRadius = json2.yRadius;
+        this.aStartAngle = json2.aStartAngle;
+        this.aEndAngle = json2.aEndAngle;
+        this.aClockwise = json2.aClockwise;
+        this.aRotation = json2.aRotation;
+        return this;
+      }
+    };
+    ArcCurve = class extends EllipseCurve {
+      /**
+       * Constructs a new arc curve.
+       *
+       * @param {number} [aX=0] - The X center of the ellipse.
+       * @param {number} [aY=0] - The Y center of the ellipse.
+       * @param {number} [aRadius=1] - The radius of the ellipse in the x direction.
+       * @param {number} [aStartAngle=0] - The start angle of the curve in radians starting from the positive X axis.
+       * @param {number} [aEndAngle=Math.PI*2] - The end angle of the curve in radians starting from the positive X axis.
+       * @param {boolean} [aClockwise=false] - Whether the ellipse is drawn clockwise or not.
+       */
+      constructor(aX, aY, aRadius, aStartAngle, aEndAngle, aClockwise) {
+        super(aX, aY, aRadius, aRadius, aStartAngle, aEndAngle, aClockwise);
+        this.isArcCurve = true;
+        this.type = "ArcCurve";
+      }
+    };
+    tmp = /* @__PURE__ */ new Vector3();
+    tmp2 = /* @__PURE__ */ new Vector3();
+    px = /* @__PURE__ */ new CubicPoly();
+    py = /* @__PURE__ */ new CubicPoly();
+    pz = /* @__PURE__ */ new CubicPoly();
+    CatmullRomCurve3 = class extends Curve {
+      /**
+       * Constructs a new Catmull-Rom curve.
+       *
+       * @param {Array<Vector3>} [points] - An array of 3D points defining the curve.
+       * @param {boolean} [closed=false] - Whether the curve is closed or not.
+       * @param {('centripetal'|'chordal'|'catmullrom')} [curveType='centripetal'] - The curve type.
+       * @param {number} [tension=0.5] - Tension of the curve.
+       */
+      constructor(points = [], closed = false, curveType = "centripetal", tension = 0.5) {
+        super();
+        this.isCatmullRomCurve3 = true;
+        this.type = "CatmullRomCurve3";
+        this.points = points;
+        this.closed = closed;
+        this.curveType = curveType;
+        this.tension = tension;
+      }
+      /**
+       * Returns a point on the curve.
+       *
+       * @param {number} t - A interpolation factor representing a position on the curve. Must be in the range `[0,1]`.
+       * @param {Vector3} [optionalTarget] - The optional target vector the result is written to.
+       * @return {Vector3} The position on the curve.
+       */
+      getPoint(t, optionalTarget = new Vector3()) {
+        const point = optionalTarget;
+        const points = this.points;
+        const l = points.length;
+        const p = (l - (this.closed ? 0 : 1)) * t;
+        let intPoint = Math.floor(p);
+        let weight = p - intPoint;
+        if (this.closed) {
+          intPoint += intPoint > 0 ? 0 : (Math.floor(Math.abs(intPoint) / l) + 1) * l;
+        } else if (weight === 0 && intPoint === l - 1) {
+          intPoint = l - 2;
+          weight = 1;
+        }
+        let p0, p3;
+        if (this.closed || intPoint > 0) {
+          p0 = points[(intPoint - 1) % l];
+        } else {
+          tmp2.subVectors(points[0], points[1]).add(points[0]);
+          p0 = tmp2;
+        }
+        const p1 = points[intPoint % l];
+        const p2 = points[(intPoint + 1) % l];
+        if (this.closed || intPoint + 2 < l) {
+          p3 = points[(intPoint + 2) % l];
+        } else {
+          tmp.subVectors(points[l - 1], points[l - 2]).add(points[l - 1]);
+          p3 = tmp;
+        }
+        if (this.curveType === "centripetal" || this.curveType === "chordal") {
+          const pow = this.curveType === "chordal" ? 0.5 : 0.25;
+          let dt0 = Math.pow(p0.distanceToSquared(p1), pow);
+          let dt1 = Math.pow(p1.distanceToSquared(p2), pow);
+          let dt2 = Math.pow(p2.distanceToSquared(p3), pow);
+          if (dt1 < 1e-4) dt1 = 1;
+          if (dt0 < 1e-4) dt0 = dt1;
+          if (dt2 < 1e-4) dt2 = dt1;
+          px.initNonuniformCatmullRom(p0.x, p1.x, p2.x, p3.x, dt0, dt1, dt2);
+          py.initNonuniformCatmullRom(p0.y, p1.y, p2.y, p3.y, dt0, dt1, dt2);
+          pz.initNonuniformCatmullRom(p0.z, p1.z, p2.z, p3.z, dt0, dt1, dt2);
+        } else if (this.curveType === "catmullrom") {
+          px.initCatmullRom(p0.x, p1.x, p2.x, p3.x, this.tension);
+          py.initCatmullRom(p0.y, p1.y, p2.y, p3.y, this.tension);
+          pz.initCatmullRom(p0.z, p1.z, p2.z, p3.z, this.tension);
+        }
+        point.set(
+          px.calc(weight),
+          py.calc(weight),
+          pz.calc(weight)
+        );
+        return point;
+      }
+      copy(source) {
+        super.copy(source);
+        this.points = [];
+        for (let i = 0, l = source.points.length; i < l; i++) {
+          const point = source.points[i];
+          this.points.push(point.clone());
+        }
+        this.closed = source.closed;
+        this.curveType = source.curveType;
+        this.tension = source.tension;
+        return this;
+      }
+      toJSON() {
+        const data = super.toJSON();
+        data.points = [];
+        for (let i = 0, l = this.points.length; i < l; i++) {
+          const point = this.points[i];
+          data.points.push(point.toArray());
+        }
+        data.closed = this.closed;
+        data.curveType = this.curveType;
+        data.tension = this.tension;
+        return data;
+      }
+      fromJSON(json2) {
+        super.fromJSON(json2);
+        this.points = [];
+        for (let i = 0, l = json2.points.length; i < l; i++) {
+          const point = json2.points[i];
+          this.points.push(new Vector3().fromArray(point));
+        }
+        this.closed = json2.closed;
+        this.curveType = json2.curveType;
+        this.tension = json2.tension;
+        return this;
+      }
+    };
+    CubicBezierCurve = class extends Curve {
+      /**
+       * Constructs a new Cubic Bezier curve.
+       *
+       * @param {Vector2} [v0] - The start point.
+       * @param {Vector2} [v1] - The first control point.
+       * @param {Vector2} [v2] - The second control point.
+       * @param {Vector2} [v3] - The end point.
+       */
+      constructor(v0 = new Vector2(), v1 = new Vector2(), v2 = new Vector2(), v3 = new Vector2()) {
+        super();
+        this.isCubicBezierCurve = true;
+        this.type = "CubicBezierCurve";
+        this.v0 = v0;
+        this.v1 = v1;
+        this.v2 = v2;
+        this.v3 = v3;
+      }
+      /**
+       * Returns a point on the curve.
+       *
+       * @param {number} t - A interpolation factor representing a position on the curve. Must be in the range `[0,1]`.
+       * @param {Vector2} [optionalTarget] - The optional target vector the result is written to.
+       * @return {Vector2} The position on the curve.
+       */
+      getPoint(t, optionalTarget = new Vector2()) {
+        const point = optionalTarget;
+        const v0 = this.v0, v1 = this.v1, v2 = this.v2, v3 = this.v3;
+        point.set(
+          CubicBezier(t, v0.x, v1.x, v2.x, v3.x),
+          CubicBezier(t, v0.y, v1.y, v2.y, v3.y)
+        );
+        return point;
+      }
+      copy(source) {
+        super.copy(source);
+        this.v0.copy(source.v0);
+        this.v1.copy(source.v1);
+        this.v2.copy(source.v2);
+        this.v3.copy(source.v3);
+        return this;
+      }
+      toJSON() {
+        const data = super.toJSON();
+        data.v0 = this.v0.toArray();
+        data.v1 = this.v1.toArray();
+        data.v2 = this.v2.toArray();
+        data.v3 = this.v3.toArray();
+        return data;
+      }
+      fromJSON(json2) {
+        super.fromJSON(json2);
+        this.v0.fromArray(json2.v0);
+        this.v1.fromArray(json2.v1);
+        this.v2.fromArray(json2.v2);
+        this.v3.fromArray(json2.v3);
+        return this;
+      }
+    };
+    CubicBezierCurve3 = class extends Curve {
+      /**
+       * Constructs a new Cubic Bezier curve.
+       *
+       * @param {Vector3} [v0] - The start point.
+       * @param {Vector3} [v1] - The first control point.
+       * @param {Vector3} [v2] - The second control point.
+       * @param {Vector3} [v3] - The end point.
+       */
+      constructor(v0 = new Vector3(), v1 = new Vector3(), v2 = new Vector3(), v3 = new Vector3()) {
+        super();
+        this.isCubicBezierCurve3 = true;
+        this.type = "CubicBezierCurve3";
+        this.v0 = v0;
+        this.v1 = v1;
+        this.v2 = v2;
+        this.v3 = v3;
+      }
+      /**
+       * Returns a point on the curve.
+       *
+       * @param {number} t - A interpolation factor representing a position on the curve. Must be in the range `[0,1]`.
+       * @param {Vector3} [optionalTarget] - The optional target vector the result is written to.
+       * @return {Vector3} The position on the curve.
+       */
+      getPoint(t, optionalTarget = new Vector3()) {
+        const point = optionalTarget;
+        const v0 = this.v0, v1 = this.v1, v2 = this.v2, v3 = this.v3;
+        point.set(
+          CubicBezier(t, v0.x, v1.x, v2.x, v3.x),
+          CubicBezier(t, v0.y, v1.y, v2.y, v3.y),
+          CubicBezier(t, v0.z, v1.z, v2.z, v3.z)
+        );
+        return point;
+      }
+      copy(source) {
+        super.copy(source);
+        this.v0.copy(source.v0);
+        this.v1.copy(source.v1);
+        this.v2.copy(source.v2);
+        this.v3.copy(source.v3);
+        return this;
+      }
+      toJSON() {
+        const data = super.toJSON();
+        data.v0 = this.v0.toArray();
+        data.v1 = this.v1.toArray();
+        data.v2 = this.v2.toArray();
+        data.v3 = this.v3.toArray();
+        return data;
+      }
+      fromJSON(json2) {
+        super.fromJSON(json2);
+        this.v0.fromArray(json2.v0);
+        this.v1.fromArray(json2.v1);
+        this.v2.fromArray(json2.v2);
+        this.v3.fromArray(json2.v3);
+        return this;
+      }
+    };
+    LineCurve = class extends Curve {
+      /**
+       * Constructs a new line curve.
+       *
+       * @param {Vector2} [v1] - The start point.
+       * @param {Vector2} [v2] - The end point.
+       */
+      constructor(v1 = new Vector2(), v2 = new Vector2()) {
+        super();
+        this.isLineCurve = true;
+        this.type = "LineCurve";
+        this.v1 = v1;
+        this.v2 = v2;
+      }
+      /**
+       * Returns a point on the line.
+       *
+       * @param {number} t - A interpolation factor representing a position on the line. Must be in the range `[0,1]`.
+       * @param {Vector2} [optionalTarget] - The optional target vector the result is written to.
+       * @return {Vector2} The position on the line.
+       */
+      getPoint(t, optionalTarget = new Vector2()) {
+        const point = optionalTarget;
+        if (t === 1) {
+          point.copy(this.v2);
+        } else {
+          point.copy(this.v2).sub(this.v1);
+          point.multiplyScalar(t).add(this.v1);
+        }
+        return point;
+      }
+      // Line curve is linear, so we can overwrite default getPointAt
+      getPointAt(u, optionalTarget) {
+        return this.getPoint(u, optionalTarget);
+      }
+      getTangent(t, optionalTarget = new Vector2()) {
+        return optionalTarget.subVectors(this.v2, this.v1).normalize();
+      }
+      getTangentAt(u, optionalTarget) {
+        return this.getTangent(u, optionalTarget);
+      }
+      copy(source) {
+        super.copy(source);
+        this.v1.copy(source.v1);
+        this.v2.copy(source.v2);
+        return this;
+      }
+      toJSON() {
+        const data = super.toJSON();
+        data.v1 = this.v1.toArray();
+        data.v2 = this.v2.toArray();
+        return data;
+      }
+      fromJSON(json2) {
+        super.fromJSON(json2);
+        this.v1.fromArray(json2.v1);
+        this.v2.fromArray(json2.v2);
+        return this;
+      }
+    };
+    LineCurve3 = class extends Curve {
+      /**
+       * Constructs a new line curve.
+       *
+       * @param {Vector3} [v1] - The start point.
+       * @param {Vector3} [v2] - The end point.
+       */
+      constructor(v1 = new Vector3(), v2 = new Vector3()) {
+        super();
+        this.isLineCurve3 = true;
+        this.type = "LineCurve3";
+        this.v1 = v1;
+        this.v2 = v2;
+      }
+      /**
+       * Returns a point on the line.
+       *
+       * @param {number} t - A interpolation factor representing a position on the line. Must be in the range `[0,1]`.
+       * @param {Vector3} [optionalTarget] - The optional target vector the result is written to.
+       * @return {Vector3} The position on the line.
+       */
+      getPoint(t, optionalTarget = new Vector3()) {
+        const point = optionalTarget;
+        if (t === 1) {
+          point.copy(this.v2);
+        } else {
+          point.copy(this.v2).sub(this.v1);
+          point.multiplyScalar(t).add(this.v1);
+        }
+        return point;
+      }
+      // Line curve is linear, so we can overwrite default getPointAt
+      getPointAt(u, optionalTarget) {
+        return this.getPoint(u, optionalTarget);
+      }
+      getTangent(t, optionalTarget = new Vector3()) {
+        return optionalTarget.subVectors(this.v2, this.v1).normalize();
+      }
+      getTangentAt(u, optionalTarget) {
+        return this.getTangent(u, optionalTarget);
+      }
+      copy(source) {
+        super.copy(source);
+        this.v1.copy(source.v1);
+        this.v2.copy(source.v2);
+        return this;
+      }
+      toJSON() {
+        const data = super.toJSON();
+        data.v1 = this.v1.toArray();
+        data.v2 = this.v2.toArray();
+        return data;
+      }
+      fromJSON(json2) {
+        super.fromJSON(json2);
+        this.v1.fromArray(json2.v1);
+        this.v2.fromArray(json2.v2);
+        return this;
+      }
+    };
+    QuadraticBezierCurve = class extends Curve {
+      /**
+       * Constructs a new Quadratic Bezier curve.
+       *
+       * @param {Vector2} [v0] - The start point.
+       * @param {Vector2} [v1] - The control point.
+       * @param {Vector2} [v2] - The end point.
+       */
+      constructor(v0 = new Vector2(), v1 = new Vector2(), v2 = new Vector2()) {
+        super();
+        this.isQuadraticBezierCurve = true;
+        this.type = "QuadraticBezierCurve";
+        this.v0 = v0;
+        this.v1 = v1;
+        this.v2 = v2;
+      }
+      /**
+       * Returns a point on the curve.
+       *
+       * @param {number} t - A interpolation factor representing a position on the curve. Must be in the range `[0,1]`.
+       * @param {Vector2} [optionalTarget] - The optional target vector the result is written to.
+       * @return {Vector2} The position on the curve.
+       */
+      getPoint(t, optionalTarget = new Vector2()) {
+        const point = optionalTarget;
+        const v0 = this.v0, v1 = this.v1, v2 = this.v2;
+        point.set(
+          QuadraticBezier(t, v0.x, v1.x, v2.x),
+          QuadraticBezier(t, v0.y, v1.y, v2.y)
+        );
+        return point;
+      }
+      copy(source) {
+        super.copy(source);
+        this.v0.copy(source.v0);
+        this.v1.copy(source.v1);
+        this.v2.copy(source.v2);
+        return this;
+      }
+      toJSON() {
+        const data = super.toJSON();
+        data.v0 = this.v0.toArray();
+        data.v1 = this.v1.toArray();
+        data.v2 = this.v2.toArray();
+        return data;
+      }
+      fromJSON(json2) {
+        super.fromJSON(json2);
+        this.v0.fromArray(json2.v0);
+        this.v1.fromArray(json2.v1);
+        this.v2.fromArray(json2.v2);
+        return this;
+      }
+    };
+    QuadraticBezierCurve3 = class extends Curve {
+      /**
+       * Constructs a new Quadratic Bezier curve.
+       *
+       * @param {Vector3} [v0] - The start point.
+       * @param {Vector3} [v1] - The control point.
+       * @param {Vector3} [v2] - The end point.
+       */
+      constructor(v0 = new Vector3(), v1 = new Vector3(), v2 = new Vector3()) {
+        super();
+        this.isQuadraticBezierCurve3 = true;
+        this.type = "QuadraticBezierCurve3";
+        this.v0 = v0;
+        this.v1 = v1;
+        this.v2 = v2;
+      }
+      /**
+       * Returns a point on the curve.
+       *
+       * @param {number} t - A interpolation factor representing a position on the curve. Must be in the range `[0,1]`.
+       * @param {Vector3} [optionalTarget] - The optional target vector the result is written to.
+       * @return {Vector3} The position on the curve.
+       */
+      getPoint(t, optionalTarget = new Vector3()) {
+        const point = optionalTarget;
+        const v0 = this.v0, v1 = this.v1, v2 = this.v2;
+        point.set(
+          QuadraticBezier(t, v0.x, v1.x, v2.x),
+          QuadraticBezier(t, v0.y, v1.y, v2.y),
+          QuadraticBezier(t, v0.z, v1.z, v2.z)
+        );
+        return point;
+      }
+      copy(source) {
+        super.copy(source);
+        this.v0.copy(source.v0);
+        this.v1.copy(source.v1);
+        this.v2.copy(source.v2);
+        return this;
+      }
+      toJSON() {
+        const data = super.toJSON();
+        data.v0 = this.v0.toArray();
+        data.v1 = this.v1.toArray();
+        data.v2 = this.v2.toArray();
+        return data;
+      }
+      fromJSON(json2) {
+        super.fromJSON(json2);
+        this.v0.fromArray(json2.v0);
+        this.v1.fromArray(json2.v1);
+        this.v2.fromArray(json2.v2);
+        return this;
+      }
+    };
+    SplineCurve = class extends Curve {
+      /**
+       * Constructs a new 2D spline curve.
+       *
+       * @param {Array<Vector2>} [points] -  An array of 2D points defining the curve.
+       */
+      constructor(points = []) {
+        super();
+        this.isSplineCurve = true;
+        this.type = "SplineCurve";
+        this.points = points;
+      }
+      /**
+       * Returns a point on the curve.
+       *
+       * @param {number} t - A interpolation factor representing a position on the curve. Must be in the range `[0,1]`.
+       * @param {Vector2} [optionalTarget] - The optional target vector the result is written to.
+       * @return {Vector2} The position on the curve.
+       */
+      getPoint(t, optionalTarget = new Vector2()) {
+        const point = optionalTarget;
+        const points = this.points;
+        const p = (points.length - 1) * t;
+        const intPoint = Math.floor(p);
+        const weight = p - intPoint;
+        const p0 = points[intPoint === 0 ? intPoint : intPoint - 1];
+        const p1 = points[intPoint];
+        const p2 = points[intPoint > points.length - 2 ? points.length - 1 : intPoint + 1];
+        const p3 = points[intPoint > points.length - 3 ? points.length - 1 : intPoint + 2];
+        point.set(
+          CatmullRom(weight, p0.x, p1.x, p2.x, p3.x),
+          CatmullRom(weight, p0.y, p1.y, p2.y, p3.y)
+        );
+        return point;
+      }
+      copy(source) {
+        super.copy(source);
+        this.points = [];
+        for (let i = 0, l = source.points.length; i < l; i++) {
+          const point = source.points[i];
+          this.points.push(point.clone());
+        }
+        return this;
+      }
+      toJSON() {
+        const data = super.toJSON();
+        data.points = [];
+        for (let i = 0, l = this.points.length; i < l; i++) {
+          const point = this.points[i];
+          data.points.push(point.toArray());
+        }
+        return data;
+      }
+      fromJSON(json2) {
+        super.fromJSON(json2);
+        this.points = [];
+        for (let i = 0, l = json2.points.length; i < l; i++) {
+          const point = json2.points[i];
+          this.points.push(new Vector2().fromArray(point));
+        }
+        return this;
+      }
+    };
+    Curves = /* @__PURE__ */ Object.freeze({
+      __proto__: null,
+      ArcCurve,
+      CatmullRomCurve3,
+      CubicBezierCurve,
+      CubicBezierCurve3,
+      EllipseCurve,
+      LineCurve,
+      LineCurve3,
+      QuadraticBezierCurve,
+      QuadraticBezierCurve3,
+      SplineCurve
+    });
+    TubeGeometry = class _TubeGeometry extends BufferGeometry {
+      /**
+       * Constructs a new tube geometry.
+       *
+       * @param {Curve} [path=QuadraticBezierCurve3] - A 3D curve defining the path of the tube.
+       * @param {number} [tubularSegments=64] - The number of segments that make up the tube.
+       * @param {number} [radius=1] -The radius of the tube.
+       * @param {number} [radialSegments=8] - The number of segments that make up the cross-section.
+       * @param {boolean} [closed=false] - Whether the tube is closed or not.
+       */
+      constructor(path = new QuadraticBezierCurve3(new Vector3(-1, -1, 0), new Vector3(-1, 1, 0), new Vector3(1, 1, 0)), tubularSegments = 64, radius = 1, radialSegments = 8, closed = false) {
+        super();
+        this.type = "TubeGeometry";
+        this.parameters = {
+          path,
+          tubularSegments,
+          radius,
+          radialSegments,
+          closed
+        };
+        const frames = path.computeFrenetFrames(tubularSegments, closed);
+        this.tangents = frames.tangents;
+        this.normals = frames.normals;
+        this.binormals = frames.binormals;
+        const vertex = new Vector3();
+        const normal = new Vector3();
+        const uv2 = new Vector2();
+        let P2 = new Vector3();
+        const vertices = [];
+        const normals = [];
+        const uvs = [];
+        const indices = [];
+        generateBufferData();
+        this.setIndex(indices);
+        this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
+        this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
+        this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+        function generateBufferData() {
+          for (let i = 0; i < tubularSegments; i++) {
+            generateSegment(i);
+          }
+          generateSegment(closed === false ? tubularSegments : 0);
+          generateUVs();
+          generateIndices();
+        }
+        function generateSegment(i) {
+          P2 = path.getPointAt(i / tubularSegments, P2);
+          const N = frames.normals[i];
+          const B = frames.binormals[i];
+          for (let j = 0; j <= radialSegments; j++) {
+            const v = j / radialSegments * Math.PI * 2;
+            const sin = Math.sin(v);
+            const cos = -Math.cos(v);
+            normal.x = cos * N.x + sin * B.x;
+            normal.y = cos * N.y + sin * B.y;
+            normal.z = cos * N.z + sin * B.z;
+            normal.normalize();
+            normals.push(normal.x, normal.y, normal.z);
+            vertex.x = P2.x + radius * normal.x;
+            vertex.y = P2.y + radius * normal.y;
+            vertex.z = P2.z + radius * normal.z;
+            vertices.push(vertex.x, vertex.y, vertex.z);
+          }
+        }
+        function generateIndices() {
+          for (let j = 1; j <= tubularSegments; j++) {
+            for (let i = 1; i <= radialSegments; i++) {
+              const a = (radialSegments + 1) * (j - 1) + (i - 1);
+              const b = (radialSegments + 1) * j + (i - 1);
+              const c = (radialSegments + 1) * j + i;
+              const d = (radialSegments + 1) * (j - 1) + i;
+              indices.push(a, b, d);
+              indices.push(b, c, d);
+            }
+          }
+        }
+        function generateUVs() {
+          for (let i = 0; i <= tubularSegments; i++) {
+            for (let j = 0; j <= radialSegments; j++) {
+              uv2.x = i / tubularSegments;
+              uv2.y = j / radialSegments;
+              uvs.push(uv2.x, uv2.y);
+            }
+          }
+        }
+      }
+      copy(source) {
+        super.copy(source);
+        this.parameters = Object.assign({}, source.parameters);
+        return this;
+      }
+      toJSON() {
+        const data = super.toJSON();
+        data.path = this.parameters.path.toJSON();
+        return data;
+      }
+      /**
+       * Factory method for creating an instance of this class from the given
+       * JSON object.
+       *
+       * @param {Object} data - A JSON object representing the serialized geometry.
+       * @return {TubeGeometry} A new instance.
+       */
+      static fromJSON(data) {
+        return new _TubeGeometry(
+          new Curves[data.path.type]().fromJSON(data.path),
+          data.tubularSegments,
+          data.radius,
+          data.radialSegments,
+          data.closed
+        );
       }
     };
     MeshStandardMaterial = class extends Material {
@@ -18137,9 +19277,9 @@ var segDist = (z, y, a, b) => {
   const l2 = dz * dz + dy * dy || 1;
   let t = ((z - a[0]) * dz + (y - a[1]) * dy) / l2;
   t = t < 0 ? 0 : t > 1 ? 1 : t;
-  const pz = a[0] + dz * t;
-  const py = a[1] + dy * t;
-  return Math.hypot(z - pz, y - py);
+  const pz2 = a[0] + dz * t;
+  const py2 = a[1] + dy * t;
+  return Math.hypot(z - pz2, y - py2);
 };
 var pathDist = (z, y, path) => {
   let d = Infinity;
@@ -18460,6 +19600,29 @@ var detalhe = (nome, pai) => {
     const degrau = new Mesh(new BoxGeometry(0.03, 0.03, 0.3), acoClaro);
     degrau.position.set(-1.28, y, 1.3);
     escada.add(degrau);
+  }
+}
+{
+  const mangueira = (pts, r) => {
+    const curva = new CatmullRomCurve3(pts.map((p) => new Vector3(...p)));
+    return new Mesh(new TubeGeometry(curva, 64, r, 7, false), acoEscuro);
+  };
+  const lanca = detalhe("mangueiras_lanca", "lanca");
+  const caminho = [
+    [0.3, 2.86, 0.72],
+    [0.32, 3.2, 1.02],
+    [0.32, 3.55, 1.72],
+    [0.32, 3.86, 2.55],
+    [0.31, 4.12, 3.35],
+    [0.26, 4.3, 4.05]
+  ];
+  for (const [dx, dy] of [[-0.07, 0.02], [0, 0], [0.07, 0.03]]) {
+    lanca.add(
+      mangueira(
+        caminho.map(([x, y, z]) => [x + dx, y + dy, z]),
+        0.042
+      )
+    );
   }
 }
 nodes.chassi.userData = {
