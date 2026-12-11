@@ -37,6 +37,12 @@ type Item = {
   malha: THREE.InstancedMesh
   vaga: number
   raio: number
+  /** quadros seguidos parado (para dormir) */
+  parado: number
+  /** posição no quadro anterior (detecta quem empilhou e ficou imóvel) */
+  px: number
+  py: number
+  pz: number
 }
 
 export class ObjetosRigidos {
@@ -75,20 +81,53 @@ export class ObjetosRigidos {
 
   private chaoProprio = false
 
-  /** apoio no campo de altura: assenta, freia e deixa dormir */
+  /**
+   * Apoio no campo de altura: assenta quem está penetrando, freia pelo atrito e
+   * **deixa dormir** quem já parou. Corpo dormindo custa ~0 e não é tocado aqui;
+   * quem o acorda é o Rapier, quando a ferramenta da máquina o atinge.
+   */
   private assentaNoChao() {
     for (const it of this.itens) {
       const b = it.corpo
       if (b.isSleeping()) continue
       const t = b.translation()
       const h = this.terrain.heightAt(t.x, t.z) + it.raio * 0.82
-      if (t.y > h) continue
-      b.setTranslation({ x: t.x, y: h, z: t.z }, true)
       const v = b.linvel()
       const w = b.angvel()
-      // atrito com o chão: sobe pouco, escorrega pouco, gira menos
-      b.setLinvel({ x: v.x * 0.82, y: Math.max(0, -v.y * 0.12), z: v.z * 0.82 }, true)
-      b.setAngvel({ x: w.x * 0.7, y: w.y * 0.7, z: w.z * 0.7 }, true)
+      const vel = Math.hypot(v.x, v.y, v.z)
+      void vel
+      const noChao = t.y <= h
+      // velocidade DEPOIS do atrito: a gravidade deixa 0,22 m/s para baixo em
+      // todo passo, então medir a velocidade crua nunca daria "parado".
+      const nvx = v.x * 0.82
+      const nvy = noChao ? 0 : Math.max(0, -v.y * 0.12)
+      const nvz = v.z * 0.82
+      const paradoAgora = Math.hypot(nvx, nvy, nvz) < 0.06 && Math.hypot(w.x, w.y, w.z) * 0.7 < 0.15
+      if (noChao) {
+        // `acordar = false` quando já está parado: tocar o corpo com wake=true
+        // o mantinha acordado para sempre (era o bug do teste anterior).
+        const acordar = !paradoAgora
+        // só corrige penetração de verdade, não a folga de milímetros
+        if (t.y < h - 0.004) b.setTranslation({ x: t.x, y: h, z: t.z }, acordar)
+        b.setLinvel({ x: nvx, y: nvy, z: nvz }, acordar)
+        b.setAngvel({ x: w.x * 0.7, y: w.y * 0.7, z: w.z * 0.7 }, acordar)
+      }
+      // quem empilhou em cima de outra pedra não toca o chão: dorme por
+      // imobilidade medida (menos de 2 mm no quadro)
+      const andou = Math.hypot(t.x - it.px, t.y - it.py, t.z - it.pz)
+      it.px = t.x
+      it.py = t.y
+      it.pz = t.z
+      const imovel = andou < 0.002 && Math.hypot(v.x, v.y, v.z) < 0.3
+      // dorme quem está parado há ~0,5 s
+      if (paradoAgora || (imovel && noChao === false)) {
+        if (++it.parado > 30) {
+          b.sleep()
+          it.parado = 0
+        }
+      } else if (it.parado > 0) {
+        it.parado = 0
+      }
     }
   }
 
@@ -141,7 +180,7 @@ export class ObjetosRigidos {
         },
       )
       if (!corpo) continue
-      this.itens.push({ corpo, malha: malhaPedra, vaga: i, raio: r })
+      this.itens.push({ corpo, malha: malhaPedra, vaga: i, raio: r, parado: 0, px: 0, py: -1e9, pz: 0 })
       corpo.setTranslation({ x, y, z }, true)
     }
 
@@ -176,7 +215,7 @@ export class ObjetosRigidos {
           },
         )
         if (!corpo) continue
-        this.itens.push({ corpo, malha: malhaTora, vaga: i, raio: 0.3 })
+        this.itens.push({ corpo, malha: malhaTora, vaga: i, raio: 0.3, parado: 0, px: 0, py: -1e9, pz: 0 })
       }
     }
     this.escrever()

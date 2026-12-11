@@ -109,6 +109,11 @@ export class Dozer {
   private beltL!: TrackBelt
   private beltR!: TrackBelt
   private bladePivot = new THREE.Group()
+
+  /** peça usada como ferramenta de colisão (colisor convexo no Rapier) */
+  get ferramentaColisao() {
+    return this.bladePivot
+  }
   private bladeBody = new THREE.Group()
   private ripperPivot = new THREE.Group()
   private cylinders: HydraulicCylinder[] = []
