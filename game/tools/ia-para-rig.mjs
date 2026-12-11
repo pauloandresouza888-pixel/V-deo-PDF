@@ -17754,6 +17754,62 @@ var limpa = (p0, i0, n02) => {
   nv = limpo.nv;
   nrm = limpo.nrm;
 }
+var compOf = new Int32Array(nv);
+{
+  const pai = new Int32Array(nv);
+  for (let i = 0; i < nv; i++) pai[i] = i;
+  const acha = (a) => {
+    while (pai[a] !== a) {
+      pai[a] = pai[pai[a]];
+      a = pai[a];
+    }
+    return a;
+  };
+  for (let i = 0; i < newIdx.length; i += 3) {
+    const a = acha(newIdx[i]);
+    const b = acha(newIdx[i + 1]);
+    const c = acha(newIdx[i + 2]);
+    pai[b] = a;
+    pai[acha(c)] = a;
+  }
+  for (let v = 0; v < nv; v++) compOf[v] = acha(v);
+}
+var cascas = /* @__PURE__ */ new Map();
+for (let i = 0; i < newIdx.length; i += 3) {
+  const r = compOf[newIdx[i]];
+  let c = cascas.get(r);
+  if (!c) {
+    c = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity, n: 0 };
+    cascas.set(r, c);
+  }
+  c.n++;
+  for (let k = 0; k < 3; k++) {
+    const v = newIdx[i + k];
+    c.minX = Math.min(c.minX, pos[v * 3]);
+    c.maxX = Math.max(c.maxX, pos[v * 3]);
+    c.minY = Math.min(c.minY, pos[v * 3 + 1]);
+    c.maxY = Math.max(c.maxY, pos[v * 3 + 1]);
+    c.minZ = Math.min(c.minZ, pos[v * 3 + 2]);
+    c.maxZ = Math.max(c.maxZ, pos[v * 3 + 2]);
+  }
+}
+console.log(`cascas: ${cascas.size}`);
+if (process.env.CASCAS) {
+  const S0 = Number(process.env.ESCALA ?? 4.3);
+  const Q0 = Number(process.env.APERTO ?? 0.88);
+  const lista = [...cascas.values()].sort((a, b) => b.n - a.n);
+  for (const c of lista) {
+    console.log(
+      `  ${String(c.n).padStart(6)} tris  x ${(c.minX * S0 * Q0).toFixed(2)}..${(c.maxX * S0 * Q0).toFixed(2)}  y ${(c.minY * S0).toFixed(2)}..${(c.maxY * S0).toFixed(2)}  z ${((c.minZ + 0.41) * S0).toFixed(2)}..${((c.maxZ + 0.41) * S0).toFixed(2)}`
+    );
+  }
+}
+var CAB_X = Number(process.env.CAB_X ?? 0.04);
+var CAB_Y0 = Number(process.env.CAB_Y0 ?? 0.3);
+var CAB_Y1 = Number(process.env.CAB_Y1 ?? 0.651);
+var CAB_Z0 = Number(process.env.CAB_Z0 ?? -0.398);
+var CAB_Z1 = Number(process.env.CAB_Z1 ?? -0.096);
+var ehCabine = (x, y, z) => x > CAB_X && y > CAB_Y0 && y < CAB_Y1 && z > CAB_Z0 && z < CAB_Z1;
 var S = Number(process.env.ESCALA ?? 4.3);
 var SQUASH = Number(process.env.APERTO ?? 0.88);
 var J0 = { z: -0.02, y: 0.44 };
@@ -17817,7 +17873,16 @@ var classify = (x, z, y) => {
   if (Math.min(db2, ds) > R_ARM) return y < YS ? "chassi" : "casa";
   return ds < db2 ? "braco" : "lanca";
 };
-var groups = ["chassi", "casa", "lanca", "braco", "cacamba", "esteira_esq", "esteira_dir"];
+var groups = [
+  "chassi",
+  "casa",
+  "lanca",
+  "braco",
+  "cacamba",
+  "esteira_esq",
+  "esteira_dir",
+  "cabine"
+];
 var trisOf = {
   chassi: [],
   casa: [],
@@ -17825,7 +17890,8 @@ var trisOf = {
   braco: [],
   cacamba: [],
   esteira_esq: [],
-  esteira_dir: []
+  esteira_dir: [],
+  cabine: []
 };
 var dupOf = {
   chassi: [],
@@ -17834,7 +17900,8 @@ var dupOf = {
   braco: [],
   cacamba: [],
   esteira_esq: [],
-  esteira_dir: []
+  esteira_dir: [],
+  cabine: []
 };
 var RECUO = Number(process.env.RECUO ?? 0.012);
 var neighbours = (z, y, db2, ds, g0) => {
@@ -17862,7 +17929,7 @@ for (let t = 0; t < newIdx.length; t += 3) {
   cx /= 3;
   cz /= 3;
   cy /= 3;
-  const g0 = classify(cx, cz, cy);
+  const g0 = ehCabine(cx, cy, cz) ? "cabine" : classify(cx, cz, cy);
   trisOf[g0].push(newIdx[t], newIdx[t + 1], newIdx[t + 2]);
   dupOf[g0].push(false);
   const nb = neighbours(cz, cy, pathDist(cz, cy, BOOM_PATH), pathDist(cz, cy, STICK_PATH), g0);
@@ -17883,7 +17950,9 @@ var MATS = {
   braco: mat("#e8ba39"),
   cacamba: mat("#4b4642"),
   esteira_esq: mat("#211f1c"),
-  esteira_dir: mat("#211f1c")
+  esteira_dir: mat("#211f1c"),
+  // vidro escuro da cabine, como na foto da XE800DK
+  cabine: mat("#2b3a44")
 };
 var pivotWorld = {
   chassi: new Vector3(0, 0, 0),
@@ -17893,7 +17962,9 @@ var pivotWorld = {
   cacamba: new Vector3(tx(0), ty(J2.y), tz(J2.z)),
   // preenchido depois: o pivô de cada esteira é o centro do próprio circuito
   esteira_esq: new Vector3(),
-  esteira_dir: new Vector3()
+  esteira_dir: new Vector3(),
+  cabine: new Vector3()
+  // preenchido com o centro da casca da cabine
 };
 var parentOf = {
   chassi: null,
@@ -17902,7 +17973,8 @@ var parentOf = {
   braco: "lanca",
   cacamba: "braco",
   esteira_esq: "chassi",
-  esteira_dir: "chassi"
+  esteira_dir: "chassi",
+  cabine: "casa"
 };
 var circuito = {};
 for (const g0 of ["esteira_esq", "esteira_dir"]) {
