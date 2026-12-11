@@ -412,7 +412,7 @@ if (/terra=rapier/.test(location.search)) {
       const { Fisica } = await import('./fx/fisica')
       const { PoolTorroes } = await import('./fx/poolTorroes')
       await Fisica.iniciar()
-      const pool = new PoolTorroes(new Fisica({ gravidade: 13 }), terrain, scene, {
+      const pool = new PoolTorroes(new Fisica({ gravidade: 13, qualidade: 'alta' }), terrain, scene, {
         total: isMobile ? 1200 : 3000,
         raioAtivo: 12,
         raioArea: 40,
@@ -437,7 +437,7 @@ if (/(?:^|[?&])pedras=0/.test(location.search)) {
       const { Fisica } = await import('./fx/fisica')
       const { ObjetosRigidos } = await import('./fx/objetosRigidos')
       await Fisica.iniciar()
-      const fisica = new Fisica({ gravidade: 13 })
+      const fisica = new Fisica({ gravidade: 13, qualidade: 'alta' })
       const sistema = new ObjetosRigidos(fisica, terrain, scene, {
         pedras: isMobile ? 16 : 30,
         toras: isMobile ? 3 : 6,

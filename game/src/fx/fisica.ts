@@ -26,6 +26,12 @@ export type OpcoesFisica = {
   passo?: number
   /** iterações do solver: mais = pilhas mais estáveis, mais caro */
   iteracoes?: number
+  /**
+   * Perfil de qualidade. `alta` liga o que o Rapier tem de melhor: mais
+   * iterações de atrito (a terra não escorrega como gelo), CCD nos torrões
+   * rápidos (nada atravessa a caçamba) e passo menor.
+   */
+  qualidade?: 'leve' | 'media' | 'alta'
 }
 
 /** mundo Rapier com passo fixo e acumulador (independente do quadro) */
@@ -33,6 +39,7 @@ export class Fisica {
   private static carregado = false
   readonly mundo: RAPIER.World
   readonly passo: number
+  readonly qualidade: 'leve' | 'media' | 'alta' = 'media'
   private acc = 0
   /** ms gastos no último `update()` (diagnóstico/HUD) */
   ultimoCusto = 0
@@ -55,7 +62,23 @@ export class Fisica {
     this.mundo = new RAPIER.World({ x: 0, y: -g, z: 0 })
     this.passo = opts.passo ?? 1 / 60
     // mais iterações = pilha de torrão menos "borrachuda"
-    this.mundo.numSolverIterations = opts.iteracoes ?? 4
+    const q = opts.qualidade ?? 'media'
+    this.mundo.numSolverIterations = opts.iteracoes ?? (q === 'alta' ? 10 : q === 'media' ? 6 : 4)
+    if (q === 'alta') {
+      // atrito extra: é o que impede a pilha de torrão de "escorregar" e o
+      // monte de desabar sozinho
+      const m = this.mundo as unknown as {
+        numAdditionalFrictionIterations?: number
+        numInternalPgsIterations?: number
+      }
+      m.numAdditionalFrictionIterations = 6
+      m.numInternalPgsIterations = 2
+      this.mundo.maxCcdSubsteps = 4
+      this.passo = opts.passo ?? 1 / 90
+      this.qualidade = 'alta'
+    } else {
+      this.qualidade = q
+    }
   }
 
   /** avança o mundo com passo fixo; devolve quantos passos rodaram */
@@ -86,15 +109,19 @@ export class Fisica {
       quaterniao?: { x: number; y: number; z: number; w: number }
       linearDamping?: number
       angularDamping?: number
+      /** detecção contínua: torrão lançado não atravessa a caçamba */
+      ccd?: boolean
     } = {},
   ): RAPIER.RigidBody | null {
     const q = opcoes.quaterniao ?? { x: 0, y: 0, z: 0, w: 1 }
+    const ccd = opcoes.ccd ?? this.qualidade === 'alta'
     const corpo = this.mundo.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(pos.x, pos.y, pos.z)
         .setRotation(q)
         .setLinearDamping(opcoes.linearDamping ?? 0.12)
-        .setAngularDamping(opcoes.angularDamping ?? 0.35),
+        .setAngularDamping(opcoes.angularDamping ?? 0.35)
+        .setCcdEnabled(ccd),
     )
     const desc = RAPIER.ColliderDesc.convexHull(pontos)
     if (!desc) {
