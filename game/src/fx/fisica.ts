@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import RAPIER from '@dimforge/rapier3d-compat'
 
 /**
@@ -156,3 +157,30 @@ export class Fisica {
 }
 
 export { RAPIER }
+
+/**
+ * Convex hull de um objeto 3D (uma peça da máquina), em coordenadas locais
+ * dele. Amostra até `maxPontos` vértices por malha — a caçamba tem milhares de
+ * vértices e o hull não precisa de todos.
+ */
+export function hullDeObjeto(obj: THREE.Object3D, maxPontos = 400): Float32Array | null {
+  obj.updateWorldMatrix(true, true)
+  const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert()
+  const m = new THREE.Matrix4()
+  const v = new THREE.Vector3()
+  const pontos: number[] = []
+  obj.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!(mesh as unknown as { isMesh?: boolean }).isMesh) return
+    const attr = mesh.geometry.getAttribute('position')
+    if (!attr) return
+    m.multiplyMatrices(inv, mesh.matrixWorld)
+    const passo = Math.max(1, Math.floor(attr.count / maxPontos))
+    for (let i = 0; i < attr.count; i += passo) {
+      v.fromBufferAttribute(attr as THREE.BufferAttribute, i).applyMatrix4(m)
+      pontos.push(v.x, v.y, v.z)
+    }
+  })
+  if (pontos.length < 12) return null
+  return new Float32Array(pontos)
+}

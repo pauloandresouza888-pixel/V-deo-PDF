@@ -419,6 +419,7 @@ if (/terra=rapier/.test(location.search)) {
         centro: new THREE.Vector3(excavator.position.x, 0, excavator.position.z),
       })
       console.info('[terra] torrões criados:', pool.popular(), 'em', pool.custoCriacao.toFixed(0), 'ms')
+      console.info('[terra] caçamba no mundo físico:', pool.registraFerramenta(excavator.bucketPivot))
       poolTerra = pool
     } catch (err) {
       console.warn('[terra] pool desligado:', err)

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { Terrain } from '../world/terrain'
-import { Fisica, RAPIER } from './fisica'
+import { Fisica, RAPIER, hullDeObjeto } from './fisica'
 
 /**
  * Torrões no Rapier com **pool e ativação por proximidade**.
@@ -34,6 +34,18 @@ export class PoolTorroes {
   private malha: THREE.InstancedMesh
   private grupo = new THREE.Group()
   private ultimoAlvo = new THREE.Vector3(Infinity, 0, 0)
+  /** ferramenta (caçamba) como corpo cinemático + caixa de captura local */
+  private ferramenta: {
+    corpo: RAPIER.RigidBody
+    obj: THREE.Object3D
+    caixa: THREE.Vector3
+    inv: THREE.Matrix4
+    qua: THREE.Quaternion
+    pos: THREE.Vector3
+  } | null = null
+  /** torrões presos na ferramenta (offset local dentro dela) */
+  private seguros: { it: Torrao; local: THREE.Vector3 }[] = []
+  /** ms por quadro da ferramenta (diagnóstico) */
   /** ms do último `update` */
   ultimoCusto = 0
   /** ms gastos criando o pool */
@@ -100,6 +112,39 @@ export class PoolTorroes {
     return this.itens.length
   }
 
+  /** prende a caçamba no mundo físico e liga a captura de torrão */
+  registraFerramenta(obj: THREE.Object3D, caixa = new THREE.Vector3(0.55, 0.42, 0.5)): boolean {
+    const pts = hullDeObjeto(obj)
+    if (!pts) return false
+    const corpo = this.fisica.corpoCinemático({ x: 0, y: 0, z: 0 })
+    if (!this.fisica.pecaConvexa(corpo, pts, { atrito: 1.4, restituicao: 0.02 })) return false
+    this.ferramenta = {
+      corpo,
+      obj,
+      caixa,
+      inv: new THREE.Matrix4(),
+      qua: new THREE.Quaternion(),
+      pos: new THREE.Vector3(),
+    }
+    return true
+  }
+
+  /** quantos torrões estão presos na ferramenta */
+  get segurando() {
+    return this.seguros.length
+  }
+
+  /** solta tudo (despejo): volta a ser corpo dinâmico com a velocidade da máquina */
+  liberaTudo() {
+    for (const sg of this.seguros) {
+      const b = sg.it.corpo
+      b.setBodyType(RAPIER.RigidBodyType.Dynamic, true)
+      b.setLinvel({ x: 0, y: -0.5, z: 0 }, true)
+      b.setAngvel({ x: 0, y: 0, z: 0 }, true)
+    }
+    this.seguros = []
+  }
+
   get total() {
     return this.itens.length
   }
@@ -149,8 +194,55 @@ export class PoolTorroes {
       if (t.y < h - 0.004) b.setTranslation({ x: t.x, y: h, z: t.z }, !parado)
       b.setLinvel({ x: v.x * 0.85, y: 0, z: v.z * 0.85 }, !parado)
     }
+    this.captura(dt)
     this.escreverAcordados()
     this.ultimoCusto = performance.now() - t0
+  }
+
+  /**
+   * Captura por contato: torrão dentro da caixa da ferramenta fica preso a ela
+   * (corpo cinemático, anda junto). Quando a caçamba emborca (eixo "para cima"
+   * dela aponta para baixo), tudo é solto — é o DESPEJAR.
+   */
+  private captura(dt: number) {
+    const f = this.ferramenta
+    if (!f) return
+    f.obj.updateWorldMatrix(true, false)
+    f.obj.matrixWorld.decompose(f.pos, f.qua, new THREE.Vector3())
+    f.corpo.setNextKinematicTranslation({ x: f.pos.x, y: f.pos.y, z: f.pos.z })
+    f.corpo.setNextKinematicRotation({ x: f.qua.x, y: f.qua.y, z: f.qua.z, w: f.qua.w })
+    f.inv.copy(f.obj.matrixWorld).invert()
+
+    // emborcou? solta
+    const cima = new THREE.Vector3(0, 1, 0).applyQuaternion(f.qua)
+    if (this.seguros.length > 0 && cima.y < 0.15) {
+      this.liberaTudo()
+      return
+    }
+
+    const local = new THREE.Vector3()
+    // presos: seguem a ferramenta
+    for (const sg of this.seguros) {
+      local.copy(sg.local).applyMatrix4(f.obj.matrixWorld)
+      sg.it.corpo.setNextKinematicTranslation({ x: local.x, y: local.y, z: local.z })
+      sg.it.corpo.setNextKinematicRotation({ x: f.qua.x, y: f.qua.y, z: f.qua.z, w: f.qua.w })
+    }
+    // livres que entraram na caixa: prende
+    for (const it of this.itens) {
+      if (!it.ativo) continue
+      if (this.seguros.some((s) => s.it === it)) continue
+      const t = it.corpo.translation()
+      local.set(t.x, t.y, t.z).applyMatrix4(f.inv)
+      if (
+        Math.abs(local.x) < f.caixa.x &&
+        Math.abs(local.y) < f.caixa.y &&
+        Math.abs(local.z) < f.caixa.z
+      ) {
+        it.corpo.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, false)
+        this.seguros.push({ it, local: local.clone() })
+      }
+    }
+    void dt
   }
 
   private escreverTodos() {
