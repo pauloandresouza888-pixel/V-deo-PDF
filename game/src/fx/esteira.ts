@@ -60,3 +60,29 @@ export function esteiraNoSolo(
   const patinacao = demandaN <= 1 ? 0 : Math.max(0, Math.min(1, 1 - tracaoN / demandaN))
   return { mu: muEfetivo, tracaoN, afundamentoM, patinacao }
 }
+
+import type { Terrain } from '../world/terrain'
+
+/**
+ * Adaptador para a locomoção: amostra o solo onde a máquina está e devolve
+ * quanta tração ela tem, comparada ao melhor caso do canteiro. É isto que as
+ * máquinas vão consumir no lugar do `wetness` global — hoje elas usam o mesmo
+ * grip em qualquer lugar, mesmo em cima de areia molhada.
+ *
+ * Devolve 0..1: 1 = barro seco (agarra tudo), 0 = areia encharcada.
+ */
+export function aderenciaNoLugar(
+  terrain: Terrain,
+  x: number,
+  z: number,
+  cargaKg: number,
+  areaM2: number,
+  demandaN: number,
+): { aderencia: number; afundamentoM: number; patinacao: number } {
+  const { def, umidade } = terrain.solo.defAt(x, z)
+  const r = esteiraNoSolo({ mu: def.mu, coesao: def.coesao }, umidade, cargaKg, areaM2, demandaN)
+  // referência: barro seco com o mesmo peso/área (o melhor que existe aqui)
+  const melhor = esteiraNoSolo({ mu: 1.72, coesao: 0.42 }, 0, cargaKg, areaM2, demandaN)
+  const aderencia = Math.max(0, Math.min(1, r.tracaoN / Math.max(1, melhor.tracaoN)))
+  return { aderencia, afundamentoM: r.afundamentoM, patinacao: r.patinacao }
+}
