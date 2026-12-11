@@ -113,6 +113,11 @@ export class GranularLoad {
   private clodR = 0.07
   private cap = 200
   private lastDetached: Clod | null = null
+  /** aceleração da caçamba (m/s², mundo) — a terra dentro dela sente a inércia */
+  private bucketAcc = new THREE.Vector3()
+  private prevBucketPos = new THREE.Vector3()
+  private prevBucketVel = new THREE.Vector3()
+  private temAnterior = false
 
   // malha de vizinhança (hash uniforme) reutilizada a cada passo
   private grid = new Map<number, number[]>()
@@ -311,6 +316,33 @@ export class GranularLoad {
       mesh.setColorAt(c.sv, _cor)
       mesh.instanceColor.needsUpdate = true
     }
+  }
+
+  /**
+   * Aceleração da caçamba por diferença de posição (duas derivadas). É o que
+   * faz a terra "ficar para trás" quando a máquina arranca, gira ou freia.
+   */
+  private medeAceleracao(dt: number) {
+    const b = this.bucket
+    if (!b) {
+      this.temAnterior = false
+      return
+    }
+    const passo = Math.max(1e-3, Math.min(dt, 0.1))
+    _p.setFromMatrixPosition(b.matrixWorld)
+    if (!this.temAnterior) {
+      this.prevBucketPos.copy(_p)
+      this.prevBucketVel.set(0, 0, 0)
+      this.temAnterior = true
+      return
+    }
+    _v.copy(_p).sub(this.prevBucketPos).divideScalar(passo)
+    _t.copy(_v).sub(this.prevBucketVel).divideScalar(passo)
+    // limite: número grande aqui é batida de matriz, não movimento real
+    if (_t.lengthSq() > 900) _t.setLength(30)
+    this.bucketAcc.lerp(_t, 0.5)
+    this.prevBucketPos.copy(_p)
+    this.prevBucketVel.copy(_v)
   }
 
   private dropTop(push: number) {
@@ -514,6 +546,7 @@ export class GranularLoad {
      */
     const H = 1 / 180
     this.acc += dt
+    this.medeAceleracao(dt)
     this.hCache.clear()
     this.trackBucketStill()
     let n = 0
@@ -626,62 +659,69 @@ export class GranularLoad {
     this.buildGrid()
     for (let it = 0; it < 2; it++) this.solvePairs(h)
 
-    // 4b) contenção: a carga fica dentro do leito da caçamba, escorre pelas
-    //     paredes e CAI PELA BOCA quando ela vira — nada de terra grudada
+    // 4b) contenção: a caçamba é um recipiente de paredes planas — fundo,
+    //     traseira e as duas laterais fechadas, boca aberta. A terra escorre
+    //     pelas paredes, sente a inércia do braço e cai pela boca quando ela
+    //     vira (ou quando o operador sacode)
     if (bucket) {
       const pk = this.pocket
       _m.copy(bucket.matrixWorld).invert()
       const n = pk.n
       const o = pk.o
       const mouthDown = this.mouthDown(bucket)
+      const hx = pk.r.x
+      const hy = pk.r.y
+      const hz = pk.r.z
+      const acel = this.bucketAcc.length()
+      // sacudida: acima de 6 m/s² já derruba o que está na boca
+      const sacode = Math.min(1, Math.max(0, (acel - 6) / 16))
       for (const c of cls) {
         if (!c.on || !c.held) continue
         if (this.bucketStill) continue
+        // inércia primeiro: a terra é empurrada contra a parede oposta
+        if (acel > 0.6) c.v.addScaledVector(this.bucketAcc, -h * 0.55)
         _p.copy(c.p).applyMatrix4(_m)
+        // prende na caixa (paredes planas)
+        let bx = _p.x
+        let by = _p.y
+        let bz = _p.z
+        if (bx < pk.c.x - hx) bx = pk.c.x - hx
+        else if (bx > pk.c.x + hx) bx = pk.c.x + hx
+        if (by < pk.c.y - hy) by = pk.c.y - hy
+        else if (by > pk.c.y + hy) by = pk.c.y + hy
+        if (bz < pk.c.z - hz) bz = pk.c.z - hz
+        else if (bz > pk.c.z + hz) bz = pk.c.z + hz
+        // quem chegou na face da boca cai — mas só com a boca virada para
+        // baixo (despejo) ou com tranco forte. Com a caçamba de pé, a terra
+        // fica encostada na borda, como na máquina de verdade.
         let out = false
         if (n && o) {
-          const d = (_p.x - o.x) * n.x + (_p.y - o.y) * n.y + (_p.z - o.z) * n.z
-          if (mouthDown > 0.25 && d > -0.12) out = true
-        }
-        const qx = (_p.x - pk.c.x) / pk.r.x
-        const qy = (_p.y - pk.c.y) / pk.r.y
-        const qz = (_p.z - pk.c.z) / pk.r.z
-        const q = qx * qx + qy * qy + qz * qz
-        if (q > 1) {
-          const inv = 1 / Math.sqrt(q)
-          _n.set(pk.c.x + qx * pk.r.x * inv, pk.c.y + qy * pk.r.y * inv, pk.c.z + qz * pk.r.z * inv)
-          // a parede do lado da boca é aberta: projeção além do plano = caiu
-          if (n && o) {
-            const d2 = (_n.x - o.x) * n.x + (_n.y - o.y) * n.y + (_n.z - o.z) * n.z
-            if (d2 > 0) out = true
-          }
-          if (!out) {
-            // parede do leito; se a projeção cair para fora da boca, encosta
-            // no plano da boca em vez de atravessar
-            let px = _n.x
-            let py = _n.y
-            let pz = _n.z
-            if (pk.n && pk.o) {
-              const d2 = (px - pk.o.x) * pk.n.x + (py - pk.o.y) * pk.n.y + (pz - pk.o.z) * pk.n.z
-              if (d2 > 0) {
-                px -= pk.n.x * d2
-                py -= pk.n.y * d2
-                pz -= pk.n.z * d2
-              }
-            }
-            _n.set(px, py, pz)
-            c.p.copy(_n).applyMatrix4(bucket.matrixWorld)
-            _v.copy(_n).sub(pk.c).normalize().transformDirection(bucket.matrixWorld)
-            const vn = c.v.dot(_v)
-            if (vn > 0) c.v.addScaledVector(_v, -vn * 1.2)
-            c.v.multiplyScalar(0.99)
-            c.w.multiplyScalar(0.9)
-          }
+          const d = (bx - o.x) * n.x + (by - o.y) * n.y + (bz - o.z) * n.z
+          const naBoca = d > -0.08
+          if (naBoca && (mouthDown > 0.25 || sacode > 0.45)) out = true
         }
         if (out) {
-          this.detach(c, 0.15)
+          // sai pela boca com a velocidade que já tinha (nada de teleporte)
+          this.detach(c, 0.25 + sacode * 0.9)
           this.held = Math.max(0, this.held - 1)
           this.escaped += c.vol
+          continue
+        }
+        // encostou em parede? devolve para dentro e mata a velocidade normal
+        const bateu =
+          bx !== _p.x || by !== _p.y || bz !== _p.z
+        if (bateu) {
+          _n.set(bx, by, bz)
+          c.p.copy(_n).applyMatrix4(bucket.matrixWorld)
+          // normal da parede atingida (a de maior desvio)
+          _v.set(_p.x - bx, _p.y - by, _p.z - bz)
+          if (_v.lengthSq() > 1e-8) {
+            _v.normalize().transformDirection(bucket.matrixWorld)
+            const vn = c.v.dot(_v)
+            if (vn < 0) c.v.addScaledVector(_v, -vn * 1.15)
+            c.v.multiplyScalar(0.985)
+            c.w.multiplyScalar(0.92)
+          }
         }
       }
     }

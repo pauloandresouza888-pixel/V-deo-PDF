@@ -46,7 +46,7 @@ desenhados após encher e inclinar a caçamba`.
 
 ## 4. Próximas etapas (ordem recomendada)
 
-### Etapa 2 — Tipos de solo e umidade (média, alto impacto)
+### Etapa 2 — Tipos de solo e umidade (FEITA, PR #60)
 - `SoloTipo` no terreno (seco, úmido, barro, areia, cascalho) com `mu`,
   `coesao`, `restituicao`, `tamanhoMedio` e `paleta`.
 - O torrão herda o tipo da célula onde nasceu; o contato usa o `mu` dele.
@@ -56,11 +56,14 @@ desenhados após encher e inclinar a caçamba`.
 - Efeito colateral desejado: tração das esteiras cai na lama — já existe um
   `grip` por máquina, basta multiplicar pela umidade.
 
-### Etapa 3 — Caçamba como recipiente de verdade (média)
-Hoje a carga é contida por um elipsoide (`pocket`) dentro do pivô da caçamba.
-Melhorias: paredes como 5 planos (fundo, traseira, 2 laterais, borda de corte)
-em vez de elipsoide; perda por aceleração (integrar a aceleração da caçamba e
-empurrar quem está na boca); e sujeira aderida (barro) que fica presa na chapa.
+### Etapa 3 — Caçamba como recipiente de verdade (FEITA, PR #61)
+Feito: a carga é contida por **paredes planas** (caixa do leito, boca aberta) em
+vez do elipsoide; a aceleração da caçamba é medida quadro a quadro e a terra
+sente a inércia (arrancada, freada, giro); quem chega na face da boca cai
+quando a boca está virada para baixo ou quando o tranco passa de ~6 m/s².
+Medido no teste headless: parada segura a carga inteira, sacudida derruba
+0,23 m³, inclinação derruba progressivamente (28 → 11 torrões).
+Falta ainda: barro aderido na chapa e a colisão torrão↔concha da pá-carregadeira.
 
 ### Etapa 4 — Terreno volumétrico (grande, 3–4 etapas próprias)
 Para vala com parede vertical, túnel e buraco embaixo de saliência, o campo de
