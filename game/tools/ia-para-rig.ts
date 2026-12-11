@@ -12,9 +12,10 @@
  *     --external:draco3d --outfile=tools/ia-para-rig.mjs
  *   node tools/ia-para-rig.mjs      # gera public/models/escavadeira-ia-partes.glb
  *
- * Peças geradas: chassi, casa, lanca, braco, cacamba, esteira_esq, esteira_dir
- * (as esteiras levam nos `extras` o raio e o meio-comprimento do circuito, que
- * é o que faz o jogo rolá-las).
+ * Peças geradas: chassi, casa, cabine, lanca, braco, cacamba, esteira_esq,
+ * esteira_dir. As esteiras levam nos `extras` o raio e o meio-comprimento do
+ * circuito, que é o que faz o jogo rolá-las; a cabine é a faixa de vidro do
+ * lado direito da frente da casa (limites em CAB_X/Y0/Y1/Z0/Z1).
  *
  * Depois da redução a malha passa por uma limpeza: solda, suavização leve
  * (Taubin, padrão 4 passadas) e normais novas por vértice — sem isso as
@@ -25,14 +26,22 @@
  *
  * Variáveis de ambiente: ALVO (triângulos, 110000; 0 = não reduz), ESCALA (4.3),
  * APERTO (0.88), SUAVIZA (4), RECUO (0.012 m), BELT_X/BELT_Y/BELT_Z (limites da
- * faixa das esteiras), SAIDA (caminho do GLB gerado).
+ * faixa das esteiras), CAB_* (limites da cabine), SAIDA (caminho do GLB gerado).
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createDecoderModule } from 'draco3d'
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js'
 import * as THREE from 'three'
 
-type Group = 'chassi' | 'casa' | 'lanca' | 'braco' | 'cacamba' | 'esteira_esq' | 'esteira_dir'
+type Group =
+  | 'chassi'
+  | 'casa'
+  | 'lanca'
+  | 'braco'
+  | 'cacamba'
+  | 'esteira_esq'
+  | 'esteira_dir'
+  | 'cabine'
 
 type FR = { result: ArrayBuffer | null; onloadend: (() => void) | null; readAsArrayBuffer(b: Blob): void }
 const g = globalThis as unknown as { FileReader?: unknown }
@@ -235,6 +244,78 @@ const limpa = (p0: Float32Array, i0: Uint32Array, n0: number): Malha => {
   nrm = limpo.nrm
 }
 
+// ---------------------------------------------------------------- cascas
+// O arquivo é uma colcha de cascas soltas: a cabine, o tanque, o deck e por aí.
+// Cada casca é uma peça inteira do modelo, então ela é classificada em bloco —
+// assim a cabine sai inteira, sem corte atravessando a superfície.
+const compOf = new Int32Array(nv)
+{
+  const pai = new Int32Array(nv)
+  for (let i = 0; i < nv; i++) pai[i] = i
+  const acha = (a: number): number => {
+    while (pai[a] !== a) {
+      pai[a] = pai[pai[a]]
+      a = pai[a]
+    }
+    return a
+  }
+  for (let i = 0; i < newIdx.length; i += 3) {
+    const a = acha(newIdx[i])
+    const b = acha(newIdx[i + 1])
+    const c = acha(newIdx[i + 2])
+    pai[b] = a
+    pai[acha(c)] = a
+  }
+  for (let v = 0; v < nv; v++) compOf[v] = acha(v)
+}
+type Casca = { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number; n: number }
+const cascas = new Map<number, Casca>()
+for (let i = 0; i < newIdx.length; i += 3) {
+  const r = compOf[newIdx[i]]
+  let c = cascas.get(r)
+  if (!c) {
+    c = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity, n: 0 }
+    cascas.set(r, c)
+  }
+  c.n++
+  for (let k = 0; k < 3; k++) {
+    const v = newIdx[i + k]
+    c.minX = Math.min(c.minX, pos[v * 3]); c.maxX = Math.max(c.maxX, pos[v * 3])
+    c.minY = Math.min(c.minY, pos[v * 3 + 1]); c.maxY = Math.max(c.maxY, pos[v * 3 + 1])
+    c.minZ = Math.min(c.minZ, pos[v * 3 + 2]); c.maxZ = Math.max(c.maxZ, pos[v * 3 + 2])
+  }
+}
+console.log(`cascas: ${cascas.size}`)
+if (process.env.CASCAS) {
+  const S0 = Number(process.env.ESCALA ?? 4.3)
+  const Q0 = Number(process.env.APERTO ?? 0.88)
+  const lista = [...cascas.values()].sort((a, b) => b.n - a.n)
+  for (const c of lista) {
+    console.log(
+      `  ${String(c.n).padStart(6)} tris  x ${(c.minX * S0 * Q0).toFixed(2)}..${(c.maxX * S0 * Q0).toFixed(2)}` +
+        `  y ${(c.minY * S0).toFixed(2)}..${(c.maxY * S0).toFixed(2)}` +
+        `  z ${((c.minZ + 0.41) * S0).toFixed(2)}..${((c.maxZ + 0.41) * S0).toFixed(2)}`,
+    )
+  }
+}
+// limites da cabine, em unidades do arquivo (do levantamento das cascas):
+// topo alto, à frente do eixo de giro e do lado esquerdo da máquina
+// a cabine é uma caixa no canto esquerdo da frente da casa; a faixa de vidro
+// é a parte de cima dela (em unidades do arquivo)
+const CAB_X = Number(process.env.CAB_X ?? 0.04)
+const CAB_Y0 = Number(process.env.CAB_Y0 ?? 0.3)
+const CAB_Y1 = Number(process.env.CAB_Y1 ?? 0.651)
+const CAB_Z0 = Number(process.env.CAB_Z0 ?? -0.398)
+const CAB_Z1 = Number(process.env.CAB_Z1 ?? -0.096)
+// a caixa pega também o pé da lança: o que está em cima do caminho do braço
+// não é cabine
+const ehCabine = (x: number, y: number, z: number) =>
+  x > CAB_X &&
+  y > CAB_Y0 &&
+  y < CAB_Y1 &&
+  z > CAB_Z0 &&
+  z < CAB_Z1
+
 // ---------------------------------------------------------------- juntas (unidades do arquivo)
 const S = Number(process.env.ESCALA ?? 4.3)
 const SQUASH = Number(process.env.APERTO ?? 0.88)
@@ -310,7 +391,16 @@ const classify = (x: number, z: number, y: number): Group => {
   return ds < db ? 'braco' : 'lanca'
 }
 
-const groups: Group[] = ['chassi', 'casa', 'lanca', 'braco', 'cacamba', 'esteira_esq', 'esteira_dir']
+const groups: Group[] = [
+  'chassi',
+  'casa',
+  'lanca',
+  'braco',
+  'cacamba',
+  'esteira_esq',
+  'esteira_dir',
+  'cabine',
+]
 const trisOf: Record<Group, number[]> = {
   chassi: [],
   casa: [],
@@ -319,6 +409,7 @@ const trisOf: Record<Group, number[]> = {
   cacamba: [],
   esteira_esq: [],
   esteira_dir: [],
+  cabine: [],
 }
 // triângulos de emenda (copiados para o vizinho): ficam recuados para dentro
 // do volume para não brigar com a superfície do dono do lugar (era isso que
@@ -331,6 +422,7 @@ const dupOf: Record<Group, boolean[]> = {
   cacamba: [],
   esteira_esq: [],
   esteira_dir: [],
+  cabine: [],
 }
 /** recuo dos triângulos de emenda, em metros do jogo */
 const RECUO = Number(process.env.RECUO ?? 0.012)
@@ -365,7 +457,7 @@ for (let t = 0; t < newIdx.length; t += 3) {
   cx /= 3
   cz /= 3
   cy /= 3
-  const g0 = classify(cx, cz, cy)
+  const g0: Group = ehCabine(cx, cy, cz) ? 'cabine' : classify(cx, cz, cy)
   trisOf[g0].push(newIdx[t], newIdx[t + 1], newIdx[t + 2])
   dupOf[g0].push(false)
   const nb = neighbours(cz, cy, pathDist(cz, cy, BOOM_PATH), pathDist(cz, cy, STICK_PATH), g0)
@@ -394,6 +486,8 @@ const MATS: Record<Group, THREE.Material> = {
   cacamba: mat('#4b4642'),
   esteira_esq: mat('#211f1c'),
   esteira_dir: mat('#211f1c'),
+  // vidro escuro da cabine, como na foto da XE800DK
+  cabine: mat('#2b3a44'),
 }
 
 const pivotWorld: Record<Group, THREE.Vector3> = {
@@ -405,6 +499,7 @@ const pivotWorld: Record<Group, THREE.Vector3> = {
   // preenchido depois: o pivô de cada esteira é o centro do próprio circuito
   esteira_esq: new THREE.Vector3(),
   esteira_dir: new THREE.Vector3(),
+  cabine: new THREE.Vector3(), // preenchido com o centro da casca da cabine
 }
 const parentOf: Record<Group, Group | null> = {
   chassi: null,
@@ -414,6 +509,7 @@ const parentOf: Record<Group, Group | null> = {
   cacamba: 'braco',
   esteira_esq: 'chassi',
   esteira_dir: 'chassi',
+  cabine: 'casa',
 }
 
 // pivô das esteiras = centro do circuito; guarda o raio e o meio-comprimento
