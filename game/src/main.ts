@@ -422,6 +422,7 @@ if (/(?:^|[?&])pedras=0/.test(location.search)) {
       sistema.popular()
       sistema.registraFerramenta(excavator.bucketPivot)
       sistema.registraFerramenta(loader.bucketPivot)
+      sistema.registraFerramenta(dozer.ferramentaColisao)
       objetos = sistema
       console.info('[objetos] pedras e toras com física:', sistema.resumo)
     } catch (err) {

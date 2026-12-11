@@ -141,3 +141,9 @@ O pedido sugere Rapier. Minha recomendação técnica, com o código na mão:
 4. **Objetos rígidos** (pedra/tora) — a prioridade escolhida: caem, rolam, são empurrados.
 5. **Terreno volumétrico** por chunks + marching cubes, com o campo de altura atual como camada barata por cima.
 6. **IndexedDB** salvando chunks tocados.
+
+### Etapa 4 — objetos rígidos (FEITA)
+`src/fx/objetosRigidos.ts`: pedras (densidade 2600) e toras (700) como corpos Rapier com convex hull; caçamba, concha e **lâmina** (getter `ferramentaColisao` no dozer) como corpos cinemáticos com o hull da própria malha.
+
+Medido com 46 objetos: 4 s depois só **17 acordados** (dormem por imobilidade medida; `setLinvel(..., true)` era o que os mantinha acordados); pá varrendo: **12 objetos empurrados, 10,07 m** o maior; **0,22 ms/quadro**.
+Apoio no chão por campo de altura (o heightfield do Rapier não bateu com a grade). Próximo: torrões no Rapier com pool + ativação por proximidade.
