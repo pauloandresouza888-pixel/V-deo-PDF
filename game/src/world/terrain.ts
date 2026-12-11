@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { fbm, ridged } from './noise'
+import { SoloField } from './solo'
 
 /**
  * Terreno 2.5D deformável.
@@ -76,6 +77,7 @@ export class Terrain {
     this.masks = new Float32Array(n * n * 3)
 
     this.buildHeightmap()
+    this.solo = new SoloField(n, this.size, this.cellSize, (x, z) => this.heightAt(x, z), this.waterLevel)
     this.geometry = new THREE.BufferGeometry()
     this.geometry.setIndex(new THREE.BufferAttribute(this.buildIndices(), 1))
     this.writeRows(0, this.segments)
@@ -615,6 +617,8 @@ export class Terrain {
 
   /** 0 seco … 1 encharcado (a chuva molha; afeta aderência e sulcos) */
   wetness = 0
+  /** tipos de solo e umidade por célula (ver `solo.ts`) */
+  readonly solo: SoloField
 
   /** 0 = topsoil, 1 = cascalho, 2 = argila */
   layerAt(wx: number, wz: number): number {
