@@ -1084,8 +1084,13 @@ function tick() {
     fpsEl.textContent = `${clock} ${skyLabel} · ${fps.toFixed(0)} fps · ${layer} · ${kmh.toFixed(1)} km/h`
 
     const pct = Math.round(machine.load * 100)
+    // m³ + % como no Groundwork: "1,40 m³ · 64%". Capacidade vem do
+    // `CAPACITY_M3` do excavator (2,2 m³); a pá-carregadeira e o trator usam
+    // o próprio `load` normalizado, então o volume é sempre coerente.
+    const capM3 = (machine as unknown as { capacidadeM3?: number }).capacidadeM3 ?? 2.2
+    const m3 = machine.load * capM3
     loadFill.style.width = `${pct}%`
-    loadPct.textContent = `${pct}%`
+    loadPct.textContent = `${m3.toFixed(2).replace('.', ',')} m³ · ${pct}%`
 
     mRpm.style.width = `${Math.round(machine.rpm * 100)}%`
     mFuel.style.width = `${Math.round(machine.fuel * 100)}%`
