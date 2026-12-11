@@ -401,6 +401,31 @@ const dozerSpot = findNearby({ x: spawn.x + 15, z: spawn.z + 9 })
 if (Math.hypot(dozerSpot.x - loader.x, dozerSpot.z - loader.z) < 10) dozerSpot.x += 11
 const dozer = new Dozer(terrain, dozerSpot)
 
+// ---- torrões no Rapier (opt-in: ?terra=rapier). Ainda não substitui a terra
+// solta do `granular.ts`; serve para medir o pool com ativação por proximidade
+// dentro do jogo, no aparelho de verdade.
+let poolTerra: import('./fx/poolTorroes').PoolTorroes | null = null
+const excavatorPosicao = new THREE.Vector3()
+if (/terra=rapier/.test(location.search)) {
+  void (async () => {
+    try {
+      const { Fisica } = await import('./fx/fisica')
+      const { PoolTorroes } = await import('./fx/poolTorroes')
+      await Fisica.iniciar()
+      const pool = new PoolTorroes(new Fisica({ gravidade: 13 }), terrain, scene, {
+        total: isMobile ? 1200 : 3000,
+        raioAtivo: 12,
+        raioArea: 40,
+        centro: new THREE.Vector3(excavator.position.x, 0, excavator.position.z),
+      })
+      console.info('[terra] torrões criados:', pool.popular(), 'em', pool.custoCriacao.toFixed(0), 'ms')
+      poolTerra = pool
+    } catch (err) {
+      console.warn('[terra] pool desligado:', err)
+    }
+  })()
+}
+
 // ---- objetos rígidos (pedras e toras) com Rapier: a pá empurra de verdade
 let objetos: import('./fx/objetosRigidos').ObjetosRigidos | null = null
 if (/(?:^|[?&])pedras=0/.test(location.search)) {
@@ -868,6 +893,8 @@ let impactFx = 0
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05)
   objetos?.update(dt)
+  excavatorPosicao.copy(excavator.position)
+  poolTerra?.update(dt, excavatorPosicao)
 
   machine.update(dt, input)
   grains.update(dt)
