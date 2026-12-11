@@ -42,6 +42,11 @@ type Group =
   | 'esteira_esq'
   | 'esteira_dir'
   | 'cabine'
+  | 'dente1'
+  | 'dente2'
+  | 'dente3'
+  | 'dente4'
+  | 'dente5'
 
 type FR = { result: ArrayBuffer | null; onloadend: (() => void) | null; readAsArrayBuffer(b: Blob): void }
 const g = globalThis as unknown as { FileReader?: unknown }
@@ -380,6 +385,20 @@ const BELT_X = Number(process.env.BELT_X ?? 0.145)
 const BELT_Y = Number(process.env.BELT_Y ?? 0.233)
 const BELT_Z = Number(process.env.BELT_Z ?? 0.12)
 
+// dentes da caçamba: cinco faixas na borda da boca. DESLIGADO por padrão
+// (DENTE_Z fora de alcance): a caixa ainda não caiu em cima da boca de
+// verdade — falta acertar o plano do corte com a boca da pá.
+const DENTE_Z = Number(process.env.DENTE_Z ?? 9)
+const DENTE_Y = Number(process.env.DENTE_Y ?? 0.3)
+const DENTE_PASSO = Number(process.env.DENTE_PASSO ?? 0.103)
+const denteDe = (x: number, y: number, z: number): Group | null => {
+  if (z <= DENTE_Z || y >= DENTE_Y) return null
+  const k = Math.round(x / DENTE_PASSO)
+  if (k < -2 || k > 2) return null
+  if (Math.abs(x - k * DENTE_PASSO) > DENTE_PASSO * 0.46) return null
+  return `dente${k + 3}` as Group
+}
+
 const classify = (x: number, z: number, y: number): Group => {
   // as duas esteiras saem antes de tudo: são as faixas laterais do trem
   if (y < BELT_Y && Math.abs(x) > BELT_X && z < BELT_Z) return x < 0 ? 'esteira_esq' : 'esteira_dir'
@@ -400,6 +419,11 @@ const groups: Group[] = [
   'esteira_esq',
   'esteira_dir',
   'cabine',
+  'dente1',
+  'dente2',
+  'dente3',
+  'dente4',
+  'dente5',
 ]
 const trisOf: Record<Group, number[]> = {
   chassi: [],
@@ -410,6 +434,11 @@ const trisOf: Record<Group, number[]> = {
   esteira_esq: [],
   esteira_dir: [],
   cabine: [],
+  dente1: [],
+  dente2: [],
+  dente3: [],
+  dente4: [],
+  dente5: [],
 }
 // triângulos de emenda (copiados para o vizinho): ficam recuados para dentro
 // do volume para não brigar com a superfície do dono do lugar (era isso que
@@ -423,6 +452,11 @@ const dupOf: Record<Group, boolean[]> = {
   esteira_esq: [],
   esteira_dir: [],
   cabine: [],
+  dente1: [],
+  dente2: [],
+  dente3: [],
+  dente4: [],
+  dente5: [],
 }
 /** recuo dos triângulos de emenda, em metros do jogo */
 const RECUO = Number(process.env.RECUO ?? 0.012)
@@ -457,7 +491,8 @@ for (let t = 0; t < newIdx.length; t += 3) {
   cx /= 3
   cz /= 3
   cy /= 3
-  const g0: Group = ehCabine(cx, cy, cz) ? 'cabine' : classify(cx, cz, cy)
+  const dente = denteDe(cx, cy, cz)
+  const g0: Group = dente ?? (ehCabine(cx, cy, cz) ? 'cabine' : classify(cx, cz, cy))
   trisOf[g0].push(newIdx[t], newIdx[t + 1], newIdx[t + 2])
   dupOf[g0].push(false)
   const nb = neighbours(cz, cy, pathDist(cz, cy, BOOM_PATH), pathDist(cz, cy, STICK_PATH), g0)
@@ -488,6 +523,12 @@ const MATS: Record<Group, THREE.Material> = {
   esteira_dir: mat('#211f1c'),
   // vidro escuro da cabine, como na foto da XE800DK
   cabine: mat('#2b3a44'),
+  // dentes: aço mais escuro e polido que a chapa da caçamba
+  dente1: mat('#6a7079'),
+  dente2: mat('#6a7079'),
+  dente3: mat('#6a7079'),
+  dente4: mat('#6a7079'),
+  dente5: mat('#6a7079'),
 }
 
 const pivotWorld: Record<Group, THREE.Vector3> = {
@@ -500,6 +541,11 @@ const pivotWorld: Record<Group, THREE.Vector3> = {
   esteira_esq: new THREE.Vector3(),
   esteira_dir: new THREE.Vector3(),
   cabine: new THREE.Vector3(), // preenchido com o centro da casca da cabine
+  dente1: new THREE.Vector3(),
+  dente2: new THREE.Vector3(),
+  dente3: new THREE.Vector3(),
+  dente4: new THREE.Vector3(),
+  dente5: new THREE.Vector3(),
 }
 const parentOf: Record<Group, Group | null> = {
   chassi: null,
@@ -510,6 +556,35 @@ const parentOf: Record<Group, Group | null> = {
   esteira_esq: 'chassi',
   esteira_dir: 'chassi',
   cabine: 'casa',
+  dente1: 'cacamba',
+  dente2: 'cacamba',
+  dente3: 'cacamba',
+  dente4: 'cacamba',
+  dente5: 'cacamba',
+}
+
+// pivô da cabine e dos dentes = centro de cada peça (é o eixo de giro delas)
+for (const g of ['cabine', 'dente1', 'dente2', 'dente3', 'dente4', 'dente5'] as Group[]) {
+  const tri = trisOf[g]
+  if (!tri.length) continue
+  let mnY = Infinity
+  let mxY = -Infinity
+  let mnZ = Infinity
+  let mxZ = -Infinity
+  let mnX = Infinity
+  let mxX = -Infinity
+  for (const v of tri) {
+    const x = tx(pos[v * 3])
+    const y = ty(pos[v * 3 + 1])
+    const z = tz(pos[v * 3 + 2])
+    mnX = Math.min(mnX, x); mxX = Math.max(mxX, x)
+    mnY = Math.min(mnY, y); mxY = Math.max(mxY, y)
+    mnZ = Math.min(mnZ, z); mxZ = Math.max(mxZ, z)
+  }
+  pivotWorld[g].set((mnX + mxX) / 2, (mnY + mxY) / 2, (mnZ + mxZ) / 2)
+  console.log(
+    `  ${g}: ${(tri.length / 3).toFixed(0)} tris, ${(mxX - mnX).toFixed(2)} x ${(mxY - mnY).toFixed(2)} x ${(mxZ - mnZ).toFixed(2)} m em (${pivotWorld[g].x.toFixed(2)}; ${pivotWorld[g].y.toFixed(2)}; ${pivotWorld[g].z.toFixed(2)})`,
+  )
 }
 
 // pivô das esteiras = centro do circuito; guarda o raio e o meio-comprimento
