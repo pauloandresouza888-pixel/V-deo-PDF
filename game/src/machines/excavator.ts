@@ -207,6 +207,13 @@ export class Excavator {
 
   private cmdArm = { x: 0, y: 0 }
   private cmdBucket = 0
+  /**
+   * Sentido do comando da caçamba. A pá deste modelo (malha de IA) foi
+   * desenhada com a boca virada para o motorista, então girar "para cavar"
+   * jogava a terra para fora e "para despejar" fechava a pá. Com o sinal
+   * trocado, o botão volta a fazer o que promete.
+   */
+  private bucketSign = 1
   private prevTipY = 0
 
   private prevSwing = 0
@@ -256,7 +263,7 @@ export class Excavator {
   private applyPose() {
     this.boomPivot.rotation.x = this.boomOff - this.boom
     this.stickPivot.rotation.x = this.stickOff - this.stick
-    this.bucketPivot.rotation.x = this.bucketOff - this.bucket
+    this.bucketPivot.rotation.x = this.bucketOff - this.bucket * this.bucketSign
   }
 
   /** pose inicial: braço recolhido com a caçamba encostada no chão */
@@ -274,7 +281,7 @@ export class Excavator {
       this.bucket = bucket
       this.boomPivot.rotation.x = this.boomOff - boom
       this.stickPivot.rotation.x = this.stickOff - stick
-      this.bucketPivot.rotation.x = this.bucketOff - bucket
+      this.bucketPivot.rotation.x = this.bucketOff - bucket * this.bucketSign
       this.root.updateMatrixWorld(true)
       const p = this.tipObj.getWorldPosition(this.tmpV.clone())
       // orientação da BOCA (é ela que precisa olhar para cima e para trás)
@@ -370,6 +377,9 @@ export class Excavator {
       this.beltL = rig.belts[0]
       this.beltR = rig.belts[1]
     }
+
+    // caçamba de boca para trás (a deste modelo): o comando inverte
+    if (rig.bucketFlip) this.bucketSign = -1
 
     this.seatObj.position.copy(rig.seat)
     this.house.add(this.seatObj)

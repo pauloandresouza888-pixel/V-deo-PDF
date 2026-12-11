@@ -19123,7 +19123,7 @@ var limpa = (p0, i0, n02) => {
     }
   }
   let P2 = Float32Array.from(pw);
-  const PASSO = Number(process.env.SUAVIZA ?? 4);
+  const PASSO = Number(process.env.SUAVIZA ?? 8);
   for (let it = 0; it < PASSO; it++) {
     for (const f of [0.5, -0.53]) {
       const Q = new Float32Array(P2);
@@ -19545,11 +19545,47 @@ function geometryOf(g0) {
   geo.computeBoundingSphere();
   return geo;
 }
+function consertaWinding(geo) {
+  const pos2 = geo.attributes.position;
+  const nor = geo.attributes.normal;
+  const idx = geo.index;
+  if (!nor || !idx) return;
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  const gn = new Vector3();
+  const vn = new Vector3();
+  let virados = 0;
+  for (let i = 0; i < idx.count; i += 3) {
+    const i0 = idx.getX(i);
+    const i1 = idx.getX(i + 1);
+    const i2 = idx.getX(i + 2);
+    a.fromBufferAttribute(pos2, i0);
+    b.fromBufferAttribute(pos2, i1);
+    c.fromBufferAttribute(pos2, i2);
+    gn.crossVectors(b.sub(a), c.sub(a));
+    if (gn.lengthSq() < 1e-14) continue;
+    gn.normalize();
+    vn.set(0, 0, 0);
+    vn.add(new Vector3().fromBufferAttribute(nor, i0));
+    vn.add(new Vector3().fromBufferAttribute(nor, i1));
+    vn.add(new Vector3().fromBufferAttribute(nor, i2));
+    if (vn.lengthSq() < 1e-14) continue;
+    vn.normalize();
+    if (gn.dot(vn) < 0) {
+      idx.setX(i + 1, i2);
+      idx.setX(i + 2, i1);
+      virados++;
+    }
+  }
+  if (virados) console.log(`  faces com giro invertido consertadas: ${virados}`);
+}
 var nodes = {};
 for (const g0 of groups) {
   const node = new Group();
   node.name = g0;
   const geo = geometryOf(g0);
+  consertaWinding(geo);
   const mesh = new Mesh(geo, MATS[g0]);
   mesh.name = `${g0}_malha`;
   mesh.userData.noOutline = true;
@@ -19630,6 +19666,17 @@ nodes.chassi.userData = {
   trackHalfW: 0.7 * S * SQUASH / 2,
   trackY: 0.095 * S
 };
+{
+  const boca = pivotWorld.dente3.clone().sub(pivotWorld.cacamba);
+  const d = boca.length() || 1;
+  nodes.cacamba.userData = {
+    ...nodes.cacamba.userData ?? {},
+    boca: { x: boca.x / d, y: boca.y / d, z: boca.z / d }
+  };
+  console.log(
+    `  boca da ca\xE7amba: (${(boca.x / d).toFixed(2)}; ${(boca.y / d).toFixed(2)}; ${(boca.z / d).toFixed(2)})`
+  );
+}
 var root = new Group();
 root.name = "escavadeira";
 root.add(nodes.chassi);
