@@ -246,6 +246,15 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
   }
   if (belts.length) console.info('[blender-rig] esteiras do arquivo rolam no circuito')
 
+  // boca do escapamento: o arquivo marca a posição no nó `escapamento`
+  let smoke: THREE.Vector3 | undefined
+  const esc = get('escapamento')
+  const boca = (esc?.userData as { fumaca?: { x: number; y: number; z: number } } | undefined)?.fumaca
+  if (boca) {
+    chassi.updateMatrixWorld(true)
+    smoke = casa.worldToLocal(new THREE.Vector3(boca.x, boca.y, boca.z))
+  }
+
   // juntas e ângulos de repouso vêm do arquivo
   const boomRest = lanca.rotation.x
   const stickRest = braco.rotation.x
@@ -308,6 +317,7 @@ export async function loadBlenderRig(url: string, data?: ArrayBuffer): Promise<E
     trackHalfW,
     seat: new THREE.Vector3(-0.72, 1.85, 0.66),
     lamp: new THREE.Vector3(-0.9, 1.9, 1.3),
+    smoke,
     cylinders,
     bucket: cacamba,
     bite: bucketInfo?.bite,

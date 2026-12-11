@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { Terrain } from '../world/terrain'
 import type { GranularLoad } from '../fx/granular'
 import { SoilPile } from '../fx/soilPile'
+import { Escapamento } from './escapamento'
 import type { Input } from '../core/input'
 import type { JointLimits, ExcavatorRig } from './excavatorRig'
 import {
@@ -160,6 +161,8 @@ export class Excavator {
   private seatObj = new THREE.Object3D()
   private headlight!: THREE.SpotLight
   private cylinders: HydraulicCylinder[] = []
+  /** fumaça saindo do escapamento do modelo (só quando o arquivo traz o cano) */
+  private escapamento?: Escapamento
   private beltL!: TrackBelt
   private beltR!: TrackBelt
 
@@ -378,6 +381,13 @@ export class Excavator {
       this.house.add(light)
       this.house.add(light.target)
       this.headlight = light
+    }
+
+    // fumaça do escapamento: só nos modelos que trazem o cano no arquivo
+    if (rig.smoke) {
+      this.escapamento = new Escapamento()
+      this.escapamento.group.position.copy(rig.smoke)
+      this.house.add(this.escapamento.group)
     }
 
     this.buildGear()
@@ -1636,6 +1646,7 @@ export class Excavator {
     this.placeOnGround(false)
     this.updateStability(dt)
     this.updateCylinders()
+    this.escapamento?.update(dt, this.rpm)
     this.updateSoil(dt, digging)
     this.updatePile(dt)
 
