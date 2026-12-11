@@ -30,8 +30,33 @@ const _t = new THREE.Vector3()
 
 const SOIL = [0x7d4a32, 0x86513a, 0x74432c, 0x8f5a3f, 0x6e4029, 0x8a563c, 0x7a4530, 0x94603f]
 
+/**
+ * Desenhos de torrão. Um só formato para todos (mesmo esticado por instância)
+ * fazia a terra parecer um monte de pedrinhas iguais. São cinco sólidos
+ * diferentes, cada um deformado com um "chiado" próprio, e cada torrão nasce
+ * com um deles.
+ */
+const VARIANTES = 5
+
+function torrao(i: number): THREE.BufferGeometry {
+  const base =
+    i === 0
+      ? new THREE.IcosahedronGeometry(1, 1)
+      : i === 1
+        ? new THREE.DodecahedronGeometry(1, 0)
+        : i === 2
+          ? new THREE.OctahedronGeometry(1, 1)
+          : i === 3
+            ? new THREE.BoxGeometry(1.55, 1, 1.25, 2, 1, 2)
+            : new THREE.TetrahedronGeometry(1.25, 1)
+  return lumpy(base, [0.5, 0.62, 0.46, 0.42, 0.58][i] ?? 0.5)
+}
+
 type Clod = {
   idx: number
+  /** qual dos cinco formatos ele usa (e em que vaga daquele InstancedMesh) */
+  mv: number
+  sv: number
   on: boolean
   held: boolean
   slot: number
@@ -65,7 +90,9 @@ export interface Pocket {
 
 export class GranularLoad {
   readonly group = new THREE.Group()
-  private mesh: THREE.InstancedMesh
+  /** um InstancedMesh por família de formato de torrão (5 desenhos diferentes) */
+  private meshes: THREE.InstancedMesh[] = []
+  private capPorVariante = 0
   private clods: Clod[] = []
   private slots: THREE.Vector3[] = []
   private slotUsed: boolean[] = []
@@ -99,20 +126,35 @@ export class GranularLoad {
     this.perBucket = opts.perBucket ?? (opts.mobile ? 120 : 190)
     this.mobile = !!opts.mobile
 
-    // torrão: icosaedro achatado e irregular (pedra de terra, não bola)
-    const geo = lumpy(new THREE.IcosahedronGeometry(1, 1), 0.5)
+    // torrões: cinco formatos irregulares, cada um com o seu InstancedMesh
+    // (5 draw calls no total, em vez de 1 — e a terra para de parecer
+    // repetida)
+    this.capPorVariante = Math.ceil(this.cap / VARIANTES)
     const mat = new THREE.MeshLambertMaterial({ flatShading: true })
-    this.mesh = new THREE.InstancedMesh(geo, mat, this.cap)
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    this.mesh.castShadow = true
-    this.mesh.receiveShadow = true
-    this.mesh.frustumCulled = false
-    this.mesh.count = this.cap
-    this.group.add(this.mesh)
+    for (let v = 0; v < VARIANTES; v++) {
+      const mesh = new THREE.InstancedMesh(torrao(v), mat, this.capPorVariante)
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+      mesh.castShadow = true
+      mesh.receiveShadow = true
+      mesh.frustumCulled = false
+      mesh.count = this.capPorVariante
+      mesh.name = `torroes_${v}`
+      this.group.add(mesh)
+      this.meshes.push(mesh)
+      for (let k = 0; k < this.capPorVariante; k++) {
+        _m.compose(_p.set(0, 0, 0), _q.identity(), _sc.set(0, 0, 0))
+        mesh.setMatrixAt(k, _m)
+        mesh.setColorAt(k, new THREE.Color(SOIL[k % SOIL.length]))
+      }
+      mesh.instanceMatrix.needsUpdate = true
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    }
 
     for (let i = 0; i < this.cap; i++) {
       const c: Clod = {
         idx: i,
+        mv: i % VARIANTES,
+        sv: Math.floor(i / VARIANTES),
         on: false,
         held: false,
         slot: -1,
@@ -134,12 +176,7 @@ export class GranularLoad {
         merged: false,
       }
       this.clods.push(c)
-      _m.compose(_p.set(0, 0, 0), _q.identity(), _sc.set(0, 0, 0))
-      this.mesh.setMatrixAt(i, _m)
-      this.mesh.setColorAt(i, new THREE.Color(SOIL[i % SOIL.length]))
     }
-    this.mesh.instanceMatrix.needsUpdate = true
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
 
     parent.add(this.group)
   }
@@ -245,11 +282,14 @@ export class GranularLoad {
     }
     _p.set(pc.x + lx * r.x * 0.85, pc.y + ly * r.y * 0.9, pc.z + lz * r.z * 0.85)
     c.p.copy(_p).applyMatrix4(this.bucket!.matrixWorld)
-    if (this.mesh.instanceColor) {
-      const col = new THREE.Color(SOIL[(Math.random() * SOIL.length) | 0])
-      col.offsetHSL(0, (Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.04)
-      this.mesh.setColorAt(c.idx, col)
-      this.mesh.instanceColor.needsUpdate = true
+    {
+      const mesh = this.meshes[c.mv]
+      if (mesh?.instanceColor) {
+        const col = new THREE.Color(SOIL[(Math.random() * SOIL.length) | 0])
+        col.offsetHSL(0, (Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.04)
+        mesh.setColorAt(c.sv, col)
+        mesh.instanceColor.needsUpdate = true
+      }
     }
   }
 
@@ -439,21 +479,21 @@ export class GranularLoad {
     this.slotUsed.fill(false)
     this.mergePending.clear()
     this.held = 0
-    for (let i = 0; i < this.cap; i++) {
-      _m.compose(_p.set(0, 0, 0), _q.identity(), _sc.set(0, 0, 0))
-      this.mesh.setMatrixAt(i, _m)
+    _m.compose(_p.set(0, 0, 0), _q.identity(), _sc.set(0, 0, 0))
+    for (const mesh of this.meshes) {
+      for (let k = 0; k < this.capPorVariante; k++) mesh.setMatrixAt(k, _m)
+      mesh.instanceMatrix.needsUpdate = true
     }
-    this.mesh.instanceMatrix.needsUpdate = true
   }
 
   // ------------------------------------------------------------------ física
   update(dt: number) {
     dt = Math.min(dt, 1 / 20)
     /**
-     * Passo fixo de 1/240 s. Com 1/60 o torrão caía 5 cm por passo — metade do
+     * Passo fixo de 1/180 s. Com 1/60 o torrão caía 5 cm por passo — metade do
      * próprio diâmetro — e atravessava o que estava embaixo (tunneling): por
      * isso a pilha virava uma camada só, com todo mundo enterrado no mesmo
-     * nível. Em 240 Hz o deslocamento por passo é menor que o raio.
+     * nível. Em 180 Hz o deslocamento por passo é menor que o raio.
      */
     const H = 1 / 180
     this.acc += dt
@@ -835,9 +875,9 @@ export class GranularLoad {
       } else {
         _m.compose(c.p, c.q, c.s)
       }
-      this.mesh.setMatrixAt(i, _m)
+      this.meshes[c.mv].setMatrixAt(c.sv, _m)
     }
-    this.mesh.instanceMatrix.needsUpdate = true
+    for (const mesh of this.meshes) mesh.instanceMatrix.needsUpdate = true
   }
 }
 
