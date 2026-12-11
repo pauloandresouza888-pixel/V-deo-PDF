@@ -158,3 +158,22 @@ Medido (chunk de 8 m, 32 células → 0,25 m, 140 KB de campo):
 - **637 de 1.834 vértices com normal quase horizontal** — parede vertical de verdade.
 
 Custo aberto: 21,5 ms para reconstruir um chunk é engasgo de quadro. Antes de ligar no jogo: reconstruir só o chunk tocado, cachear os vértices das células e reduzir a resolução onde não há superfície.
+
+## 8. Decisões de fidelidade (segunda bateria) — o alvo é "perfeição"
+
+| # | Pergunta | Resposta | Desenho |
+|---|---|---|---|
+| 1 | Física herdada do solo | **mistura de camadas** | torrão guarda a proporção das camadas que atravessou (areia/barro/cascalho) e a física dele é a média ponderada: `mu`, `restituicao`, `densidade`, coesão. Torrão de areia em cima de barro desmancha ao bater. |
+| 2 | Esteira/roda | **afunda, patina, deixa rastro** | contato esteira↔chão e esteira↔torrão; afundamento por pressão (peso/área de sapata) e resistência por tipo de solo; rastro escrito no chunk volumétrico (a marca é geometria, não textura). |
+| 3 | Colisor das máquinas | **sub-peças (dentes, sapatas)** | cada dente da caçamba, cada sapata da esteira, a chapa da lâmina e a borda da concha viram colisor convexo próprio, presos ao corpo cinemático da máquina. A terra entra entre os dentes. |
+| 4 | Água e lama | **poça que enche e escorre** | campo de água por chunk: a chuva enche, a água escoa para o ponto mais baixo, satura o solo (aumenta umidade), e solo saturado perde atrito. Poça é volume, não pintura. |
+| 5 | Sensação | **som + tato + câmera** | som por tipo de solo e por ação (rasgar, cair, esmagar), tremor curto no impacto, respingo de lama, háptica no celular. |
+| 6 | Mundo | **mesmo mapa, muito mais denso** | 520 m continuam; densidade vem de detalhe, interação e save local, não de área maior. |
+
+### Ordem de execução (cada etapa com teste medido)
+1. **Torrão com mistura de camadas** — `granular.ts`/`poolTorroes` guardam a composição; física do corpo vem da mistura.
+2. **Sub-peças de colisor** (dentes da caçamba, sapatas da esteira, fio da lâmina e da concha).
+3. **Esteira com afundamento e rastro** — rastro escrito no `ChunkVolume`.
+4. **Campo de água + lama** (saturação baixa atrito).
+5. **Som, tato e câmera** por evento físico.
+6. Reconstrução incremental de chunk (pré-requisito para ligar 3 e 4 em 60 fps).
