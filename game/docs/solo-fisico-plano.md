@@ -1,0 +1,121 @@
+# Solo físico — o que já existe, o que falta e em que ordem fazer
+
+Análise do sistema de terra do Garimpo Web feita **antes** de mexer em qualquer
+coisa (regra 18.1–18.3 do briefing), comparando o pedido com o código que já
+está no ar.
+
+## 1. Como o solo funciona hoje
+
+| Camada | Arquivo | O que faz |
+|---|---|---|
+| Terreno | `src/world/terrain.ts` | campo de altura 2.5D, 520 m / 340 segmentos (~1,53 m por célula). Cavar altera a altura **de forma permanente** e move massa: o volume sai da célula e vai para a caçamba ou para a pilha. Cada célula guarda também a camada de solo (topsoil). |
+| Torrões | `src/fx/granular.ts` | corpos independentes: posição, velocidade, quaternion, velocidade angular, massa por volume (`1600 kg/m³`), atrito de Coulomb, restituição baixa, sono (`sleep`), compactação só sob esteira/pá. Passo fixo de **1/180 s**, até 4 subpassos por quadro. |
+| Pilha empurrada | `src/fx/soilPile.ts` | grade local de ~0,12 m por célula deformada por perfil de talude: é a leira que a lâmina empurra. |
+| Máquina | `src/machines/excavator.ts` | cinemática articulada (sem corpo rígido): juntas com curso e velocidade limitados, apoio no chão por amostragem de 4 pontos, estabilidade por centro de massa. |
+| Clima | `src/world/weather.ts` | chuva, dia/noite, e o farol já reage. **Ainda não conversa com o solo.** |
+
+## 2. Item por item do pedido
+
+| Pedido | Situação |
+|---|---|
+| Torrões individuais com massa, gravidade, atrito, rotação, quique discreto, sono | **Pronto** (`granular.ts`) |
+| Terra acompanhando a caçamba e caindo quando a movimentação é brusca | **Pronto** — a carga é dinâmica dentro da caçamba desde que o "slot fixo" foi trocado por física |
+| Despejo pedaço por pedaço, formando monte irregular | **Pronto** — `release()` solta de 1 a 12 torrões por vez pela boca |
+| Terreno deformável e persistente | **Pronto em 2.5D** (altura). Buraco persiste, mas **não existe cavidade** (não dá para fazer túnel/vala com parede vertical) |
+| Escavar novamente o que já foi despejado | **Pronto** — o material depositado soma volume ao terreno e volta a ser escavável |
+| Trator empurrando com resistência | **Parcial** — a pilha se desloca e há resistência, mas ela vem do modelo de tração, não do volume empurrado |
+| Pá-carregadeira recolhendo o monte | **Parcial** — recolhe por volume da concha; o mesmo material é reaproveitado, mas não há colisão torrão↔concha |
+| Tipos de solo (seco/úmido/barro/areia/cascalho) | **Falta** — há uma paleta de cor por torrão, sem propriedades físicas distintas |
+| Chuva alterando o solo | **Falta** — clima e solo ainda são sistemas separados |
+| Variedade de torrões | **Feito agora** (ver §3) |
+| Terreno volumétrico (voxel/density field/marching cubes) | **Falta** — é a maior obra do pedido; plano em §4 |
+
+## 3. Feito nesta etapa — variedade de torrões
+
+Antes havia **um** formato de torrão repetido em todos os pedaços (esticado por
+instância), o que dava o efeito "pedrinhas iguais". Agora são **cinco sólidos
+diferentes**, cada um deformado com um ruído próprio (`torrao(i)` em
+`granular.ts`): icosaedro facetado, dodecaedro, octaedro, caixa arredondada e
+tetraedro. Cada torrão nasce com um deles, então a caçamba cheia mostra cinco
+famílias de silhueta misturadas.
+
+Custo: **5 draw calls** em vez de 1 (o resto continua igual — mesmo pool fixo,
+mesmo InstancedMesh, mesmas contas de física). Verificado com teste headless:
+`5 malhas, 12 vagas cada (cap 60), 5 geometrias distintas, 54 torrões
+desenhados após encher e inclinar a caçamba`.
+
+## 4. Próximas etapas (ordem recomendada)
+
+### Etapa 2 — Tipos de solo e umidade (média, alto impacto)
+- `SoloTipo` no terreno (seco, úmido, barro, areia, cascalho) com `mu`,
+  `coesao`, `restituicao`, `tamanhoMedio` e `paleta`.
+- O torrão herda o tipo da célula onde nasceu; o contato usa o `mu` dele.
+- Umidade por célula (0..1) alimentada pela chuva, com histerese: molha em
+  minutos, seca em dezenas de minutos. Afeta cor (mais escura), coesão (torrões
+  grudam mais e rolam menos) e poeira (menos partículas).
+- Efeito colateral desejado: tração das esteiras cai na lama — já existe um
+  `grip` por máquina, basta multiplicar pela umidade.
+
+### Etapa 3 — Caçamba como recipiente de verdade (média)
+Hoje a carga é contida por um elipsoide (`pocket`) dentro do pivô da caçamba.
+Melhorias: paredes como 5 planos (fundo, traseira, 2 laterais, borda de corte)
+em vez de elipsoide; perda por aceleração (integrar a aceleração da caçamba e
+empurrar quem está na boca); e sujeira aderida (barro) que fica presa na chapa.
+
+### Etapa 4 — Terreno volumétrico (grande, 3–4 etapas próprias)
+Para vala com parede vertical, túnel e buraco embaixo de saliência, o campo de
+altura não serve. Arquitetura recomendada:
+
+1. `TerrainChunks`: o mapa dividido em chunks de 16 m; cada chunk guarda um
+   campo de densidade em grid 0,5 m (32³ = 32.768 amostras por chunk, 1 byte
+   cada → 32 KB) **só nos chunks já escavados**.
+2. `TerrainMesher`: marching cubes por chunk, com a malha gerada sob demanda e
+   cacheada; chunk intocado continua usando a malha 2.5D atual (que já é
+   barata).
+3. `TerrainCollision`: a colisão continua por **campo de altura** para as
+   máquinas (rápido) e, dentro dos chunks escavados, por consulta ao campo de
+   densidade — a máquina afunda onde o material foi removido.
+4. `TerrainPersistence`: salvar apenas os chunks tocados (densidade em
+   `Uint8Array` → RLE → base64) no save, junto com a semente do mundo.
+5. Regra de ouro: **nada de material imaginário** — cada amostra removida vira
+   torrão (ou volume somado a `soilPile`), e cada torrão compactado devolve
+   volume ao chunk de onde caiu.
+
+Isso é o que falta para "escavação volumétrica" de verdade. É o maior risco do
+projeto: mexe em terreno, colisão, persistência e desempenho no mesmo passo —
+por isso vem depois das etapas 2 e 3, que são independentes e já melhoram a
+sensação de jogo.
+
+### Etapa 5 — Desempenho e persistência (contínua)
+Pool fixo (já existe), limite configurável de corpos ativos (já existe por
+`cap`), atualização por proximidade (só torrões perto da câmera/máquinas),
+LOD de torrão (esfera → caixa → nada a partir de X metros) e save do terreno
+por chunks.
+
+## 5. Sobre o Rapier
+
+O pedido sugere Rapier. Minha recomendação técnica, com o código na mão:
+
+- **Não trocar agora.** O solver atual é específico para terra: dorme em
+  repouso, compacta só sob a esteira e funde torrões quando o monte estabiliza.
+  Numa engine genérica isso viraria *contact islands* com centenas de corpos e
+  o passo de 1/180 s deixaria de caber no orçamento de celular.
+- **Quando vale a pena:** quando existirem corpos rígidos de verdade
+  interagindo (pedras grandes, toras, um caminhão que a pá empurra). Aí dá para
+  usar Rapier **só** para esses corpos, mantendo terreno e torrões como estão —
+  a interface entre os dois já é por pontos de contato e alturas.
+
+## 6. Testes do briefing × estado
+
+| Teste | Estado |
+|---|---|
+| 1 Escavação com buraco persistente | passa (2.5D) |
+| 2 Caçamba cheia acompanhando o braço | passa |
+| 3 Movimentação brusca derrubando parte | passa |
+| 4 Despejo individual formando pilha | passa |
+| 5 Pá-carregadeira recolhendo o despejado | parcial (volume, sem colisão de concha) |
+| 6 Trator empurrando e mudando a distribuição | parcial |
+| 7 Persistência entre trocas de máquina | passa dentro da partida; **save em disco ainda não** |
+| 8 Solos diferentes | falta (etapa 2) |
+| 9 Chuva mudando o solo | falta (etapa 2) |
+| 10 Desempenho em celular | passa hoje; medir de novo depois de cada etapa |
