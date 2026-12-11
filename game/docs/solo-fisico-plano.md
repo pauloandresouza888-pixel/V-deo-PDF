@@ -147,3 +147,14 @@ O pedido sugere Rapier. Minha recomendação técnica, com o código na mão:
 
 Medido com 46 objetos: 4 s depois só **17 acordados** (dormem por imobilidade medida; `setLinvel(..., true)` era o que os mantinha acordados); pá varrendo: **12 objetos empurrados, 10,07 m** o maior; **0,22 ms/quadro**.
 Apoio no chão por campo de altura (o heightfield do Rapier não bateu com a grade). Próximo: torrões no Rapier com pool + ativação por proximidade.
+
+### Etapa 5 — terreno volumétrico: primeiro chunk (FEITA, base)
+`src/world/volume.ts`: `ChunkVolume` com campo de densidade (positivo = terra), `preencheDoTerreno()` a partir do campo de altura, `escavaEsfera()` e malha por **surface nets** (um vértice por célula com troca de sinal, quadrilátero por aresta cruzada — marching cubes sem as 256 tabelas).
+
+Medido (chunk de 8 m, 32 células → 0,25 m, 140 KB de campo):
+- preencher do terreno: 4 ms; malha de um chunk intacto: 6,9 ms (0 triângulos, porque o chunk inteiro é sólido — correto);
+- escavar bola de 2,5 m: **65,1 m³ de ar** (esfera real 65,4), 2 ms; nova malha **21,5 ms → 3.384 triângulos**;
+- **0 vértices dentro da bola escavada** — a cratera é oca (o campo de altura nunca conseguiria);
+- **637 de 1.834 vértices com normal quase horizontal** — parede vertical de verdade.
+
+Custo aberto: 21,5 ms para reconstruir um chunk é engasgo de quadro. Antes de ligar no jogo: reconstruir só o chunk tocado, cachear os vértices das células e reduzir a resolução onde não há superfície.
